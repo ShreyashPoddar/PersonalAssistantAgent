@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -151,6 +152,9 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
     val textPrimary = Color(0xFFE2E8F0)
     val textSecondary = Color(0xFF94A3B8)
 
+    // Two tabs (owner, 2026-11-29): Tasks on their own; everything else under Assistant
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
     Scaffold(
         containerColor = bgColor,
         topBar = {
@@ -199,6 +203,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             }
         },
         bottomBar = {
+          Column {
             // ── TEXT INPUT PROMPT BAR ─────────────────────────────────────────
             Surface(
                 color = surfaceColor,
@@ -208,7 +213,6 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .navigationBarsPadding()
                         .imePadding(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -266,6 +270,20 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     }
                 }
             }
+            // ── TABS ──────────────────────────────────────────────────────────
+            NavigationBar(containerColor = surfaceColor, tonalElevation = 0.dp) {
+                NavigationBarItem(
+                    selected = tab == 0, onClick = { tab = 0 },
+                    icon = { Text("📋", fontSize = 18.sp) },
+                    label = { Text("Tasks (${tasks.size})", fontSize = 12.sp) }
+                )
+                NavigationBarItem(
+                    selected = tab == 1, onClick = { tab = 1 },
+                    icon = { Text("🤖", fontSize = 18.sp) },
+                    label = { Text("Assistant", fontSize = 12.sp) }
+                )
+            }
+          }
         }
     ) { padding ->
         LazyColumn(
@@ -276,8 +294,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item { Spacer(Modifier.height(4.dp)) }
+            if (tab == 1) {
             item { SafetyCard(surfaceColor, textPrimary, textSecondary) }
             item { SosCard(surfaceColor, textPrimary, textSecondary) }
+            }
 
             // ── AI RESPONSE BANNER ────────────────────────────────────────────
             if (aiResponse != null) {
@@ -309,6 +329,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 }
             }
 
+            if (tab == 1) {
             // ── ON-DEVICE AI SETUP ────────────────────────────────────────────
             item {
                 Surface(
@@ -564,9 +585,10 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             item { AlarmsCard(surfaceColor, textPrimary, textSecondary) }
             item { MoneyCard(surfaceColor, accentColor, textPrimary, textSecondary) }
             item { HubCard(surfaceColor, accentColor, textPrimary, textSecondary) }
+            }
 
             // ── SUMMARY CARDS ROW ─────────────────────────────────────────────
-            item {
+            if (tab == 0) item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -595,7 +617,7 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             }
 
             // ── QUICK ACTION CHIPS ───────────────────────────────────────────
-            item {
+            if (tab == 1) item {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -683,14 +705,20 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                 }
             }
 
+            if (tab == 0) {
             item {
-                Text(
-                    "Upcoming Tasks",
-                    color = textPrimary,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Your tasks",
+                        color = textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).padding(top = 4.dp, bottom = 4.dp)
+                    )
+                    TextButton(onClick = { editingTask = TaskEntity(title = "") }) {
+                        Text("➕ Add task", color = accentColor, fontSize = 13.sp)
+                    }
+                }
             }
 
             // ── TASK LIST OR EMPTY STATE ──────────────────────────────────────
@@ -719,14 +747,21 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                     }
                 }
             } else {
-                items(tasks, key = { it.id }) { task ->
-                    TaskCard(
-                        task = task,
-                        onClick = { editingTask = task },
-                        onComplete = { viewModel.completeTask(task.id) },
-                        onDelete = { viewModel.deleteTask(task.id) }
-                    )
+                for ((label, group) in TaskGroups.of(tasks)) {
+                    item(key = "group-$label") {
+                        Text(label, color = textSecondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 6.dp))
+                    }
+                    items(group, key = { it.id }) { task ->
+                        TaskCard(
+                            task = task,
+                            onClick = { editingTask = task },
+                            onComplete = { viewModel.completeTask(task.id) },
+                            onDelete = { viewModel.deleteTask(task.id) }
+                        )
+                    }
                 }
+            }
             }
 
             item { Spacer(Modifier.height(80.dp)) }
