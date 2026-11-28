@@ -114,5 +114,25 @@ class HubTest(unittest.TestCase):
         self.assertEqual({"v", "host", "port", "token", "cert_sha256"}, set(p))
 
 
+class WaitForTailscaleTest(unittest.TestCase):
+    def test_returns_ip_once_connected(self):
+        answers = iter([None, None, "100.105.0.1"])
+        slept = []
+        ip = server.wait_for_tailscale(60, probe=lambda: next(answers), sleep=slept.append, step=5)
+        self.assertEqual(ip, "100.105.0.1")
+        self.assertEqual(slept, [5, 5])
+
+    def test_gives_up_after_timeout(self):
+        slept = []
+        ip = server.wait_for_tailscale(12, probe=lambda: None, sleep=slept.append, step=5)
+        self.assertIsNone(ip)
+        self.assertEqual(sum(slept), 15)
+
+    def test_no_wait_when_timeout_zero(self):
+        slept = []
+        self.assertIsNone(server.wait_for_tailscale(0, probe=lambda: None, sleep=slept.append))
+        self.assertEqual(slept, [])
+
+
 if __name__ == "__main__":
     unittest.main()

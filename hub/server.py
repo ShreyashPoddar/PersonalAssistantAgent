@@ -77,6 +77,19 @@ def tailscale_ip() -> str | None:
     return next((ip for ip in out if ipaddress.ip_address(ip) in cgnat), None)
 
 
+def wait_for_tailscale(timeout: float, probe=tailscale_ip, sleep=time.sleep, step: float = 5.0) -> str | None:
+    """Tailscale often connects a minute after logon/reboot; poll instead of exiting at once."""
+    waited = 0.0
+    while True:
+        ip = probe()
+        if ip or waited >= timeout:
+            return ip
+        if waited == 0:
+            print(f"waiting up to {int(timeout)} s for Tailscale to connect ...", flush=True)
+        sleep(step)
+        waited += step
+
+
 def lan_ip() -> str:
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -204,6 +217,7 @@ def main():
     ap.add_argument("--network", choices=["tailscale", "lan"], default="tailscale",
                     help="tailscale (default): reachable only from your own Tailscale devices, at home or away")
     ap.add_argument("--wa", action="store_true", help="read WhatsApp Desktop's chat list (read-only) for the phone")
+    ap.add_argument("--wait-network", type=float, default=180, help="seconds to wait for Tailscale at startup")
     a = ap.parse_args()
     if a.llm and not a.llm.startswith(("http://127.0.0.1", "http://localhost")):
         sys.exit("--llm must be on this machine (chat text never leaves the owner's devices)")
@@ -216,7 +230,7 @@ def main():
         threading.Thread(target=Reader(inbox).run_forever, daemon=True).start()
         print("WhatsApp Desktop reader on (chat list previews only; never opens a chat)")
     if a.network == "tailscale":
-        host = tailscale_ip()
+        host = wait_for_tailscale(a.wait_network)
         if not host:
             sys.exit("Tailscale is not connected on this laptop (start it, or use --network lan)")
         bind = host   # listen ONLY on the Tailscale address: other devices on the Wi-Fi can't even connect
