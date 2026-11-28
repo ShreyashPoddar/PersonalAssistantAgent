@@ -136,4 +136,46 @@ class FlowEngineTest {
     private fun assertRejected(json: String) {
         try { FlowParser.parse(json); fail("accepted: $json") } catch (_: FlowException) {}
     }
+
+    /** Node with a real parent link and clickable flag, like the accessibility snapshot. */
+    private class P(
+        override val text: String? = null,
+        override val clickable: Boolean = false,
+        override val viewId: String? = null,
+    ) : ScreenNode {
+        override val desc: String? = null
+        override var parent: ScreenNode? = null
+        override val children = mutableListOf<ScreenNode>()
+        fun add(vararg c: P) = apply { c.forEach { it.parent = this; children += it } }
+    }
+
+    @Test fun tapGoesToClickableAncestorOfLabel() {
+        val label = P(text = "Amul Milk 500 ml")
+        val row = P(clickable = true).add(label)
+        assertTrue(FlowSafety.clickTarget(label) === row)
+        assertEquals(null, FlowSafety.clickTarget(P(text = "orphan")))
+    }
+
+    @Test fun refusesRowThatContainsPayButton() {
+        val price = P(text = "₹120")
+        val row = P(clickable = true).add(price, P(text = "Pay now"))
+        val root = P().add(row)
+        val json = """{"app":"com.shop","steps":[{"do":"tap","find":{"textContains":"₹120"}},
+            {"do":"stopBeforePayment","find":{"textContains":"x"}}]}"""
+        val d = FakeDriver(listOf(root))
+        val r = FlowEngine(d).run(FlowParser.parse(json), emptyMap())
+        assertEquals(FlowResult.Stopped(0, "refused: that button would pay"), r)
+        assertTrue(d.taps.isEmpty())
+    }
+
+    @Test fun tapsTheClickableRowNotTheLabel() {
+        val label = P(text = "Amul Milk")
+        val row = P(clickable = true).add(label)
+        val root = P().add(row)
+        val json = """{"app":"com.shop","steps":[{"do":"tap","find":{"textContains":"amul"}},
+            {"do":"stopBeforePayment","find":{"textContains":"Proceed"}}]}"""
+        val d = FakeDriver(listOf(root, P().add(P(text = "Proceed to Pay"))))
+        assertEquals(FlowResult.ReachedPayment(2), FlowEngine(d).run(FlowParser.parse(json), emptyMap()))
+        assertTrue(d.taps.single() === row)
+    }
 }

@@ -46,6 +46,10 @@ interface ScreenNode {
     val text: String?
     val desc: String?
     val children: List<ScreenNode>
+    /** Parent in the snapshot (null at the root or when unknown). */
+    val parent: ScreenNode? get() = null
+    /** Whether a click on this node does something (labels often sit inside a clickable row). */
+    val clickable: Boolean get() = true
 }
 
 /** The Android side. All calls return false when the action could not be done. */
@@ -142,6 +146,32 @@ object FlowSafety {
     fun isPaymentControl(node: ScreenNode): Boolean =
         listOf(node.text, node.desc, node.viewId?.substringAfterLast('/')).any { PAY_WORDS.containsMatchIn(norm(it)) }
 
+    /** The node a tap on [node] really clicks: itself or the nearest clickable ancestor (≤ [MAX_UP] up); null if none. */
+    fun clickTarget(node: ScreenNode): ScreenNode? {
+        var n: ScreenNode? = node
+        var up = 0
+        while (n != null && up <= MAX_UP) {
+            if (n.clickable) return n
+            n = n.parent
+            up++
+        }
+        return null
+    }
+
+    /** True when [node] or anything inside it (bounded walk) looks like a payment control — a "Pay ₹120" row
+     *  whose label is a child would otherwise slip past a check on the matched label alone. */
+    fun containsPaymentControl(node: ScreenNode): Boolean {
+        var seen = 0
+        fun walk(n: ScreenNode, depth: Int): Boolean {
+            if (++seen > 500 || depth > 12) return true // too big to inspect: treat as unsafe
+            if (isPaymentControl(n)) return true
+            return n.children.any { walk(it, depth + 1) }
+        }
+        return walk(node, 0)
+    }
+
+    private const val MAX_UP = 5
+
     /** True when [node] is a field PAA must never type into. */
     fun isSecretField(node: ScreenNode): Boolean =
         listOf(node.text, node.desc, node.viewId?.substringAfterLast('/')).any { SECRET_FIELD.containsMatchIn(norm(it)) }
@@ -183,8 +213,11 @@ class FlowEngine(
             }
             is FlowStep.Tap -> {
                 val node = await(resolve(step.find) ?: return missingVar, step.timeoutMs) ?: return notFound
-                if (FlowSafety.isPaymentControl(node)) return FlowResult.Stopped(i, "refused: that button would pay")
-                if (!driver.tap(node)) return FlowResult.Stopped(i, "the tap didn't work")
+                val target = FlowSafety.clickTarget(node) ?: return FlowResult.Stopped(i, "nothing to tap there")
+                if (FlowSafety.isPaymentControl(node) || FlowSafety.containsPaymentControl(target)) {
+                    return FlowResult.Stopped(i, "refused: that button would pay")
+                }
+                if (!driver.tap(target)) return FlowResult.Stopped(i, "the tap didn't work")
             }
             is FlowStep.Type -> {
                 val text = sub(step.text, vars) ?: return missingVar
