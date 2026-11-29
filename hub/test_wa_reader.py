@@ -66,6 +66,32 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual([0, 0, 1], counts)    # first seen far down: old; first seen at the top: new
         self.assertEqual(["naya"], texts)
 
+    def test_call_placeholders_are_not_events(self):
+        counts, texts = self.run_snaps([["Ana 1:00 pm hi"], ["Ana 1:01 pm Missed voice call"],
+                                        ["Ana 1:02 pm Video call"], ["Ana 1:03 pm kal milte hain"]])
+        self.assertEqual([0, 0, 0, 1], counts)
+        self.assertEqual(["kal milte hain"], texts)
+
+    def test_today_anchor_and_group_without_muted(self):
+        p = parse_row("Study Group Today ~Priya :  notes upload ho gaye")
+        self.assertEqual(("Study Group", "Priya", "notes upload ho gaye", True),
+                         (p["chat"], p["sender"], p["text"], p["group"]))
+
+
+class InboxTest(unittest.TestCase):
+    def test_cap_keeps_newest(self):
+        box = Inbox(cap=2)
+        for t in ["a", "b", "c"]:
+            box.add({"text": t})
+        self.assertEqual(["b", "c"], [i["text"] for i in box.after(0)["items"]])
+
+    def test_expired_items_are_dropped(self):
+        box = Inbox(ttl=0)
+        box.add({"text": "old"})
+        got = box.after(0)
+        self.assertEqual([], got["items"])
+        self.assertEqual(1, got["last"])
+
 
 if __name__ == "__main__":
     unittest.main()
