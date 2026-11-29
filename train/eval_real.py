@@ -77,7 +77,7 @@ def ask_server(url: str, messages: list, lora: float | None = None) -> tuple:
     """One chat completion from a local llama.cpp server, output forced to the verdict JSON schema."""
     import time
     import urllib.request
-    body = json.dumps({"messages": messages, "temperature": 0, "max_tokens": 500, "chat_template_kwargs": {"enable_thinking": False}, **({"lora": [{"id": 0, "scale": lora}]} if lora is not None else {}),
+    body = json.dumps({"messages": messages, "temperature": 0, "max_tokens": 500, "chat_template_kwargs": {"enable_thinking": False}, **({"lora": lora if isinstance(lora, list) else [{"id": 0, "scale": lora}]} if lora is not None else {}),
                        "response_format": {"type": "json_schema", "json_schema": {"name": "verdict", "schema": VERDICT_SCHEMA}}}).encode()
     t0 = time.time()
     req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
@@ -89,7 +89,9 @@ def ask_server(url: str, messages: list, lora: float | None = None) -> tuple:
 def run_server(a, cases, prompts, out: Path):
     rows, secs = [], []
     for c, p in zip(cases, prompts):
-        o, dt = ask_server(a.server, server_messages(p, a.prompt), a.lora)
+        lora = ([{"id": int(i), "scale": float(v)} for i, v in (x.split(":") for x in a.lora_adapters.split(","))]
+                if a.lora_adapters else a.lora)
+        o, dt = ask_server(a.server, server_messages(p, a.prompt), lora)
         secs.append(dt)
         rows.append({**score(c, first_json(o)), "id": c["id"], "cat": c["cat"], "output": o, "seconds": round(dt, 2)})
     summary = summarize(rows)
@@ -109,6 +111,7 @@ def main():
     ap.add_argument("--name", default="server")
     ap.add_argument("--prompt", choices=["rules", "student"], default="rules")
     ap.add_argument("--lora", type=float, help="per-request LoRA scale (server started with --lora)")
+    ap.add_argument("--lora-adapters", help="per-request scales for several loaded adapters, e.g. 0:0,1:1")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     if a.server:
