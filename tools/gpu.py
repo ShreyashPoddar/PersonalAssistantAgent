@@ -96,6 +96,24 @@ def pipeline_lines(ref, t, n, parallel, hold, with_data=True):
     return lines
 
 
+def resolve_after(text, after):
+    """--after names an ARTIFACT (a job's out), not a job id: the DGX waits for artifacts/<after>/.done. A job id
+    whose out differs would wait forever (2026-11-29: data-v12 after lora-12b-v11b, whose out is train-12b-v11),
+    so map such an id to its out."""
+    if not after:
+        return after
+    import yaml
+    jobs = (yaml.safe_load(text) or {}).get("jobs") or []
+    outs = {j.get("out") or j.get("id") for j in jobs}
+    if after in outs:
+        return after
+    for j in jobs:
+        if j.get("id") == after and j.get("out"):
+            print(f"--after {after} is a job id; using its artifact {j['out']}")
+            return j["out"]
+    return after
+
+
 def control(text, key, value):
     import yaml
     c = (yaml.safe_load(text) or {}).get("control") or {}
@@ -152,7 +170,7 @@ def main():
         write_queue(add_jobs(text, pipeline_lines(a.ref or main_sha(), a.tag, a.n, a.parallel, not a.no_hold, not a.no_data)),
                     sha, f"queue pipeline {a.tag}{' (parallel)' if a.parallel else ''}")
     elif a.cmd == "add":
-        line = job_line(a.id, a.step, a.ref or main_sha(), a.after, a.args, a.out, a.gpus, a.resume)
+        line = job_line(a.id, a.step, a.ref or main_sha(), resolve_after(text, a.after), a.args, a.out, a.gpus, a.resume)
         write_queue(add_jobs(text, [line]), sha, f"queue {a.id}")
     elif a.cmd == "status":
         write_queue(control(text, "status", None), sha, "control: status")
