@@ -83,6 +83,14 @@ class AccessibilityScreenDriver(private val service: AccessibilityService) : Scr
         return try { n.info.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) } catch (e: Exception) { false }
     }
 
+    override fun submit(node: ScreenNode): Boolean {
+        val n = node as? A11yNode ?: return false
+        if (android.os.Build.VERSION.SDK_INT < 30) return false
+        return try {
+            n.info.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } catch (e: Exception) { false }
+    }
+
     override fun scroll(node: ScreenNode?, forward: Boolean): Boolean {
         val target = (node as? A11yNode)?.let { firstScrollableUp(it) } ?: (root() as? A11yNode)?.let { firstScrollable(it) }
             ?: return false

@@ -257,6 +257,28 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             )
         }
 
+        private val shopBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val shopExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+        /**
+         * "get red chilli powder 100g on zepto": search, pick the cheapest per 100 g that keeps the size/brand, add it,
+         * open the cart and stop (the owner pays). [onDone] gets a line safe to show and speak.
+         */
+        fun shop(req: com.paa.assistant.core.shop.ShopRequest, onDone: (String) -> Unit) {
+            val svc = running ?: return onDone("Turn on PAA's accessibility service first.")
+            val visible = svc.serviceInfo?.packageNames?.toSet()
+            if (visible != null && req.app.pkg !in visible) return onDone("PAA can't see ${req.app.label} yet.")
+            if (!shopBusy.compareAndSet(false, true)) return onDone("I'm already shopping — wait for that to finish.")
+            shopExecutor.execute {
+                val r = try {
+                    com.paa.assistant.core.shop.ShopRunner(AccessibilityScreenDriver(svc), req.app, { android.util.Log.i("PAA-Shop", it) }).run(req.wants)
+                } catch (e: Exception) {
+                    com.paa.assistant.core.shop.ShopResult.Stopped("it failed (${e.javaClass.simpleName})")
+                } finally { shopBusy.set(false) }
+                onDone(com.paa.assistant.core.shop.ShopText.of(r, req))
+            }
+        }
+
         /** WhatsAppSender: the owner approved [text] for [chat]; tap Send when that chat opens (within 20 s). */
         fun autoSend(chat: String, text: String) {
             pendingSend = PendingSend(chat, text, System.currentTimeMillis() + 20_000)

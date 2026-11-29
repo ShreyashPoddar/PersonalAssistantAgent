@@ -370,6 +370,11 @@ class MainViewModel @Inject constructor(
             }
             return
         }
+        com.paa.assistant.core.shop.ShopRequest.parse(trimmed)?.let { req ->
+            _aiResponse.value = "Looking for the cheapest ${req.wants.query} on ${req.app.label}… keep the phone unlocked."
+            com.paa.assistant.services.ChatTaskAccessibilityService.shop(req) { msg -> _aiResponse.value = msg }
+            return
+        }
         com.paa.assistant.core.router.BulkTasks.parse(trimmed)?.let { bulk ->
             viewModelScope.launch {
                 val q = bulk.question(repository.bulkTargets(bulk.chatOnly).size)

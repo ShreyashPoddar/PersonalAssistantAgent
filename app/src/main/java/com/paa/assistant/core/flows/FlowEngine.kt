@@ -61,6 +61,8 @@ interface ScreenDriver {
     fun launch(packageName: String): Boolean
     fun tap(node: ScreenNode): Boolean
     fun setText(node: ScreenNode, text: String): Boolean
+    /** Presses the keyboard's action key (Search/Go) in [node]. */
+    fun submit(node: ScreenNode): Boolean = false
     /** Scroll [node] (or the first scrollable container when null). */
     fun scroll(node: ScreenNode?, forward: Boolean): Boolean
     fun back(): Boolean

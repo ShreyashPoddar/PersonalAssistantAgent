@@ -269,6 +269,13 @@ class VoiceOverlayViewModel @Inject constructor(
         // Spoken within a minute of an "Oyee PA" that matched the owner's voiceprint
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
+        // "get red chilli powder 100g on zepto" → cheapest per 100 g that keeps size/brand, into the cart; owner pays
+        if (!localOnly) com.paa.assistant.core.shop.ShopRequest.parse(input)?.let { req ->
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            deliverResponse("Looking for the cheapest ${req.wants.query} on ${req.app.label}… keep the phone unlocked.")
+            com.paa.assistant.services.ChatTaskAccessibilityService.shop(req) { msg -> viewModelScope.launch { deliverResponse(msg) } }
+            return
+        }
         com.paa.assistant.core.skills.TravelQuery.parse(input)?.let { q ->
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             viewModelScope.launch {

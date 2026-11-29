@@ -1,0 +1,155 @@
+package com.paa.assistant.core.shop
+
+import com.paa.assistant.core.flows.ScreenDriver
+import com.paa.assistant.core.flows.ScreenNode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShopRequestTest {
+    @Test fun parsesAppSizeBrand() {
+        val r = ShopRequest.parse("get red chilli powder 100g packing only on zepto")!!
+        assertEquals("zepto", r.app.names.first())
+        assertEquals(Qty(100.0, QtyUnit.G), r.wants.size)
+        assertEquals("red chilli powder", r.wants.query)
+        assertNull(r.wants.brand)
+
+        val b = ShopRequest.parse("order aashirvaad brand atta 5 kg from zepto")!!
+        assertEquals("aashirvaad", b.wants.brand)
+        assertEquals(Qty(5000.0, QtyUnit.G), b.wants.size)
+        assertEquals("aashirvaad atta", b.wants.query)
+
+        val h = ShopRequest.parse("zepto se 1 litre amul milk mangao")!!
+        assertEquals(Qty(1000.0, QtyUnit.ML), h.wants.size)
+        assertEquals("amul milk", h.wants.query)
+    }
+
+    @Test fun notShopping() {
+        assertNull(ShopRequest.parse("get red chilli powder"))            // no app named
+        assertNull(ShopRequest.parse("remind me to buy milk on monday"))
+        assertNull(ShopRequest.parse("get milk on amazon"))              // no profile for that app
+    }
+}
+
+class ProductPickerTest {
+    private fun o(k: String, n: String, p: Double, q: String) = Offer(k, n, p, Qty.parse(q))
+
+    @Test fun qty() {
+        assertEquals(Qty(100.0, QtyUnit.G), Qty.parse("1 pack (100 g)"))
+        assertEquals(Qty(5000.0, QtyUnit.G), Qty.parse("1 pc (5 kg)"))
+        assertEquals(Qty(400.0, QtyUnit.G), Qty.parse("2 x 200 g"))
+        assertEquals(Qty(91.7, QtyUnit.G), Qty.parse("1 pack (91.7 g or 100 g)"))
+        assertEquals(Qty(500.0, QtyUnit.ML), Qty.parse("500ml"))
+    }
+
+    private val offers = listOf(
+        o("a", "Aashirvaad Red Chilli Powder | Lal Mirch Powder", 45.0, "1 pack (100 g)"),
+        o("b", "Aashirvaad Red Chilli Powder | Lal Mirch Powder", 217.0, "1 pack (500 g)"),
+        o("c", "Aachi Chilli Powder", 52.0, "1 pack (100 g)"),
+        o("d", "Orika Hot Red Chilli Powder", 76.0, "1 pack (200 g)"),
+        o("e", "Chilli Flakes", 20.0, "1 pack (100 g)"),
+    )
+
+    @Test fun cheapestPerGram() {
+        val p = ProductPicker.pick(offers, Wants("red chilli powder"))!!
+        assertEquals("d", p.best.key) // 38 per 100 g beats 43.4 and 45; flakes are not powder
+        assertEquals(4, p.matching)
+    }
+
+    @Test fun sizeAndBrandAreNeverRelaxed() {
+        assertEquals("a", ProductPicker.pick(offers, Wants("red chilli powder", size = Qty(100.0, QtyUnit.G)))!!.best.key)
+        assertEquals("b", ProductPicker.pick(offers, Wants("aashirvaad red chilli powder", brand = "aashirvaad"))!!.best.key)
+        assertNull(ProductPicker.pick(offers, Wants("red chilli powder", size = Qty(1000.0, QtyUnit.G))))
+        assertNull(ProductPicker.pick(offers, Wants("red chilli powder", brand = "everest")))
+    }
+
+    @Test fun relevance() {
+        assertTrue(ProductPicker.relevant("MTR Spice Chilli Powder", "red chili powder"))
+        assertFalse(ProductPicker.relevant("Chilli Flakes", "red chilli powder"))
+        assertTrue(ProductPicker.relevant("Amul Taaza Toned Milk", "amul milk"))
+    }
+}
+
+/** A Zepto-shaped fake: home, search, results (one card with sizes), sheet, cart. */
+class ShopRunnerTest {
+    private class N(
+        override val viewId: String? = null, override val text: String? = null, override val desc: String? = null,
+        override val clickable: Boolean = false, vararg kids: N,
+    ) : ScreenNode {
+        override var parent: ScreenNode? = null
+        override val children: List<ScreenNode> = kids.toList().onEach { it.parent = this }
+    }
+
+    private class Fake : ScreenDriver {
+        var screen = "home"
+        var typed = ""
+        val added = mutableListOf<String>()
+        var t = 0L
+        override fun screenOn() = true
+        override fun foregroundPackage() = "com.zeptoconsumerapp"
+        override fun launch(packageName: String) = true
+        override fun root(): ScreenNode = when (screen) {
+            "home" -> N(null, null, null, false, N("x:id/homepage-search-box", null, "Atta", true))
+            "search" -> N(null, null, null, false, N("x:id/search-query-input", "Search", null, true))
+            "results", "sheet" -> N(null, null, null, false,
+                card("p1", "Aachi Chilli Powder", "₹ 52", "1 pack (100 g)", options = false),
+                card("p2", "MTR Spice Chilli Powder", "₹ 120", "1 pack (250 g)", options = true),
+                card("p3", "Hot Red Chilli Powder", "₹ 57", "1 pack (100 g)", options = false),
+                *(if (screen == "sheet") arrayOf(N("x:id/bottomSheetClose", null, null, true),
+                    N("x:id/rollups-product-name", "MTR Spice Chilli Powder"),
+                    N("x:id/rollups-quantity-text", "1 pack (500 g)"), N("x:id/rollups-selling-price", "₹202"),
+                    N("x:id/v500", null, "ADD", true),
+                    N("x:id/rollups-quantity-text", "1 pack (250 g)"), N("x:id/rollups-selling-price", "₹120"),
+                    N("x:id/v250", null, "ADD", true)) else emptyArray()),
+                *(if (added.isNotEmpty()) arrayOf(N("x:id/floating-cart-button", null, "Cart", true)) else emptyArray()))
+            else -> N(null, null, null, false, N("x:id/product-name-of-cart-item", "item"))
+        }
+        private fun card(id: String, name: String, price: String, qty: String, options: Boolean) =
+            N("x:id/product-card-container$id", null, "card", true,
+                N("x:id/product-card-add-button$id", null, "Add to Cart ", true),
+                N(null, price), N(null, "₹999"), N(null, name), N(null, qty),
+                *(if (options) arrayOf(N(null, "2 options")) else emptyArray()))
+        override fun tap(node: ScreenNode): Boolean {
+            val id = node.viewId.orEmpty()
+            when {
+                id.endsWith("homepage-search-box") -> screen = "search"
+                id.endsWith("bottomSheetClose") -> screen = "results"
+                id.endsWith("product-card-add-buttonp2") -> screen = "sheet"
+                id.contains("product-card-add-button") -> added += id.substringAfter("button")
+                id.endsWith("/v500") || id.endsWith("/v250") -> added += id.substringAfter("/")
+                id.endsWith("floating-cart-button") -> screen = "cart"
+            }
+            return true
+        }
+        override fun setText(node: ScreenNode, text: String): Boolean { typed = text; return true }
+        override fun submit(node: ScreenNode): Boolean { screen = "results"; return true }
+        override fun scroll(node: ScreenNode?, forward: Boolean) = false
+        override fun back() = true
+        override fun nowMs() = t
+        override fun sleep(ms: Long) { t += ms }
+    }
+
+    @Test fun picksTheCheapestSizeInsideTheSheet() {
+        val f = Fake()
+        val r = ShopRunner(f, ShopProfile.ZEPTO).run(Wants("red chilli powder"))
+        assertTrue(r.toString(), r is ShopResult.InCart)
+        assertEquals("red chilli powder", f.typed)
+        assertEquals(listOf("v500"), f.added)      // MTR 500 g = 40.4 per 100 g beats 52, 57 and 48
+        assertEquals("cart", f.screen)
+    }
+
+    @Test fun keepsTheSize() {
+        val f = Fake()
+        val r = ShopRunner(f, ShopProfile.ZEPTO).run(Wants("red chilli powder", size = Qty(100.0, QtyUnit.G))) as ShopResult.InCart
+        assertEquals(listOf("p1"), f.added)
+        assertEquals(2, r.matching)
+    }
+
+    @Test fun addsNothingWhenNothingFits() {
+        val f = Fake()
+        assertTrue(ShopRunner(f, ShopProfile.ZEPTO).run(Wants("red chilli powder", brand = "everest")) is ShopResult.NoMatch)
+        assertTrue(f.added.isEmpty())
+    }
+}
