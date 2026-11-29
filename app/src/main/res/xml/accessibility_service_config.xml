@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/accessibility_service_description"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b,org.telegram.messenger"
+    android:packageNames="com.whatsapp,com.whatsapp.w4b,org.telegram.messenger,com.zeptoconsumerapp,com.grofers.customerapp,in.swiggy.android,com.flipkart.android,com.application.zomato"
     android:accessibilityEventTypes="typeViewTextChanged|typeViewClicked|typeWindowContentChanged|typeWindowStateChanged"
     android:accessibilityFlags="flagDefault|flagReportViewIds"
     android:accessibilityFeedbackType="feedbackGeneric"
