@@ -202,6 +202,13 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"output": ask(llm, mode, prompt), "model": mode})
                 except Exception as e:   # the model server is down / slow: the phone falls back to its own model
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/shop/page" and jobs is not None and self.client_address[0] in ("127.0.0.1", self.server.server_address[0]):
+                # laptop-only mapping aid: read a shop page (e.g. its cart bill) through the extension
+                n = int(self.headers.get("Content-Length") or 0)
+                b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                job = jobs.submit_page(str(b.get("url") or ""), str(b.get("click") or ""), bool(b.get("html")))
+                res = jobs.wait(job["id"], 60) or {"status": "timeout"}
+                return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
             if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
                 import shop
                 if jobs is None or not jobs.extension_alive():
@@ -243,6 +250,11 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):   # launched hidden with output to a file: Windows' default codepage can't print "→"
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--state", default=str(Path.home() / ".paa-hub"))

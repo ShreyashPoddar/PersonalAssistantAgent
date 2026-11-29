@@ -73,7 +73,60 @@ async function inTab(tabId, func, args = []) {
   return res && res.result;
 }
 
+// Read a page (the shop's cart/bill): open it, optionally click one control whose text matches job.click
+// (e.g. the cart button), and return the visible text. Never clicks anything that looks like paying.
+async function runPage(job) {
+  let tab = null;
+  const done = (status, reason = "", text = "") => hub("/ext/result", { id: job.id, status, reason, text }).catch(() => {});
+  try {
+    tab = await chrome.tabs.create({ url: job.url, active: false });
+    await waitLoaded(tab.id, 30000);
+    await sleep(3000);
+    const text = await inTab(tab.id, readPage, [job.click || "", !!job.html]);
+    await done("page", "", text || "");
+  } catch (e) {
+    await done("error", String(e && e.message || e).slice(0, 100));
+  } finally {
+    if (tab) chrome.tabs.remove(tab.id).catch(() => {});
+  }
+}
+
+async function readPage(clickPattern, html) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const own = (el) => (el.innerText || "").trim();
+  for (let i = 0; i < 20 && !/₹|\d/.test(document.body.innerText || ""); i++) await wait(500);
+  if (clickPattern) {
+    const re = new RegExp(clickPattern.startsWith("css:") ? "^$" : clickPattern, "i");
+    const el = clickPattern.startsWith("css:") ? document.querySelector(clickPattern.slice(4)) : [...document.querySelectorAll("button,a,[role=button],div,span")].find((e) => {
+      const r = e.getBoundingClientRect();
+      return r.width > 0 && re.test(own(e) || e.getAttribute("aria-label") || "") && own(e).length < 40 &&
+        !/\b(pay|checkout|place order|buy now|proceed)\b/i.test(own(e));
+    });
+    if (el) {
+      // prefer the clickable thing itself (cursor: pointer) over a label inside it, and press it fully
+      let t = el;
+      for (let a = el, up = 0; a && up < 4; a = a.parentElement, up++) if (getComputedStyle(a).cursor === "pointer") { t = a; break; }
+      const r = t.getBoundingClientRect();
+      const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+      for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) t.dispatchEvent(ty.startsWith("pointer") ? new PointerEvent(ty, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(ty, o));
+      t.click();
+      await wait(3500);
+    }
+  }
+  if (html) return document.body.outerHTML.replace(/<(svg|script|style)[\s\S]*?<\/\1>/g, "").replace(/ (style|src|srcset|href)="[^"]*"/g, "").slice(0, 400000);
+  // Text of every leaf element in page order — works for drawers that are still animating in (innerText misses them)
+  const out = [];
+  const walk = (el) => {
+    if (/^(SCRIPT|STYLE|NOSCRIPT|SVG)$/i.test(el.tagName)) return;
+    if (!el.children.length) { const t = (el.textContent || "").trim(); if (t) out.push(t); return; }
+    for (const c of el.children) walk(c);
+  };
+  walk(document.body);
+  return out.join(String.fromCharCode(10)).slice(0, 60000);
+}
+
 async function runJob(job) {
+  if (job.kind === "page") return runPage(job);
   let tab = null;
   const done = (status, reason = "") => hub("/ext/result", { id: job.id, status, reason }).catch(() => {});
   try {
@@ -113,6 +166,10 @@ async function readResults(app) {
   const loginBtn = [...document.querySelectorAll("a,button,div,span")].find((el) =>
     /^(login|log in|sign in|login\/sign up|login \/ sign up)$/i.test(own(el)) && visible(el) && el.getBoundingClientRect().top < 200);
   if (loginBtn) return { state: "login" };
+  // No delivery address set (logged out, or the shop forgot it): prices aren't for the owner's area
+  const noLocation = [...document.querySelectorAll("button,a,div,span")].find((el) =>
+    /^(select location|select your location|detect my location|enter delivery location)$/i.test(own(el)) && visible(el) && el.getBoundingClientRect().top < 200);
+  if (noLocation) return { state: "login" };
 
   // An add button: visible text "ADD", or an icon button labelled "Add item to cart" (Instamart)
   const isAdd = (el) => visible(el) && (/^(add|add to cart)$/i.test(own(el)) ||
@@ -164,7 +221,7 @@ async function readResults(app) {
   }
   if (!offers.length) {
     // Mapping aid (saved only on the laptop when the hub runs with --shop-dump): what ADD-like and ₹ elements look like
-    const adds = [...document.querySelectorAll("*")].filter((el) => /^\s*add/i.test(own(el)) && own(el).length < 20)
+    const adds = [...document.querySelectorAll("*")].filter((el) => /^\s*add\b/i.test(own(el)) && own(el).length < 20)
       .slice(0, 8).map((el) => ({ tag: el.tagName, text: own(el), kids: el.children.length, html: el.outerHTML.slice(0, 300) }));
     const prices = [...document.querySelectorAll("*")].filter((el) => el.children.length === 0 && /₹/.test(own(el)))
       .slice(0, 5).map((el) => { let a = el; for (let i = 0; i < 6 && a.parentElement; i++) a = a.parentElement; return a.outerHTML.slice(0, 1500); });

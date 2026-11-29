@@ -48,11 +48,55 @@ class PickTest(unittest.TestCase):
         self.assertIn("added nothing", shop.say(job, {"status": "nomatch"}))
 
 
+class BillTest(unittest.TestCase):
+    ZEPTO = "Bill Summary|Item Total|₹60|₹39|Delivery Fee|₹30|Free above ₹149 (Unlock by adding ₹110 more)|Handling Fee|₹15|To Pay|₹105|₹84"
+    INSTAMART = "BILL DETAILS|Item Total|₹225.00|₹153.00|Handling Fee|₹12.85|₹12.00|Delivery Partner Fee|₹34.00|FREE|To Pay|₹271.85|₹165"
+    BLINKIT = ("Bill details|Items total|Saved ₹25|₹70|₹45|Delivery charge|₹35|Handling charge|₹6|Small cart charge|₹20|"
+               "Grand total|₹106|Your total savings|₹25|Shop for ₹104 more to|save ₹35|on delivery charge")
+
+    def bill(self, t):
+        return shop.parse_bill(t.replace("|", chr(10)))
+
+    def test_parse(self):
+        z = self.bill(self.ZEPTO)
+        self.assertEqual((39, 30, 15, 84, 149), (z["items"], z["delivery"], z["handling"], z["total"], z["free_at"]))
+        i = self.bill(self.INSTAMART)
+        self.assertEqual((153, 0, 34, 12, 165), (i["items"], i["delivery"], i["delivery_full"], i["handling"], i["total"]))
+        b = self.bill(self.BLINKIT)
+        self.assertEqual((45, 35, 6, 20, 106, 149), (b["items"], b["delivery"], b["handling"], b["small_cart"], b["total"], b["free_at"]))
+        self.assertIsNone(shop.parse_bill("no bill here"))
+
+    def test_fees_from_learned_rules(self):
+        import tempfile
+        from pathlib import Path
+        p = Path(tempfile.mkdtemp()) / "fees.json"
+        f = shop.learn_fees("blinkit", self.bill(self.BLINKIT), p)
+        small = shop.fees_for(f, 45)
+        self.assertEqual((35, 6, 20, 61, 104), (small["delivery"], small["handling"], small["small_cart"], small["fees"], small["to_free"]))
+        big = shop.fees_for(f, 300)
+        self.assertEqual((0, 0), (big["delivery"], big["to_free"]))
+        self.assertEqual(0, big["small_cart"])    # above the free-delivery line a cart isn't "small"
+        self.assertEqual(20, shop.fees_for(f, 100)["small_cart"])   # unsure and below it: counted
+        f = shop.learn_fees("blinkit", {"items": 200, "total": 206, "handling": 6, "delivery": 0}, p)
+        self.assertEqual(0, shop.fees_for(f, 250)["small_cart"])
+        self.assertIsNone(shop.fees_for(None, 100))
+
+
 class BasketTest(unittest.TestCase):
     PRICES = {  # shop → item → price (100 g / 5 kg packs); minutes has no atta
         "zepto": {"chilli": 39, "atta": 260}, "blinkit": {"chilli": 45, "atta": 230},
         "instamart": {"chilli": 24, "atta": 290}, "minutes": {"chilli": 20},
     }
+
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self._real_fees = shop.FEES_FILE
+        shop.FEES_FILE = Path(tempfile.mkdtemp()) / "fees.json"   # never touch the laptop's learned fees
+        self.BILLS = {}
+
+    def tearDown(self):
+        shop.FEES_FILE = self._real_fees
 
     def run_basket(self, items, apps=None):
         jobs = shop.Jobs()
@@ -63,6 +107,9 @@ class BasketTest(unittest.TestCase):
                 job = jobs.next(2)
                 if not job:
                     return
+                if job.get("kind") == "page":   # cart bills: from BILLS when given, else an empty cart
+                    jobs.finish(job["id"], "page", "", self.BILLS.get(next((a for a, (u, _) in shop.CARTS.items() if job["url"].startswith(u)), ""), ""))
+                    continue
                 key = "chilli" if "chilli" in job["query"] else "atta"
                 p = self.PRICES[job["app"]].get(key)
                 name = "Red Chilli Powder" if key == "chilli" else "Aashirvaad Atta"
@@ -77,6 +124,7 @@ class BasketTest(unittest.TestCase):
         t.join(10)
         return out, added
 
+    BILLS = {}
     ITEMS = [{"query": "red chilli powder", "size": [100.0, "g"], "brand": None},
              {"query": "atta", "size": [5000.0, "g"], "brand": None}]
 
@@ -86,14 +134,25 @@ class BasketTest(unittest.TestCase):
         self.assertEqual("blinkit", out["winner"])
         self.assertEqual([("blinkit", "chilli"), ("blinkit", "atta")], sorted(added, key=lambda x: x[1] != "chilli"))
         text = shop.say_basket(out)
-        self.assertIn("cheapest total on Blinkit", text)
+        self.assertIn("Cheapest with fees: Blinkit", text)
         self.assertIn("2 of 2", text)
         self.assertIn("no atta", text)
+
+    def test_fees_can_change_the_winner(self):
+        # Blinkit's items are cheapest (275 vs Zepto 299) but its cart bill shows 35 delivery + 6 handling + 20 small cart
+        # below its free-delivery line; Zepto's bill: free delivery above 149, handling 15 → Zepto wins with fees.
+        bl = BillTest.BLINKIT.replace("Shop for ₹104 more to|save ₹35|on delivery charge", "Shop for ₹1000 more to|save ₹35|on delivery charge")
+        self.BILLS = {"blinkit": bl.replace("|", chr(10)), "zepto": BillTest.ZEPTO.replace("|", chr(10))}
+        out, added = self.run_basket(self.ITEMS)
+        self.assertEqual("zepto", out["winner"])
+        text = shop.say_basket(out)
+        self.assertIn("Blinkit ₹336", text)            # 275 + 35 + 6 + 20
+        self.assertIn("free delivery with", text)
 
     def test_one_shop_many_items(self):
         out, added = self.run_basket(self.ITEMS, ["zepto"])
         self.assertEqual(2, len(added))
-        self.assertIn("Zepto: added 2 of 2", shop.say_basket(out))
+        self.assertIn("Zepto — added 2 of 2", shop.say_basket(out))
 
 
 class ExtApiTest(unittest.TestCase):

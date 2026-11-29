@@ -164,8 +164,125 @@ def say(job: dict, res: dict) -> str:
     if st == "blocked":
         return f"{label} showed a check or blocked the browser, so I stopped. Open {label} yourself this time."
     if st == "login":
-        return f"You're not logged in to {label} in Chrome on the laptop. Log in there once, then ask again."
+        return f"You're not logged in to {label} in Chrome on the laptop (or it has no delivery address). Log in there once, then ask again."
     return f"I stopped shopping on {label}: {res.get('reason') or 'something went wrong'}. Nothing was added or paid."
+
+
+# ── bills and fees ───────────────────────────────────────────────────────────────────────────────────────────────
+CARTS = {   # how to see each shop's cart bill (read only)
+    "zepto": ("https://www.zepto.com/", "^(cart|my cart)$"),
+    "blinkit": ("https://blinkit.com/", "css:[class*=CartButton__Button]"),
+    "instamart": ("https://www.swiggy.com/instamart/cart", ""),
+    "minutes": ("https://www.flipkart.com/viewcart?marketplace=HYPERLOCAL", "^view price details"),
+}
+FEES_FILE = Path.home() / ".paa-hub" / "shop_fees.json"
+_AMT = re.compile(r"^₹\s*([\d,]+(?:\.\d+)?)$")
+_LABELS = {
+    "items": re.compile(r"^items? total$|^item total$|^items total$", re.I),
+    "delivery": re.compile(r"^deliver(?:y)?(?: partner)? (?:fee|charge)s?$", re.I),
+    "handling": re.compile(r"^handling (?:fee|charge)s?$", re.I),
+    "small_cart": re.compile(r"^small cart (?:fee|charge)s?$", re.I),
+    "total": re.compile(r"^(?:to pay|grand total|total amount|order total)$", re.I),
+}
+_FREE_ABOVE = re.compile(r"free (?:delivery )?(?:above|over|on orders above) ₹\s*([\d,]+)", re.I)
+_MORE = re.compile(r"(?:shop for|add(?:ing)?(?: items worth)?|unlock by adding) ₹\s*([\d,]+(?:\.\d+)?) more", re.I)
+
+
+def _num(x: str) -> float:
+    return float(x.replace(",", ""))
+
+
+def parse_bill(text: str) -> dict | None:
+    """Bill lines from a cart page → {items, delivery, delivery_full, handling, small_cart, total, free_at}; None if no bill.
+    Amounts follow their label; a struck price comes first and the charged one last; FREE means 0."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    out: dict = {}
+    for i, l in enumerate(lines):
+        for k, rx in _LABELS.items():
+            if k in out or not rx.match(l):
+                continue
+            vals = []
+            for v in lines[i + 1:i + 5]:
+                if v.upper() == "FREE":
+                    vals.append("FREE")
+                elif _AMT.match(v):
+                    vals.append(_num(_AMT.match(v).group(1)))
+                elif vals:
+                    break
+                elif not re.match(r"^(saved|save)\b", v, re.I):
+                    break
+            nums = [v for v in vals if v != "FREE"]
+            if not vals:
+                continue
+            out[k] = 0.0 if "FREE" in vals else nums[-1]
+            if k == "delivery" and nums:
+                out["delivery_full"] = nums[0]
+    if "items" not in out or "total" not in out:
+        return None
+    joined = " ".join(lines)
+    m = _FREE_ABOVE.search(joined)
+    if m:
+        out["free_at"] = _num(m.group(1))
+    else:
+        m = _MORE.search(joined)
+        if m and re.search(r"deliver", joined[m.end():m.end() + 60], re.I):
+            out["free_at"] = out["items"] + _num(m.group(1))
+    return out
+
+
+def learn_fees(app: str, bill: dict, path: Path = None) -> dict:
+    """Remember a shop's fee rules from a bill: handling, delivery and when it's free, small-cart charge and below what."""
+    path = path or FEES_FILE
+    try:
+        all_ = json.loads(path.read_text())
+    except (OSError, ValueError):
+        all_ = {}
+    f = all_.get(app, {})
+    t = bill["items"]
+    if "handling" in bill:
+        f["handling"] = bill["handling"]
+    if bill.get("delivery_full") or bill.get("delivery"):
+        f["delivery"] = bill.get("delivery") or bill.get("delivery_full")
+    if bill.get("free_at"):
+        f["free_at"] = bill["free_at"]
+    elif bill.get("delivery") == 0 and t:          # free at this total: the threshold is at most here
+        f["free_at"] = min(f.get("free_at", t), t)
+    if bill.get("small_cart"):
+        f["small_cart"] = bill["small_cart"]
+        f["small_cart_seen_at"] = max(f.get("small_cart_seen_at", 0), t)
+    elif t:
+        f["no_small_cart_at"] = min(f.get("no_small_cart_at", t), t)
+    f["learned"] = time.strftime("%Y-%m-%d")
+    all_[app] = f
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(all_, indent=1))
+    return f
+
+
+def fees_for(f: dict | None, items_total: float) -> dict | None:
+    """Estimated fees at this cart value from learned rules; None when the shop's fees aren't known yet."""
+    if not f or "handling" not in f:
+        return None
+    free_at = f.get("free_at")
+    delivery = 0.0 if (free_at is not None and items_total >= free_at) else f.get("delivery", 0.0)
+    sc = 0.0
+    if f.get("small_cart"):   # charged at/below the biggest cart we saw it on; not at/above the smallest without it;
+        seen, ok = f.get("small_cart_seen_at", 0), f.get("no_small_cart_at")   # in between: count it (over- not under-state)
+        sure = items_total <= seen
+        unsure = not sure and (ok is None or items_total < ok)
+        # in the unsure zone count it only below the free-delivery line: a cart big enough for free delivery isn't "small"
+        sc = f["small_cart"] if sure or (unsure and (free_at is None or items_total < free_at)) else 0.0
+    return {"delivery": delivery, "handling": f["handling"], "small_cart": sc,
+            "fees": delivery + f["handling"] + sc,
+            "to_free": max(0.0, free_at - items_total) if free_at and delivery else 0.0,
+            "delivery_saving": f.get("delivery", 0.0) if free_at and delivery else 0.0}
+
+
+def load_fees() -> dict:
+    try:
+        return json.loads(FEES_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def _wait_all(jobs: "Jobs", submitted: dict, seconds: float) -> dict:
@@ -173,35 +290,66 @@ def _wait_all(jobs: "Jobs", submitted: dict, seconds: float) -> dict:
     return {k: (jobs.wait(j["id"], max(1.0, end - time.time())) or {"status": "timeout"}) for k, j in submitted.items()}
 
 
+def read_cart(jobs: "Jobs", app: str, timeout: float = 45) -> dict | None:
+    """The shop's current cart bill (and learn its fee rules from it). None: empty cart or no bill on the page."""
+    url, click = CARTS[app]
+    j = jobs.submit_page(url, click)
+    r = jobs.wait(j["id"], timeout) or {}
+    bill = parse_bill(r.get("text", "")) if r.get("status") == "page" else None
+    if bill:
+        learn_fees(app, bill)
+    return bill
+
+
 def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dict:
-    """Several items, one shop. With several apps: read every (shop, item) first, then pick the shop with the lowest
-    total for the whole list (most items found first, then the lowest total), and add every item there.
-    items: [{query, size, brand}]. Totals are item prices only (delivery/handling fees are not on the results page)."""
+    """Several items, one shop. With several apps: read every (shop, item) and every shop's cart bill first, then pick
+    the shop with the most items found, then the lowest cost for the list INCLUDING that shop's delivery, handling and
+    small-cart fees at the resulting cart value (fee rules learned from its cart bills), and add every item there.
+    Afterwards the winner's real bill is read back. items: [{query, size, brand}]."""
     apps = apps or list(APPS)
-    rounds = max(1, -(-len(apps) * len(items) // 4))          # the extension runs 4 tabs at once
+    rounds = max(1, -(-(len(apps) * (len(items) + 1)) // 4))          # the extension runs 4 tabs at once
+    carts = {}
     if len(apps) == 1 and not dry:   # one shop: no comparing, just add each item
         win = apps[0]
         found = {}
     else:
         reads = {(a, i): jobs.submit(a, it["query"], it.get("size"), it.get("brand"), dry=True)
                  for a in apps for i, it in enumerate(items)}
+        cart_jobs = {a: jobs.submit_page(*CARTS[a]) for a in apps}
         found = _wait_all(jobs, reads, 45 + 30 * rounds)
+        got_carts = _wait_all(jobs, cart_jobs, 30)
+        fees_known = load_fees()
+        for a in apps:
+            r = got_carts[a]
+            bill = parse_bill(r.get("text", "")) if r.get("status") == "page" else None
+            if bill:
+                fees_known[a] = learn_fees(a, bill)
+            carts[a] = {"existing": bill["items"] if bill else 0.0}
         score = {}
         for a in apps:
-            got = [found[(a, i)] for i in range(len(items))]
-            ok = [r for r in got if r.get("status") == "dry" and r.get("best")]
-            score[a] = (-len(ok), sum(r["best"]["price"] for r in ok))
+            ok = [found[(a, i)] for i in range(len(items)) if found[(a, i)].get("status") == "dry" and found[(a, i)].get("best")]
+            list_total = sum(r["best"]["price"] for r in ok)
+            fee = fees_for(fees_known.get(a), carts[a]["existing"] + list_total) if ok else None
+            carts[a].update(list_total=list_total, fee=fee, n=len(ok))
+        known = [c["fee"]["fees"] for c in carts.values() if c["fee"]]
+        worst = max(known) if known else 0.0            # a shop whose fees we haven't learned yet: assume the worst seen
+        for a in apps:
+            c = carts[a]
+            c["cost"] = c["list_total"] + (c["fee"]["fees"] if c["fee"] else worst)
+            score[a] = (-c["n"], c["cost"])
         win = min(apps, key=lambda a: score[a])
         if score[win][0] == 0:
-            return {"status": "nomatch", "items": items, "apps": apps, "found": found}
+            return {"status": "nomatch", "items": items, "apps": apps, "found": found, "carts": carts}
     want = [i for i in range(len(items)) if len(apps) == 1 or found[(win, i)].get("status") == "dry"]
     if dry:
-        return {"status": "dry", "winner": win, "items": items, "apps": apps, "found": found,
+        return {"status": "dry", "winner": win, "items": items, "apps": apps, "found": found, "carts": carts,
                 "added": {i: found[(win, i)] for i in want}}
     adds = {i: jobs.submit(win, items[i]["query"], items[i].get("size"), items[i].get("brand")) for i in want}
     added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
     n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
-    return {"status": "added" if n_ok else "error", "winner": win, "items": items, "apps": apps, "found": found, "added": added}
+    final = read_cart(jobs, win) if n_ok else None
+    return {"status": "added" if n_ok else "error", "winner": win, "items": items, "apps": apps, "found": found,
+            "carts": carts, "added": added, "final": final}
 
 
 def _lim(it: dict) -> str:
@@ -209,19 +357,39 @@ def _lim(it: dict) -> str:
     return f" ({x})" if x else ""
 
 
+def _rs(x: float) -> str:
+    return f"₹{x:,.0f}" if abs(x - round(x)) < 0.01 else f"₹{x:,.2f}"
+
+
+def _fee_words(fee: dict | None) -> str:
+    if not fee:
+        return "fees not known yet"
+    parts = [f"delivery {_rs(fee['delivery'])}" if fee["delivery"] else "free delivery", f"handling {_rs(fee['handling'])}"]
+    if fee.get("small_cart"):
+        parts.append(f"small-cart {_rs(fee['small_cart'])}")
+    return ", ".join(parts)
+
+
 def say_basket(out: dict) -> str:
-    items, apps, found = out["items"], out["apps"], out.get("found", {})
-    def total(a):
+    items, apps, found, carts = out["items"], out["apps"], out.get("found", {}), out.get("carts", {})
+
+    def shop_line(a):
+        c = carts.get(a)
         rs = [found.get((a, i), {}) for i in range(len(items))]
-        ok = [r for r in rs if r.get("status") == "dry" and r.get("best")]
-        miss = [items[i]["query"] for i, r in enumerate(rs) if not (r.get("status") == "dry" and r.get("best"))]
-        t = f"{APPS[a][0]} ₹{sum(r['best']['price'] for r in ok):g}"
         if any(r.get("status") == "login" for r in rs):
             return f"{APPS[a][0]}: not logged in"
-        return t + (f" (no {', '.join(miss)})" if miss and ok else "") if ok else f"{APPS[a][0]}: none found"
-    others = "; ".join(total(a) for a in apps if a != out.get("winner")) if len(apps) > 1 else ""
+        if not c or not c.get("n"):
+            return f"{APPS[a][0]}: none found"
+        miss = [items[i]["query"] for i, r in enumerate(rs) if not (r.get("status") == "dry" and r.get("best"))]
+        line = f"{APPS[a][0]} {_rs(c['cost'])}" + ("" if c.get("fee") else " (fees unknown)")
+        if c.get("fee") and c["fee"]["to_free"]:
+            line += f", free delivery with {_rs(c['fee']['to_free'])} more"
+        return line + (f" (no {', '.join(miss)})" if miss else "")
+
+    others = "; ".join(shop_line(a) for a in apps if a != out.get("winner")) if len(apps) > 1 else ""
     if out["status"] == "nomatch":
-        return "None of the shops had " + ", ".join(it["query"] + _lim(it) for it in items) + " — I added nothing." + (f" ({others})" if others else "")
+        return ("None of the shops had " + ", ".join(it["query"] + _lim(it) for it in items) + " — I added nothing."
+                + (f" ({others})" if others else ""))
     win, added = out["winner"], out["added"]
     lines, tot, n = [], 0.0, 0
     for i, it in enumerate(items):
@@ -233,19 +401,38 @@ def say_basket(out: dict) -> str:
         if r.get("status") in ("added", "already", "dry") and b:
             n += 1
             tot += b["price"]
-            lines.append(f"{b['name']} {fmt_qty(b['qty'])} ₹{b['price']:g}" + (" (was already in the cart)" if r.get("status") == "already" else ""))
+            lines.append(f"{b['name']} {fmt_qty(b['qty'])} {_rs(b['price'])}"
+                         + (" (was already in the cart)" if r.get("status") == "already" else ""))
         else:
-            lines.append(f"{it['query']}{_lim(it)}: " + {"nomatch": "nothing fits", "login": "not logged in", "blocked": "blocked",
-                                                       "timeout": "too slow"}.get(r.get("status"), "couldn't add"))
-    head = "[test] " if out["status"] == "dry" else ""
-    where = f"cheapest total on {APPS[win][0]}" if len(apps) > 1 else APPS[win][0]
-    verb = "would add" if out["status"] == "dry" else "added"
-    s = f"{head}{where}: {verb} {n} of {len(items)} — ₹{tot:g} for the items (delivery fees not included). " + "; ".join(lines) + "."
+            lines.append(f"{it['query']}{_lim(it)}: " + {"nomatch": "nothing fits", "login": "not logged in",
+                                                       "blocked": "blocked", "timeout": "too slow"}.get(r.get("status"), "couldn't add"))
+    dry = out["status"] == "dry"
+    where = f"Cheapest with fees: {APPS[win][0]}" if len(apps) > 1 else APPS[win][0]
+    text = ("[test] " if dry else "") + f"{where} — {'would add' if dry else 'added'} {n} of {len(items)}: " + "; ".join(lines) + "."
+    final = out.get("final")
+    c = carts.get(win, {})
+    if final:   # the real bill after adding
+        fee = {"delivery": final.get("delivery", 0.0), "handling": final.get("handling", 0.0), "small_cart": final.get("small_cart", 0.0)}
+        text += f" Final bill {_rs(final['total'])} (items {_rs(final['items'])}, {_fee_words(fee)})"
+        if final.get("free_at") and final.get("delivery"):
+            text += f" — add {_rs(max(0.0, final['free_at'] - final['items']))} more for free delivery (saves {_rs(final['delivery'])})"
+        text += "."
+        if final["items"] - tot > 1:
+            text += f" That includes {_rs(final['items'] - tot)} of things already in your cart."
+    elif c.get("list_total"):
+        text += f" Items {_rs(tot)} + {_fee_words(c.get('fee'))} ≈ {_rs(c.get('cost', tot))}"
+        if c.get("fee") and c["fee"]["to_free"]:
+            text += f"; add {_rs(c['fee']['to_free'])} more for free delivery (saves {_rs(c['fee']['delivery_saving'])})"
+        text += "."
+        if c.get("existing"):
+            text += f" (Your {APPS[win][0]} cart already has {_rs(c['existing'])} of items; fees are for the whole cart.)"
+    else:
+        text += f" Items {_rs(tot)} (fees not read)."
     if others:
-        s += f" Others: {others}."
-    if out["status"] != "dry" and n:
-        s += f" Open {APPS[win][0]} on your phone and pay."
-    return s
+        text += f" Others with fees: {others}."
+    if not dry and n:
+        text += f" Open {APPS[win][0]} on your phone and pay."
+    return text
 
 
 # ── jobs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -294,11 +481,21 @@ class Jobs:
             return {"pick": best["key"] if best else None, "options": bool(best and best.get("options")),
                     "qtyText": fmt_qty(best["qty"]) if best else None}
 
-    def finish(self, job_id: str, status: str, reason: str = "") -> None:
+    def submit_page(self, url: str, click: str = "", html: bool = False) -> dict:
+        job = {"id": uuid.uuid4().hex[:12], "kind": "page", "app": "page", "url": url + "#paa-shop", "click": click,
+               "html": html, "at": time.time()}
+        with self._cv:
+            self._jobs[job["id"]] = {"job": job, "result": None, "best": None, "matching": 0}
+            self._queue.append(job)
+            self._cv.notify_all()
+        return job
+
+    def finish(self, job_id: str, status: str, reason: str = "", text: str = "") -> None:
         with self._cv:
             rec = self._jobs.get(job_id)
             if rec:
-                rec["result"] = {"status": status, "reason": reason[:120], "best": rec["best"], "matching": rec["matching"]}
+                rec["result"] = {"status": status, "reason": reason[:120], "best": rec["best"], "matching": rec["matching"],
+                                 "text": text[:400000]}
                 self._cv.notify_all()
 
     def wait(self, job_id: str, timeout: float) -> dict | None:
@@ -315,10 +512,27 @@ class Jobs:
                 self._cv.wait(left)
 
 
+_ver = {"ok": None, "seen": None}
+
+
 def ext_version() -> str:
-    """Changes whenever a file in extension/ changes: the extension reloads itself (unpacked, so no owner clicks)."""
+    """Changes whenever a file in extension/ changes: the extension reloads itself (unpacked, so no owner clicks).
+    A new version is announced only if every .js file passes `node --check` — a broken file would kill the extension
+    until the owner reloads it by hand."""
     d = Path(__file__).resolve().parent.parent / "extension"
-    return str(int(sum(f.stat().st_mtime for f in d.glob("*") if f.is_file())))
+    v = str(int(sum(f.stat().st_mtime for f in d.glob("*") if f.is_file())))
+    if v != _ver["seen"]:
+        _ver["seen"] = v
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        ok = node is None or all(subprocess.run([node, "--check", str(f)], capture_output=True).returncode == 0
+                                 for f in d.glob("*.js"))
+        if ok or _ver["ok"] is None:
+            _ver["ok"] = v
+        else:
+            sys.stderr.write("extension: syntax error in a .js file — not reloading the extension" + chr(10))
+    return _ver["ok"]
 
 
 EXT_ORIGIN = "chrome-extension://ilobghiknenfenpiagjachakmglnnfji"
@@ -370,7 +584,7 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
             if self.path == "/ext/offers":
                 return self._send(200, jobs.offers(str(b.get("id")), list(b.get("offers") or [])))
             if self.path == "/ext/result":
-                jobs.finish(str(b.get("id")), str(b.get("status") or "error"), str(b.get("reason") or ""))
+                jobs.finish(str(b.get("id")), str(b.get("status") or "error"), str(b.get("reason") or ""), str(b.get("text") or ""))
                 return self._send(200, {"ok": True})
             if self.path == "/ext/dump":   # mapping aid while building site support: saved locally, never logged
                 d = Path.home() / ".paa-hub" / "ext-dumps"
