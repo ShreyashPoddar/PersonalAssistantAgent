@@ -23,6 +23,9 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE status = 'PENDING' AND sourceApp LIKE 'WhatsApp%'")
     suspend fun getPendingChatTasks(): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE status = 'PENDING'")
+    suspend fun getAllPending(): List<TaskEntity>
+
     // ── INSERT / UPSERT ─────────────────────────────────────────────────────
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTask(task: TaskEntity): Long

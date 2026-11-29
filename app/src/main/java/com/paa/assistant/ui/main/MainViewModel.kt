@@ -356,9 +356,28 @@ class MainViewModel @Inject constructor(
         _aiResponse.value = speechManager.downloadOfflineModel()
     }
 
+    /** A bulk delete/complete waiting for "yes" (anything else cancels it). */
+    private var pendingBulk: com.paa.assistant.core.router.BulkTasks? = null
+
     fun processCommand(input: String) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return
+        pendingBulk?.let { bulk ->
+            pendingBulk = null
+            viewModelScope.launch {
+                _aiResponse.value = if (com.paa.assistant.core.router.BulkTasks.isYes(trimmed)) bulk.done(repository.applyBulk(bulk))
+                    else "Okay, I left your tasks as they are."
+            }
+            return
+        }
+        com.paa.assistant.core.router.BulkTasks.parse(trimmed)?.let { bulk ->
+            viewModelScope.launch {
+                val q = bulk.question(repository.bulkTargets(bulk.chatOnly).size)
+                pendingBulk = bulk.takeIf { q != null }
+                _aiResponse.value = q ?: "You have no ${bulk.scope()}."
+            }
+            return
+        }
 
         viewModelScope.launch {
             _isProcessing.value = true

@@ -151,6 +151,16 @@ class TaskRepository @Inject constructor(
         return tasks.size
     }
 
+    /** The tasks a bulk command would touch. */
+    suspend fun bulkTargets(chatOnly: Boolean) = if (chatOnly) taskDao.getPendingChatTasks() else taskDao.getAllPending()
+
+    /** Deletes or completes every pending task (or only chat ones). Returns how many. */
+    suspend fun applyBulk(bulk: com.paa.assistant.core.router.BulkTasks): Int {
+        val tasks = bulkTargets(bulk.chatOnly)
+        tasks.forEach { if (bulk.delete) deleteTask(it.id) else completeTask(it.id) }
+        return tasks.size
+    }
+
     suspend fun recreateAllGeofences() {
         geofenceManager.recreateAllGeofences()
     }

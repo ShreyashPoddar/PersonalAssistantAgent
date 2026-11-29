@@ -232,7 +232,27 @@ class VoiceOverlayViewModel @Inject constructor(
     private var commandSource = com.paa.assistant.core.agent.CommandSource.OWNER_VOICE
     private var commandVoiceVerified = false
 
+    /** A bulk delete/complete waiting for "yes" (anything else cancels it). */
+    private var pendingBulk: com.paa.assistant.core.router.BulkTasks? = null
+
     fun processCommand(input: String, localOnly: Boolean = false, spoken: Boolean = false) {
+        if (!localOnly) pendingBulk?.let { bulk ->
+            pendingBulk = null
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            if (com.paa.assistant.core.router.BulkTasks.isYes(input)) {
+                viewModelScope.launch { deliverResponse(bulk.done(repository.applyBulk(bulk))) }
+            } else deliverResponse("Okay, I left your tasks as they are.")
+            return
+        }
+        if (!localOnly) com.paa.assistant.core.router.BulkTasks.parse(input)?.let { bulk ->
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            viewModelScope.launch {
+                val q = bulk.question(repository.bulkTargets(bulk.chatOnly).size)
+                pendingBulk = bulk.takeIf { q != null }
+                deliverResponse(q ?: "You have no ${bulk.scope()}.")
+            }
+            return
+        }
         if (_uiState.value.pendingSend != null) {
             val said = input.trim().lowercase()
             if (Regex("^(send|send it|yes|haan|ha|bhej do|bhejo|bhej de|ok send)\\b").containsMatchIn(said)) { confirmSend(); return }
