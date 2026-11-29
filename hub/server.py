@@ -213,6 +213,18 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "bad json"})
                 app, query = str(b.get("app") or ""), str(b.get("query") or "").strip()[:80]
                 size = b.get("size")
+                def item(d):
+                    q = str(d.get("query") or "").strip()[:80]
+                    sz = d.get("size")
+                    sz = [float(sz[0]), sz[1]] if isinstance(sz, list) and len(sz) == 2 and sz[1] in ("g", "ml", "pc") else None
+                    return {"query": q, "size": sz, "brand": str(d["brand"])[:30] if d.get("brand") else None} if q else None
+                items = [x for x in (item(d) for d in (b.get("items") or [])[:8] if isinstance(d, dict)) if x]
+                if (app == "all" or items) and jobs is not None:   # several items and/or every shop: one basket
+                    items = items or ([item(b)] if item(b) else [])
+                    if not items or (app != "all" and app not in shop.APPS):
+                        return self._send(400, {"error": "bad request"})
+                    out = shop.basket(jobs, items, None if app == "all" else [app], dry=bool(b.get("dry")))
+                    return self._send(200, {"status": out["status"], "text": shop.say_basket(out)})
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})

@@ -168,6 +168,86 @@ def say(job: dict, res: dict) -> str:
     return f"I stopped shopping on {label}: {res.get('reason') or 'something went wrong'}. Nothing was added or paid."
 
 
+def _wait_all(jobs: "Jobs", submitted: dict, seconds: float) -> dict:
+    end = time.time() + seconds
+    return {k: (jobs.wait(j["id"], max(1.0, end - time.time())) or {"status": "timeout"}) for k, j in submitted.items()}
+
+
+def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dict:
+    """Several items, one shop. With several apps: read every (shop, item) first, then pick the shop with the lowest
+    total for the whole list (most items found first, then the lowest total), and add every item there.
+    items: [{query, size, brand}]. Totals are item prices only (delivery/handling fees are not on the results page)."""
+    apps = apps or list(APPS)
+    rounds = max(1, -(-len(apps) * len(items) // 4))          # the extension runs 4 tabs at once
+    if len(apps) == 1 and not dry:   # one shop: no comparing, just add each item
+        win = apps[0]
+        found = {}
+    else:
+        reads = {(a, i): jobs.submit(a, it["query"], it.get("size"), it.get("brand"), dry=True)
+                 for a in apps for i, it in enumerate(items)}
+        found = _wait_all(jobs, reads, 45 + 30 * rounds)
+        score = {}
+        for a in apps:
+            got = [found[(a, i)] for i in range(len(items))]
+            ok = [r for r in got if r.get("status") == "dry" and r.get("best")]
+            score[a] = (-len(ok), sum(r["best"]["price"] for r in ok))
+        win = min(apps, key=lambda a: score[a])
+        if score[win][0] == 0:
+            return {"status": "nomatch", "items": items, "apps": apps, "found": found}
+    want = [i for i in range(len(items)) if len(apps) == 1 or found[(win, i)].get("status") == "dry"]
+    if dry:
+        return {"status": "dry", "winner": win, "items": items, "apps": apps, "found": found,
+                "added": {i: found[(win, i)] for i in want}}
+    adds = {i: jobs.submit(win, items[i]["query"], items[i].get("size"), items[i].get("brand")) for i in want}
+    added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
+    n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
+    return {"status": "added" if n_ok else "error", "winner": win, "items": items, "apps": apps, "found": found, "added": added}
+
+
+def _lim(it: dict) -> str:
+    x = ", ".join(v for v in [fmt_qty(tuple(it["size"])) if it.get("size") else "", f"{it['brand']} only" if it.get("brand") else ""] if v)
+    return f" ({x})" if x else ""
+
+
+def say_basket(out: dict) -> str:
+    items, apps, found = out["items"], out["apps"], out.get("found", {})
+    def total(a):
+        rs = [found.get((a, i), {}) for i in range(len(items))]
+        ok = [r for r in rs if r.get("status") == "dry" and r.get("best")]
+        miss = [items[i]["query"] for i, r in enumerate(rs) if not (r.get("status") == "dry" and r.get("best"))]
+        t = f"{APPS[a][0]} ₹{sum(r['best']['price'] for r in ok):g}"
+        if any(r.get("status") == "login" for r in rs):
+            return f"{APPS[a][0]}: not logged in"
+        return t + (f" (no {', '.join(miss)})" if miss and ok else "") if ok else f"{APPS[a][0]}: none found"
+    others = "; ".join(total(a) for a in apps if a != out.get("winner")) if len(apps) > 1 else ""
+    if out["status"] == "nomatch":
+        return "None of the shops had " + ", ".join(it["query"] + _lim(it) for it in items) + " — I added nothing." + (f" ({others})" if others else "")
+    win, added = out["winner"], out["added"]
+    lines, tot, n = [], 0.0, 0
+    for i, it in enumerate(items):
+        r = added.get(i)
+        if not r:
+            lines.append(f"{it['query']}: not on {APPS[win][0]}")
+            continue
+        b = r.get("best")
+        if r.get("status") in ("added", "already", "dry") and b:
+            n += 1
+            tot += b["price"]
+            lines.append(f"{b['name']} {fmt_qty(b['qty'])} ₹{b['price']:g}" + (" (was already in the cart)" if r.get("status") == "already" else ""))
+        else:
+            lines.append(f"{it['query']}{_lim(it)}: " + {"nomatch": "nothing fits", "login": "not logged in", "blocked": "blocked",
+                                                       "timeout": "too slow"}.get(r.get("status"), "couldn't add"))
+    head = "[test] " if out["status"] == "dry" else ""
+    where = f"cheapest total on {APPS[win][0]}" if len(apps) > 1 else APPS[win][0]
+    verb = "would add" if out["status"] == "dry" else "added"
+    s = f"{head}{where}: {verb} {n} of {len(items)} — ₹{tot:g} for the items (delivery fees not included). " + "; ".join(lines) + "."
+    if others:
+        s += f" Others: {others}."
+    if out["status"] != "dry" and n:
+        s += f" Open {APPS[win][0]} on your phone and pay."
+    return s
+
+
 # ── jobs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Jobs:
     def __init__(self):
@@ -259,6 +339,9 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
             # Only the PAA extension (pinned id via its manifest key) on this machine: web pages can't send this Origin,
             # and the Host check stops DNS-rebinding pages from reaching 127.0.0.1.
             if self.headers.get("Origin") != EXT_ORIGIN or self.headers.get("Host") not in (f"127.0.0.1:{port}", f"localhost:{port}"):
+                n = int(self.headers.get("Content-Length") or 0)
+                if 0 < n <= 2_000_000:
+                    self.rfile.read(n)   # drain it, or Windows resets the connection before the 401 arrives
                 self._send(401, {"error": "unauthorized"})
                 return False
             return True

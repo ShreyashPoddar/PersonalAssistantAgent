@@ -32,6 +32,15 @@ class ShopRequestTest {
         assertNull(ShopRequest.parse("get milk on amazon"))              // not a shop PAA knows
         assertEquals("blinkit", ShopRequest.parse("get atta 5kg on blinkit")!!.app.key)
         assertEquals("instamart", ShopRequest.parse("order eggs from swiggy instamart")!!.app.key)
+        val all = ShopRequest.parse("get red chilli powder 100g on all apps")!!
+        assertEquals("all" to "red chilli powder", all.app.key to all.wants.query)
+        assertEquals("all", ShopRequest.parse("sab jagah se 1kg sugar mangao")!!.app.key)
+
+        val list = ShopRequest.parse("get red chilli powder 100g, aashirvaad brand atta 5 kg and amul milk 1 litre on all apps")!!
+        assertEquals(listOf("red chilli powder", "aashirvaad atta", "amul milk"), list.items.map { it.query })
+        assertEquals(listOf(Qty(100.0, QtyUnit.G), Qty(5000.0, QtyUnit.G), Qty(1000.0, QtyUnit.ML)), list.items.map { it.size })
+        assertEquals("aashirvaad", list.items[1].brand)
+        assertEquals(2, ShopRequest.parse("zepto se chini 1kg aur namak mangao")!!.items.size)
     }
 }
 

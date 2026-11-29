@@ -5,6 +5,7 @@
 
 const HUB = "http://127.0.0.1:8766";
 let looping = false;
+let active = 0; // jobs running now: up to 4 at once (one per shop when comparing all shops)
 
 async function hub(path, body) {
   const r = await fetch(HUB + path, body === undefined ? {} : {
@@ -29,14 +30,18 @@ async function loop() {
         job = r.job;
         // The hub sees extension/ change on disk → reload to pick up new code (only between jobs)
         const { ver } = await chrome.storage.local.get("ver");
-        if (r.ver && ver && r.ver !== ver && !job) { await chrome.storage.local.set({ ver: r.ver }); chrome.runtime.reload(); return; }
+        if (r.ver && ver && r.ver !== ver && !job && active === 0) { await chrome.storage.local.set({ ver: r.ver }); chrome.runtime.reload(); return; }
         if (r.ver && r.ver !== ver) await chrome.storage.local.set({ ver: r.ver });
         await status("connected");
       } catch (e) {
         await status("hub not running");
         break; // the alarm brings us back
       }
-      if (job) await runJob(job);
+      if (job) {
+        active++;
+        runJob(job).finally(() => { active--; });
+        while (active >= 4) await sleep(500);
+      }
     }
   } finally {
     looping = false;
@@ -85,7 +90,7 @@ async function runJob(job) {
     if (job.dry) return await done("dry"); // test run: picked, not added
     const added = await inTab(tab.id, addItem, [answer.pick, answer.options, answer.qtyText || ""]);
     if (job.dump && added && added.diag) await hub("/ext/dump", { site: job.app + "-add", page: { diag: added.diag } }).catch(() => {});
-    await done(added && added.ok ? "added" : "error", (added && added.reason) || "the add button didn't respond");
+    await done(added && added.ok ? (added.already ? "already" : "added") : "error", (added && added.reason) || "the add button didn't respond");
   } catch (e) {
     await done("error", String(e && e.message || e).slice(0, 100));
   } finally {
@@ -124,7 +129,8 @@ async function readResults(app) {
   // Shops that draw ₹ as an icon (Instamart): the first plain number that isn't struck through, a % or a rating
   function numericPrice(card) {
     const el = [...card.querySelectorAll("*")].find((e) => e.children.length === 0 && /^\d{1,5}(\.\d{1,2})?$/.test(own(e)) &&
-      !/^\d\.\d$/.test(own(e)) && !e.closest("[data-testid=offer-text]") && !struck(e));
+      !/^\d\.\d$/.test(own(e)) && !e.closest("[data-testid=offer-text]") && !e.closest("[role=button]") &&
+      !/count|qty|quantity/i.test((e.getAttribute("data-testid") || "") + " " + (e.parentElement.getAttribute("data-testid") || "")) && !struck(e));
     return el ? own(el) : null;
   }
   const qtyLine = /(\d+(\.\d+)?\s*(kg|g|gm|gms|ml|l|ltr|litre|pc|pcs|pieces?)\b)|(\bpack of \d+)/i;
@@ -187,8 +193,11 @@ async function addItem(key, options, qtyText) {
   };
   const card = document.querySelector(`[data-paa-key="${key}"]`);
   if (!card) return { ok: false, reason: "the product moved on the page" };
+  const stepperIn = (c) => [...c.querySelectorAll("*")].some((el) => visible(el) &&
+    (/decre|remove|minus|^-$|^−$/i.test((el.getAttribute("aria-label") || own(el)).trim()) || /remove|minus|decrement|count/i.test(el.getAttribute("data-testid") || "")));
+  if (stepperIn(card)) return { ok: true, already: true }; // already in the cart: don't add a second one
   const btn = [...card.querySelectorAll("*")].find(isAdd);
-  if (!btn) return { ok: false, reason: "it's already in the cart or out of stock" };
+  if (!btn) return { ok: false, reason: "it's out of stock" };
   const before = new Set([...document.querySelectorAll("*")].filter(isAdd));
   click(btn);
   await wait(1500);
@@ -210,9 +219,7 @@ async function addItem(key, options, qtyText) {
   // Added = the add button turned into a quantity stepper (or the card changed and now shows a count)
   for (let i = 0; i < 6; i++) {
     const still = [...card.querySelectorAll("*")].some(isAdd);
-    const stepper = [...card.querySelectorAll("*")].some((el) => visible(el) &&
-      (/decre|remove|minus|^-$|^−$/i.test((el.getAttribute("aria-label") || own(el)).trim()) || /remove|minus|decrement|count/i.test(el.getAttribute("data-testid") || "")));
-    if (!still || stepper) return { ok: true };
+    if (!still || stepperIn(card)) return { ok: true };
     await wait(500);
   }
   return { ok: false, reason: "the add button didn't respond", diag: card.outerHTML.replace(/<svg.*?<\/svg>/gs, "<svg/>").slice(0, 3000) };

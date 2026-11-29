@@ -14,12 +14,18 @@ data class ShopApp(val key: String, val label: String, val names: List<String>, 
             ShopApp("blinkit", "Blinkit", listOf("blinkit", "blink it", "grofers")),
             ShopApp("instamart", "Swiggy Instamart", listOf("instamart", "swiggy instamart", "insta mart")),
             ShopApp("minutes", "Flipkart Minutes", listOf("flipkart minutes", "minutes", "flipkart")),
+            // the laptop searches every shop at once and adds the cheapest to that one shop
+            ShopApp("all", "all shops", listOf("all", "all apps", "all shops", "every app", "everywhere", "anywhere",
+                "sab jagah", "sabhi apps", "sab apps", "all the apps")),
         )
         fun byName(name: String): ShopApp? = ALL.firstOrNull { a -> a.names.any { it == name.trim() } }
     }
 }
 
-data class ShopRequest(val app: ShopApp, val wants: Wants) {
+/** [items]: one or more things to buy, each with its own size/brand limits ("chilli powder 100g, aashirvaad atta 5kg and milk 1l"). */
+data class ShopRequest(val app: ShopApp, val items: List<Wants>) {
+    val wants: Wants get() = items.first()
+
     companion object {
         private val VERB = Regex("^(?:please\\s+)?(?:get|order|buy|add|mangao|mangwa\\s*do|le\\s*aao|cart)\\b\\s*(?:me\\s+)?")
         private val VERB_END = Regex("\\s+(?:mangao|mangwa\\s*do|order\\s+karo|order\\s+kar\\s+do|le\\s+aao|add\\s+karo|chahiye)$")
@@ -42,6 +48,13 @@ data class ShopRequest(val app: ShopApp, val wants: Wants) {
                 val name = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
                 ShopApp.byName(name)?.also { s = s.removeRange(m.range).trim() }
             } ?: return null
+            // several items: "a, b and c" / "a aur b"
+            val items = s.split(Regex("\\s*(?:,|;|\\band\\b|\\baur\\b|\\bplus\\b|\\+)\\s*")).mapNotNull { item(it) }.take(8)
+            return if (items.isEmpty()) null else ShopRequest(app, items)
+        }
+
+        private fun item(segment: String): Wants? {
+            var s = segment.trim()
             var size: Qty? = null
             SIZE.find(s)?.let { m -> size = Qty.parse(m.groupValues[1] + " " + m.groupValues[2]); s = s.removeRange(m.range) }
             var brand: String? = null
@@ -55,7 +68,7 @@ data class ShopRequest(val app: ShopApp, val wants: Wants) {
                 .replace(Regex("\\s+"), " ").trim()
             if (query.isEmpty()) return null
             // Brand said inline ("aashirvaad atta 5kg") stays in the query: it narrows the search and must be in the name
-            return ShopRequest(app, Wants(query = listOfNotNull(brand, query).joinToString(" "), size = size, brand = brand))
+            return Wants(query = listOfNotNull(brand, query).joinToString(" "), size = size, brand = brand)
         }
     }
 }

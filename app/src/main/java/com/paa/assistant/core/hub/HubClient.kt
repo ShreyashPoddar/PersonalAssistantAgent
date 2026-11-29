@@ -107,12 +107,19 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** The laptop's model reads one task prompt (already sanitised: OTPs masked, banking apps never get here). */
-    /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. Waits up to ~2 minutes. */
-    suspend fun shop(app: String, query: String, size: Pair<Double, String>?, brand: String?): Result<String> = runCatching {
-        val body = JSONObject().put("app", app).put("query", query)
-            .put("size", size?.let { org.json.JSONArray().put(it.first).put(it.second) } ?: JSONObject.NULL)
-            .put("brand", brand ?: JSONObject.NULL)
-        call("/shop", body, readTimeoutMs = 130_000).getString("text")
+    /** One item to buy: query, optional pack size (amount, "g"|"ml"|"pc") and brand. */
+    data class ShopItem(val query: String, val size: Pair<Double, String>?, val brand: String?)
+
+    /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. app = a shop, or "all" to compare every shop. */
+    suspend fun shop(app: String, items: List<ShopItem>): Result<String> = runCatching {
+        val arr = org.json.JSONArray()
+        items.forEach { i ->
+            arr.put(JSONObject().put("query", i.query)
+                .put("size", i.size?.let { org.json.JSONArray().put(it.first).put(it.second) } ?: JSONObject.NULL)
+                .put("brand", i.brand ?: JSONObject.NULL))
+        }
+        val body = JSONObject().put("app", app).put("query", items.first().query).put("items", arr)
+        call("/shop", body, readTimeoutMs = 300_000).getString("text")   // comparing a list across shops takes a few minutes
     }
 
     suspend fun extract(prompt: String): Result<String> = runCatching {

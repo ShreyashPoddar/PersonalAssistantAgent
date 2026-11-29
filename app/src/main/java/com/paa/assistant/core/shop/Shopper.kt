@@ -15,21 +15,25 @@ object Shopper {
         val pairing = settings.pairing?.takeIf { settings.enabled }
         if (pairing != null) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val w = req.wants
-                val size = w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }
-                HubClient(pairing).shop(req.app.key, w.query, size, w.brand)
+                val items = req.items.map { w ->
+                    HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand)
+                }
+                HubClient(pairing).shop(req.app.key, items)
                     .onSuccess { onDone(it) }
                     .onFailure { phoneOrGiveUp(req, onDone) }
             }
-            return "Looking for the cheapest ${req.wants.query} on ${req.app.label} on the laptop…"
+            val what = req.items.joinToString(", ") { it.query }
+            return if (req.app.key == "all") "Comparing $what on Zepto, Blinkit, Instamart and Flipkart Minutes… (about a minute per few items)"
+                else "Looking for the cheapest ${req.wants.query} on ${req.app.label} on the laptop…"
         }
         phoneOrGiveUp(req, onDone)
         return "Looking for the cheapest ${req.wants.query} on ${req.app.label}… keep the phone unlocked."
     }
 
     private fun phoneOrGiveUp(req: ShopRequest, onDone: (String) -> kotlin.Unit) {
-        if (req.app.profile == null) {
-            onDone("The laptop shopper isn't reachable (Chrome with PAA Shopper must be open on the laptop). Nothing was added.")
+        if (req.app.profile == null || req.items.size > 1) {
+            onDone("The laptop shopper isn't reachable (Chrome with PAA Shopper must be open on the laptop). Nothing was added." +
+                if (req.app.profile != null) " The phone alone can only do one item at a time." else "")
         } else {
             com.paa.assistant.services.ChatTaskAccessibilityService.shop(req, onDone)
         }

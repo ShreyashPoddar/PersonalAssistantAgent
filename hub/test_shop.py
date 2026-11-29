@@ -48,6 +48,54 @@ class PickTest(unittest.TestCase):
         self.assertIn("added nothing", shop.say(job, {"status": "nomatch"}))
 
 
+class BasketTest(unittest.TestCase):
+    PRICES = {  # shop → item → price (100 g / 5 kg packs); minutes has no atta
+        "zepto": {"chilli": 39, "atta": 260}, "blinkit": {"chilli": 45, "atta": 230},
+        "instamart": {"chilli": 24, "atta": 290}, "minutes": {"chilli": 20},
+    }
+
+    def run_basket(self, items, apps=None):
+        jobs = shop.Jobs()
+        added = []
+
+        def fake_extension():
+            while True:
+                job = jobs.next(2)
+                if not job:
+                    return
+                key = "chilli" if "chilli" in job["query"] else "atta"
+                p = self.PRICES[job["app"]].get(key)
+                name = "Red Chilli Powder" if key == "chilli" else "Aashirvaad Atta"
+                jobs.offers(job["id"], [{"key": "k", "name": name, "price": p, "qtyText": "100 g" if key == "chilli" else "5 kg"}] if p else [])
+                if p and not job["dry"]:
+                    added.append((job["app"], key))
+                jobs.finish(job["id"], ("dry" if job["dry"] else "added") if p else "nomatch")
+
+        t = threading.Thread(target=fake_extension)
+        t.start()
+        out = shop.basket(jobs, items, apps)
+        t.join(10)
+        return out, added
+
+    ITEMS = [{"query": "red chilli powder", "size": [100.0, "g"], "brand": None},
+             {"query": "atta", "size": [5000.0, "g"], "brand": None}]
+
+    def test_lowest_total_for_the_whole_list_wins(self):
+        out, added = self.run_basket(self.ITEMS)
+        # blinkit 275 < zepto 299 < instamart 314; minutes is cheapest for chilli but has no atta
+        self.assertEqual("blinkit", out["winner"])
+        self.assertEqual([("blinkit", "chilli"), ("blinkit", "atta")], sorted(added, key=lambda x: x[1] != "chilli"))
+        text = shop.say_basket(out)
+        self.assertIn("cheapest total on Blinkit", text)
+        self.assertIn("2 of 2", text)
+        self.assertIn("no atta", text)
+
+    def test_one_shop_many_items(self):
+        out, added = self.run_basket(self.ITEMS, ["zepto"])
+        self.assertEqual(2, len(added))
+        self.assertIn("Zepto: added 2 of 2", shop.say_basket(out))
+
+
 class ExtApiTest(unittest.TestCase):
     def setUp(self):
         self.jobs = shop.Jobs()
