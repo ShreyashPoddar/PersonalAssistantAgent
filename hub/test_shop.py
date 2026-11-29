@@ -112,6 +112,58 @@ class LocationTest(unittest.TestCase):
         self.assertIn("Zepto skipped", text)
 
 
+class OrderTest(unittest.TestCase):
+    def run_order(self, answer):
+        """answer(job) -> (steps results, page text) from a fake extension."""
+        jobs = shop.Jobs()
+        seen = {}
+
+        def fake():
+            job = jobs.next(5)
+            seen["job"] = job
+            steps, text = answer(job)
+            jobs.finish(job["id"], "page", "", json.dumps({"steps": steps, "text": text, "frameText": []}))
+
+        t = threading.Thread(target=fake)
+        t.start()
+        r = shop.place_order(jobs, "blinkit", 106.0, timeout=10)
+        t.join(5)
+        return r, seen["job"]
+
+    def test_steps_carry_the_confirmed_total_and_order_flag(self):
+        st = shop.order_steps("blinkit", 106.0)
+        self.assertIn({"expect": "₹106"}, st)
+        self.assertTrue(st[-1]["final"])
+        self.assertIsNone(shop.order_steps("instamart", 50.0))
+        r, job = self.run_order(lambda j: ([{"ok": True}] * len(j["steps"]), "Order placed! Arriving in 10 mins"))
+        self.assertTrue(job["order"])
+        self.assertEqual("placed", r["status"])
+
+    def test_no_cod_total_changed_and_unknown(self):
+        n = len(shop.order_steps("blinkit", 106.0))
+        r, _ = self.run_order(lambda j: ([{"ok": True}] * 3 + [{"ok": False, "why": "rejected", "said": "Cash on delivery is not available between 12:00 AM and 6:00 AM"}], ""))
+        self.assertEqual("nocod", r["status"])
+        self.assertIn("isn't possible", shop.say_order("blinkit", 106, r))
+        r, _ = self.run_order(lambda j: ([{"ok": True}, {"ok": False, "why": "expected text not on the page"}], ""))
+        self.assertTrue(r["total_changed"])
+        self.assertIn("total changed", shop.say_order("blinkit", 106, r))
+        r, _ = self.run_order(lambda j: ([{"ok": True}] * n, "Select Payment Method"))
+        self.assertEqual("unknown", r["status"])
+        self.assertIn("won't retry", shop.say_order("blinkit", 106, r))
+
+    def test_preview_words(self):
+        p = {"status": "ok", "bill": {"items": 45.0, "total": 106.0}}
+        t = shop.say_preview("blinkit", p)
+        self.assertIn("₹106", t)
+        self.assertIn("Say yes", t)
+        self.assertIn("isn't set up", shop.say_preview("minutes", {"status": "unsupported"}))
+
+    def test_other_fees_are_counted(self):
+        b = shop.parse_bill(chr(10).join(["Item Total", "₹157.00", "Handling Fee", "₹12.00", "Delivery Partner Fee", "₹34.00",
+                                          "FREE", "Late Night Fee", "₹10.00", "To Pay", "₹179"]))
+        self.assertEqual((157, 12, 0, 10, 179), (b["items"], b["handling"], b["delivery"], b["other"], b["total"]))
+
+
 class BasketTest(unittest.TestCase):
     PRICES = {  # shop → item → price (100 g / 5 kg packs); minutes has no atta
         "zepto": {"chilli": 39, "atta": 260}, "blinkit": {"chilli": 45, "atta": 230},

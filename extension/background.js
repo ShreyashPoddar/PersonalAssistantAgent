@@ -82,6 +82,32 @@ async function runPage(job) {
     tab = await chrome.tabs.create({ url: job.url, active: false });
     await waitLoaded(tab.id, 30000);
     await sleep(3000);
+    if (job.steps) {   // a checkout walk: one click per step (a step may load a new page), then read
+      const done_ = [];
+      for (const st of job.steps) {
+        let r = null;
+        if (st.frame) {   // payment widgets live in an iframe: run the step in the frame whose URL contains st.frame
+          const rs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: clickStep, args: [st, !!(job.order && st.final)] });
+          r = (rs.find((x) => x.result) || {}).result || null;
+        } else {
+          r = await inTab(tab.id, clickStep, [st, !!(job.order && st.final)]);
+        }
+        done_.push(r || { ok: false, why: "no answer" });
+        if (!r || !r.ok) break;
+        if (st.final) { await sleep(9000); break; }   // the order button: never repeated, whatever happens next
+        await waitLoaded(tab.id, st.wait || 3500);
+        await sleep(st.wait || 3500);
+      }
+      const text = await inTab(tab.id, readPage, ["", !!job.html]);
+      const frames = await inTab(tab.id, () => [...document.querySelectorAll("iframe")].map((f) => (f.src || "").split("?")[0]).slice(0, 10), []);
+      // text inside the page's frames (payment widgets live in an iframe), read only
+      let frameText = [];
+      try {
+        const rs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => location.href.split("?")[0] + String.fromCharCode(10) + (document.body ? document.body.innerText : "").slice(0, 6000) });
+        frameText = rs.filter((x) => x.frameId !== 0).map((x) => x.result);
+      } catch (e) { frameText = ["error: " + e.message]; }
+      return await done("page", "", JSON.stringify({ steps: done_, text, frames, frameText }));
+    }
     const text = job.setloc ? await inTab(tab.id, setLocation, [job.setloc.open, job.setloc.targets])
       : job.probe ? await inTab(tab.id, probeLocation, []) : await inTab(tab.id, readPage, [job.click || "", !!job.html]);
     await done("page", "", text || "");
@@ -157,6 +183,54 @@ async function setLocation(openPattern, targets) {
     .map((e) => (e.textContent || "").trim()).filter((t) => /location|address|cart|change|confirm|deliver|continue|proceed|yes|okay/i.test(t) && t.length < 120).slice(0, 25);
   return JSON.stringify({ clicked: true, hitTag: hit.tagName, hitText: own(hit).slice(0, 40), after, probe: JSON.parse(probeLocation()) });
   } catch (e) { return JSON.stringify({ clicked: false, reason: "error: " + String(e && e.message || e).slice(0, 120) }); }
+}
+
+// One checkout step: click the innermost element whose text matches step.click (regex) or step.css; or, with
+// step.expect, only check that the page text matches. A final order button (place order / pay) is refused unless this
+// is an order the owner confirmed (allowFinal) AND the step is marked final. Self-contained (injected alone).
+async function clickStep(step, allowFinal) {
+  // frame steps run in every frame: only the frame whose URL contains step.frame answers; plain steps only the top page
+  if (step.frame ? !location.href.includes(step.frame) : window !== window.top) return null;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const own = (el) => (el.innerText || el.textContent || "").trim();
+  const FINAL = /\b(place order|confirm order|pay now|pay ₹|pay rs|swipe to pay|slide to pay|place cod order|confirm & pay|make payment)\b|^pay$/i;
+  try {
+    for (let i = 0; i < 20 && !(document.body && document.body.textContent.trim()); i++) await wait(500);
+    if (step.reject) {   // stop when the page says something like "cash on delivery is not available"
+      await wait(1500);
+      const m = (document.body.innerText || document.body.textContent || "").match(new RegExp(step.reject, "i"));
+      return m ? { ok: false, why: "rejected", said: m[0].slice(0, 120) } : { ok: true };
+    }
+    if (step.expect) {
+      let ok = false;
+      for (let i = 0; i < 16 && !ok; i++) { ok = new RegExp(step.expect, "i").test(document.body.textContent || ""); if (!ok) await wait(500); }
+      return { ok, why: ok ? "" : "expected text not on the page" };
+    }
+    let el = null;
+    for (let i = 0; i < 16 && !el; i++) {
+      if (step.css) el = document.querySelector(step.css);
+      else {
+        const re = new RegExp(step.click, "i");
+        const c = [...document.querySelectorAll("button,a,[role=button],[role=radio],label,input,div,span")]
+          .filter((e) => { const t = own(e) || e.getAttribute("aria-label") || ""; return t.length <= 60 && re.test(t); });
+        el = c.sort((x, y) => x.querySelectorAll("*").length - y.querySelectorAll("*").length)[0] || null;
+      }
+      if (!el) await wait(500);
+    }
+    if (!el) return { ok: false, why: "not found: " + (step.click || step.css) };
+    let t = el;
+    for (let a = el, up = 0; a && up < 5; a = a.parentElement, up++) if (getComputedStyle(a).cursor === "pointer") { t = a; break; }
+    const label = (own(t) || t.getAttribute("aria-label") || "").slice(0, 60);
+    if (FINAL.test(label) && !(allowFinal && step.final)) return { ok: false, why: "refused: final order button", label };
+    t.scrollIntoView({ block: "center" });
+    const r = t.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) t.dispatchEvent(ty.startsWith("pointer") ? new PointerEvent(ty, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(ty, o));
+    t.click();
+    return { ok: true, label };
+  } catch (e) {
+    return { ok: false, why: "error: " + String(e && e.message || e).slice(0, 100) };
+  }
 }
 
 async function readPage(clickPattern, html) {

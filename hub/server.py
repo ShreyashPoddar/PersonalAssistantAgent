@@ -207,9 +207,31 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 n = int(self.headers.get("Content-Length") or 0)
                 b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
                 job = jobs.submit_page(str(b.get("url") or ""), str(b.get("click") or ""), bool(b.get("html")), bool(b.get("probe")),
-                                       b.get("setloc") if isinstance(b.get("setloc"), dict) else None)
+                                       b.get("setloc") if isinstance(b.get("setloc"), dict) else None,
+                                       b.get("steps") if isinstance(b.get("steps"), list) else None)   # never order=True here
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
+            if self.path in ("/shop/order/preview", "/shop/order") and jobs is not None:
+                # {app} → what ordering would place; {app, total} → place it with cash on delivery (the phone sends this
+                # only after the owner said yes to that exact total)
+                import shop
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                app = str(b.get("app") or "")
+                if app not in shop.APPS:
+                    return self._send(400, {"error": "bad request"})
+                if self.path == "/shop/order/preview":
+                    p = shop.preview_order(jobs, app)
+                    return self._send(200, {"status": p["status"], "total": p.get("bill", {}).get("total"), "text": shop.say_preview(app, p)})
+                try:
+                    total = float(b.get("total"))
+                except (TypeError, ValueError):
+                    return self._send(400, {"error": "total needed"})
+                r = shop.place_order(jobs, app, total)
+                return self._send(200, {"status": r["status"], "text": shop.say_order(app, total, r)})
             if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
                 import shop
                 if jobs is None or not jobs.extension_alive():
@@ -240,7 +262,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     if not items or (app != "all" and app not in shop.APPS):
                         return self._send(400, {"error": "bad request"})
                     out = shop.basket(jobs, items, ok_apps, dry=bool(b.get("dry")))
-                    return self._send(200, {"status": out["status"], "text": prefix + shop.say_basket(out)})
+                    return self._send(200, {"status": out["status"], "shop": out.get("winner"), "text": prefix + shop.say_basket(out)})
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})
@@ -249,7 +271,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 res = jobs.wait(job["id"], 120)
                 if res is None:
                     return self._send(504, {"error": "timeout", "text": "Chrome on the laptop didn't finish in time. Nothing was paid."})
-                return self._send(200, {"status": res["status"], "text": prefix + shop.say(job, res)})
+                return self._send(200, {"status": res["status"], "shop": app, "text": prefix + shop.say(job, res)})
             self._send(404, {"error": "not found"})
 
         def log_message(self, format, *args):  # noqa: A002 (base class name)  # paths only, never bodies

@@ -370,6 +370,10 @@ class MainViewModel @Inject constructor(
             }
             return
         }
+        com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
+            _aiResponse.value = it
+            return
+        }
         com.paa.assistant.core.shop.ShopRequest.parse(trimmed)?.let { req ->
             _aiResponse.value = com.paa.assistant.core.shop.Shopper.start(repository.context, req) { msg -> _aiResponse.value = msg }
             return

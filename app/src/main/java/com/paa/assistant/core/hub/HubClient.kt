@@ -111,7 +111,10 @@ class HubClient(private val pairing: HubPairing) {
     data class ShopItem(val query: String, val size: Pair<Double, String>?, val brand: String?)
 
     /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. app = a shop, or "all" to compare every shop. */
-    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null): Result<String> = runCatching {
+    /** Shopping result: the line to say, and the shop whose cart now has the items (null when nothing was added). */
+    data class ShopReply(val text: String, val shop: String?, val added: Boolean)
+
+    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null): Result<ShopReply> = runCatching {
         val arr = org.json.JSONArray()
         items.forEach { i ->
             arr.put(JSONObject().put("query", i.query)
@@ -121,7 +124,20 @@ class HubClient(private val pairing: HubPairing) {
         val body = JSONObject().put("app", app).put("query", items.first().query).put("items", arr)
         // the phone's location (owner's own laptop only): each shop is switched to the nearest saved address
         here?.let { body.put("here", org.json.JSONArray().put(it.first).put(it.second)) }
-        call("/shop", body, readTimeoutMs = 300_000).getString("text")   // comparing a list across shops takes a few minutes
+        val o = call("/shop", body, readTimeoutMs = 300_000)   // comparing a list across shops takes a few minutes
+        ShopReply(o.getString("text"), o.optString("shop").takeIf { it.isNotBlank() && it != "null" },
+            o.optString("status") in setOf("added", "already"))
+    }
+
+    /** What ordering the shop's cart now would place (its whole cart): the line to say and the total to confirm. */
+    suspend fun previewOrder(app: String): Result<Pair<String, Double?>> = runCatching {
+        val o = call("/shop/order/preview", JSONObject().put("app", app), readTimeoutMs = 90_000)
+        o.getString("text") to (if (o.optString("status") == "ok" && !o.isNull("total")) o.getDouble("total") else null)
+    }
+
+    /** Place it with cash on delivery — only after the owner said yes to exactly [total]. */
+    suspend fun placeOrder(app: String, total: Double): Result<String> = runCatching {
+        call("/shop/order", JSONObject().put("app", app).put("total", total), readTimeoutMs = 200_000).getString("text")
     }
 
     suspend fun extract(prompt: String): Result<String> = runCatching {

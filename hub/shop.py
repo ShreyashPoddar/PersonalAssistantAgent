@@ -333,6 +333,91 @@ def say_location(locs: dict) -> str:
     return ("Delivery: " + "; ".join(parts) + ". ") if parts else ""
 
 
+# ── ordering (cash on delivery only, after the owner says yes to the exact total) ────────────────────────────────
+# Each recipe walks from the shop's page to its final order button. "reject" stops the walk when the shop says COD
+# isn't possible; "expect" checks the bill total the owner confirmed is still the total; the final step is clicked once
+# and only in an order the owner confirmed. Shops without a recipe can't be ordered from PAA yet.
+ORDER = {
+    "blinkit": ("https://blinkit.com/", [
+        {"css": "[class*=CartButton__Button]"},
+        {"expect": "{TOTAL}"},
+        {"click": "^proceed to pay$"},
+        {"frame": "zpaykit", "reject": "cash on delivery is not available[^.\n]*|cash on delivery is unavailable[^.\n]*"},
+        {"frame": "zpaykit", "click": "^cash( on delivery)?$"},
+        {"frame": "zpaykit", "click": "^(pay now|place order|place cod order)", "final": True},
+    ]),
+}
+_PLACED = re.compile(r"order (placed|confirmed|successful|received)|order id|arriving in|your order is on|thank you for (your )?order", re.I)
+
+
+def order_steps(app: str, total: float) -> list | None:
+    if app not in ORDER:
+        return None
+    t = f"{total:,.2f}".rstrip("0").rstrip(".")
+    return [dict(st, expect=st["expect"].replace("{TOTAL}", re.escape("₹" + t))) if "expect" in st else dict(st) for st in ORDER[app][1]]
+
+
+def preview_order(jobs: "Jobs", app: str) -> dict:
+    """What ordering now would place: the shop's current cart bill (everything in that cart, not only PAA's items)."""
+    if app not in ORDER:
+        return {"status": "unsupported"}
+    bill = read_cart(jobs, app)
+    if not bill:
+        return {"status": "empty"}
+    return {"status": "ok", "bill": bill}
+
+
+def place_order(jobs: "Jobs", app: str, total: float, timeout: float = 150) -> dict:
+    """Place the order with cash on delivery, only if the cart's total is still [total]. Never retried."""
+    steps = order_steps(app, total)
+    if not steps:
+        return {"status": "unsupported"}
+    j = jobs.submit_page(ORDER[app][0], steps=steps, order=True)
+    r = jobs.wait(j["id"], timeout) or {}
+    try:
+        res = json.loads(r.get("text") or "{}")
+    except ValueError:
+        res = {}
+    done = res.get("steps", [])
+    last = done[-1] if done else {}
+    if last.get("why") == "rejected":
+        return {"status": "nocod", "said": last.get("said", "")}
+    if len(done) < len(steps) or not last.get("ok"):
+        i = len(done) - 1
+        return {"status": "stopped", "step": i, "why": last.get("why") or "timed out",
+                "total_changed": bool(i >= 0 and "expect" in steps[i])}
+    text = (res.get("text") or "") + " " + " ".join(res.get("frameText") or [])
+    return {"status": "placed" if _PLACED.search(text) else "unknown"}
+
+
+def say_preview(app: str, p: dict) -> str:
+    name = APPS[app][0]
+    if p["status"] == "unsupported":
+        return f"Ordering on {name} isn't set up in PAA yet. Open {name} and order there."
+    if p["status"] == "empty":
+        return f"Your {name} cart looks empty, so there's nothing to order."
+    b = p["bill"]
+    fees = b["total"] - b["items"]
+    return (f"Order on {name} with cash on delivery: items {_rs(b['items'])} + fees {_rs(fees)} = {_rs(b['total'])}. "
+            f"That's everything in your {name} cart, including anything that was already there. Say yes to place it.")
+
+
+def say_order(app: str, total: float, r: dict) -> str:
+    name = APPS[app][0]
+    st = r["status"]
+    if st == "placed":
+        return f"Order placed on {name}: {_rs(total)}, cash on delivery. Keep the cash ready."
+    if st == "unknown":
+        return f"I pressed the order button on {name} but couldn't see a confirmation. Check the {name} app before trying again — I won't retry."
+    if st == "nocod":
+        return f"{name} says cash on delivery isn't possible right now ({r.get('said')}). Nothing was ordered."
+    if st == "unsupported":
+        return f"Ordering on {name} isn't set up in PAA yet."
+    if r.get("total_changed"):
+        return f"The {name} total changed since you confirmed, so I didn't order. Ask again to see the new total."
+    return f"I stopped before ordering on {name} ({r.get('why')}). Nothing was ordered."
+
+
 # ── bills and fees ───────────────────────────────────────────────────────────────────────────────────────────────
 CARTS = {   # how to see each shop's cart bill (read only)
     "zepto": ("https://www.zepto.com/", "^(cart|my cart)$"),
@@ -382,6 +467,16 @@ def parse_bill(text: str) -> dict | None:
             out[k] = 0.0 if "FREE" in vals else nums[-1]
             if k == "delivery" and nums:
                 out["delivery_full"] = nums[0]
+    # any other fee line (late night, surge, rain, platform, packaging...): counted as "other"
+    known = [rx for rx in _LABELS.values()]
+    other = 0.0
+    for i, l in enumerate(lines):
+        if re.search(r"(fee|charge|surcharge)s?$", l, re.I) and len(l) < 40 and not any(rx.match(l) for rx in known):
+            nxt = [v for v in lines[i + 1:i + 3] if _AMT.match(v) or v.upper() == "FREE"]
+            if nxt and nxt[-1].upper() != "FREE":
+                other += _num(_AMT.match(nxt[-1]).group(1))
+    if other:
+        out["other"] = other
     if "items" not in out or "total" not in out:
         return None
     joined = " ".join(lines)
@@ -646,9 +741,10 @@ class Jobs:
             return {"pick": best["key"] if best else None, "options": bool(best and best.get("options")),
                     "qtyText": fmt_qty(best["qty"]) if best else None}
 
-    def submit_page(self, url: str, click: str = "", html: bool = False, probe: bool = False, setloc: dict | None = None) -> dict:
+    def submit_page(self, url: str, click: str = "", html: bool = False, probe: bool = False, setloc: dict | None = None,
+                    steps: list | None = None, order: bool = False) -> dict:
         job = {"id": uuid.uuid4().hex[:12], "kind": "page", "app": "page", "url": url + "#paa-shop", "click": click,
-               "html": html, "probe": probe, "setloc": setloc, "at": time.time()}
+               "html": html, "probe": probe, "setloc": setloc, "steps": steps, "order": order, "at": time.time()}
         with self._cv:
             self._jobs[job["id"]] = {"job": job, "result": None, "best": None, "matching": 0}
             self._queue.append(job)
