@@ -65,10 +65,21 @@ def _words(s: str) -> list[str]:
     return out
 
 
+# Words that make it a different product ("idli chilli powder" is a podi, not chilli powder) unless the owner said them
+_OTHER_PRODUCT = {"idli", "idly", "dosa", "sambar", "rasam", "chutney", "biryani", "chaat", "pav", "bhaji", "chole", "garam",
+                  "curry", "kitchen", "mix", "seasoning", "flake", "sauce", "chip", "noodle", "peri", "pickle", "achar",
+                  "papad", "namkeen", "bhujia", "candy", "toffee", "biscuit", "cookie", "cake", "flavour", "flavoured",
+                  "flavor", "essence", "instant", "ready", "combo", "gift", "masala", "paneer", "egg", "tikka", "tandoori",
+                  "fry", "pizza", "pasta", "maggi", "kashmiri"}
+
+
 def relevant(name: str, query: str) -> bool:
     have = set(_words(name))
-    need = [w for w in _words(query) if w not in _SOFT and len(w) >= 2 and not w.isdigit()]
-    return bool(need) and all(w in have for w in need)
+    q = _words(query)
+    need = [w for w in q if w not in _SOFT and len(w) >= 2 and not w.isdigit()]
+    if not need or not all(w in have for w in need):
+        return False
+    return not ((have & _OTHER_PRODUCT) - set(q))
 
 
 @dataclass
@@ -145,6 +156,9 @@ def say(job: dict, res: dict) -> str:
         per = "" if up is None else (f", ₹{up:.1f}/pc" if b["qty"][1] == "pc" else f", ₹{up:.1f}/100{b['qty'][1]}")
         return (f"Added {b['name']}{', ' + fmt_qty(b['qty']) if b.get('qty') else ''} at ₹{b['price']:g}{per} to your "
                 f"{label} cart — the cheapest of {res.get('matching', 1)} that fit{lim}. Open {label} on your phone and pay.")
+    if st == "dry":
+        b = res["best"]
+        return f"[test] would add {b['name']} {fmt_qty(b['qty'])} at ₹{b['price']:g} (of {res.get('matching', 1)} that fit){lim}"
     if st == "nomatch":
         return f"Nothing on {label} fits{lim} for \"{job['query']}\" — I added nothing."
     if st == "blocked":
@@ -166,9 +180,9 @@ class Jobs:
     def extension_alive(self) -> bool:
         return time.time() - self.ext_seen < 90
 
-    def submit(self, app: str, query: str, size, brand) -> dict:
-        job = {"id": uuid.uuid4().hex[:12], "app": app, "query": query, "size": size, "brand": brand, "dump": self.dump,
-               "url": APPS[app][1].format(q=re.sub(r"\s+", "%20", query.strip())), "at": time.time()}
+    def submit(self, app: str, query: str, size, brand, dry: bool = False) -> dict:
+        job = {"id": uuid.uuid4().hex[:12], "app": app, "query": query, "size": size, "brand": brand, "dump": self.dump, "dry": dry,
+               "url": APPS[app][1].format(q=re.sub(r"\s+", "%20", query.strip())) + "#paa-shop", "at": time.time()}
         with self._cv:
             self._jobs[job["id"]] = {"job": job, "result": None, "best": None, "matching": 0}
             self._queue.append(job)
@@ -221,6 +235,12 @@ class Jobs:
                 self._cv.wait(left)
 
 
+def ext_version() -> str:
+    """Changes whenever a file in extension/ changes: the extension reloads itself (unpacked, so no owner clicks)."""
+    d = Path(__file__).resolve().parent.parent / "extension"
+    return str(int(sum(f.stat().st_mtime for f in d.glob("*") if f.is_file())))
+
+
 EXT_ORIGIN = "chrome-extension://ilobghiknenfenpiagjachakmglnnfji"
 
 
@@ -262,6 +282,8 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
                 b = self._body()
             except ValueError:
                 return self._send(400, {"error": "bad json"})
+            if self.path == "/ext/next":
+                return self._send(200, {"job": jobs.next(25), "ver": ext_version()})
             if self.path == "/ext/offers":
                 return self._send(200, jobs.offers(str(b.get("id")), list(b.get("offers") or [])))
             if self.path == "/ext/result":
@@ -275,7 +297,8 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
             self._send(404, {"error": "not found"})
 
         def log_message(self, format, *args):  # noqa: A002
-            sys.stderr.write(f"ext {self.command} {self.path}\n")
+            code = args[1] if len(args) > 1 else ""
+            sys.stderr.write(f"ext {self.command} {self.path} {code} origin={(self.headers.get('Origin') or '-')[:60]}\n")
 
     return H
 

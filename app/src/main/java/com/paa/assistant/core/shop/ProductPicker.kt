@@ -82,11 +82,21 @@ object ProductPicker {
     private fun words(s: String) = s.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
         .map { SPELL[it] ?: if (it.length > 3 && it.endsWith("s") && !it.endsWith("ss")) it.dropLast(1) else it }
 
-    /** Every defining word of the query is in the name (plural/spelling tolerant). */
+    /** Words that make it a different product ("idli chilli powder" is a podi) unless the owner said them. Same list as hub/shop.py. */
+    private val OTHER_PRODUCT = setOf(
+        "idli", "idly", "dosa", "sambar", "rasam", "chutney", "biryani", "chaat", "pav", "bhaji", "chole", "garam", "curry",
+        "kitchen", "mix", "seasoning", "flake", "sauce", "chip", "noodle", "peri", "pickle", "achar", "papad", "namkeen",
+        "bhujia", "candy", "toffee", "biscuit", "cookie", "cake", "flavour", "flavoured", "flavor", "essence", "instant",
+        "ready", "combo", "gift", "masala", "paneer", "egg", "tikka", "tandoori", "fry", "pizza", "pasta", "maggi", "kashmiri",
+    )
+
+    /** Every defining word of the query is in the name (plural/spelling tolerant), and nothing that makes it another product. */
     fun relevant(name: String, query: String): Boolean {
         val have = words(name).toSet()
-        val need = words(query).filter { it !in SOFT && it.length >= 2 && !it.all(Char::isDigit) }
-        return need.isNotEmpty() && need.all { it in have }
+        val q = words(query)
+        val need = q.filter { it !in SOFT && it.length >= 2 && !it.all(Char::isDigit) }
+        if (need.isEmpty() || !need.all { it in have }) return false
+        return (have intersect OTHER_PRODUCT).none { it !in q }
     }
 
     /** The owner's hard limits: exact pack size (±2%) and brand in the name. Never relaxed. */

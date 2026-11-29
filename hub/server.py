@@ -216,7 +216,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})
-                job = jobs.submit(app, query, [float(size[0]), size[1]] if size else None, (str(b["brand"])[:30] if b.get("brand") else None))
+                job = jobs.submit(app, query, [float(size[0]), size[1]] if size else None, (str(b["brand"])[:30] if b.get("brand") else None),
+                                  dry=bool(b.get("dry")))
                 res = jobs.wait(job["id"], 120)
                 if res is None:
                     return self._send(504, {"error": "timeout", "text": "Chrome on the laptop didn't finish in time. Nothing was paid."})

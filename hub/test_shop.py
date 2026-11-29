@@ -34,6 +34,12 @@ class PickTest(unittest.TestCase):
         self.assertIsNone(shop.pick(self.OFFERS, shop.Wants("red chilli powder", (1000.0, "g")))[0])
         self.assertIsNone(shop.pick(self.OFFERS, shop.Wants("red chilli powder", None, "everest"))[0])
 
+    def test_other_products_are_not_it(self):
+        self.assertFalse(shop.relevant("Sakthi IDLI CHILLI POWDER", "red chilli powder"))
+        self.assertFalse(shop.relevant("MTR Kashmiri Chilli Powder", "red chilli powder"))
+        self.assertTrue(shop.relevant("MTR Kashmiri Chilli Powder", "kashmiri chilli powder"))
+        self.assertTrue(shop.relevant("Aashirvaad Lal Mirch/ Chilli Powder (Milagai Podi)", "red chilli powder"))
+
     def test_say(self):
         job = {"app": "blinkit", "query": "red chilli powder", "size": [100, "g"], "brand": None}
         res = {"status": "added", "best": self.OFFERS[0], "matching": 2}
@@ -63,9 +69,9 @@ class ExtApiTest(unittest.TestCase):
             return e.code, None
 
     def test_only_the_extension(self):
-        self.assertEqual(401, self.call("/ext/next", origin=None)[0])
-        self.assertEqual(401, self.call("/ext/next", origin="https://evil.example")[0])
-        self.assertEqual(401, self.call("/ext/next", origin="chrome-extension://someotherextensionid")[0])
+        self.assertEqual(401, self.call("/ext/next", {}, origin=None)[0])
+        self.assertEqual(401, self.call("/ext/next", {}, origin="https://evil.example")[0])
+        self.assertEqual(401, self.call("/ext/next", {}, origin="chrome-extension://someotherextensionid")[0])
 
     def test_round_trip(self):
         job = self.jobs.submit("blinkit", "red chilli powder", [100.0, "g"], None)
@@ -73,7 +79,7 @@ class ExtApiTest(unittest.TestCase):
         out = {}
         t = threading.Thread(target=lambda: out.update(r=self.jobs.wait(job["id"], 10)))
         t.start()
-        code, got = self.call("/ext/next")
+        code, got = self.call("/ext/next", {})
         self.assertEqual((200, job["id"]), (code, got["job"]["id"]))
         code, ans = self.call("/ext/offers", {"id": job["id"], "offers": [
             {"key": "k1", "name": "Aachi Chilli Powder", "price": 52, "qtyText": "100 g"},

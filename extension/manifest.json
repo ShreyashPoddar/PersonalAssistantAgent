@@ -1,14 +1,42 @@
 {
   "manifest_version": 3,
   "name": "PAA Shopper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "PAA adds groceries to your own cart (cheapest that keeps your size and brand). Never checks out or pays.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw16Ink88YSQ5lLDbyrcnL+8JZFVvbRrbofEIzVgqqODpdm6dYmfsZRScesfWHZhPCtRWIxV/4JD4Ax/DwAP+OhDrmAI1WIn3N+LH35/syvE9JIHfPhRBDcNvKGz6wM6Kl8xYUojSctelInn2zS6aUl2Dq0Idgv0pTrDwTRfEWZbfSiwcI1t7PpaEci6BkUEAdRQYMGzCu+o2AZjsP0ntqJgAN8BgnMVYGJNCjltYRsz1AtNK8XXMFMRIjSqZoqVbKBZpnaRRxgqO0AocaJqtDyTALlakwg1F/IonEoknnqJ/waYnr12aKrpD57YDupEmT06L0esvRQ2Ds4khE7bbPwIDAQAB",
-  "background": { "service_worker": "background.js" },
-  "permissions": ["tabs", "scripting", "alarms", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "tabs",
+    "scripting",
+    "alarms",
+    "storage"
+  ],
   "host_permissions": [
     "http://127.0.0.1:8766/*",
-    "https://www.zepto.com/*", "https://blinkit.com/*", "https://www.swiggy.com/*", "https://www.flipkart.com/*"
+    "https://www.zepto.com/*",
+    "https://blinkit.com/*",
+    "https://www.swiggy.com/*",
+    "https://www.flipkart.com/*"
   ],
-  "action": { "default_title": "PAA Shopper", "default_popup": "popup.html" }
+  "action": {
+    "default_title": "PAA Shopper",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.zepto.com/*",
+        "https://blinkit.com/*",
+        "https://www.swiggy.com/*",
+        "https://www.flipkart.com/*"
+      ],
+      "js": [
+        "bgtab.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
 }

@@ -25,7 +25,12 @@ async function loop() {
     for (;;) {
       let job = null;
       try {
-        job = (await hub("/ext/next")).job;
+        const r = await hub("/ext/next", {}); // POST: Chrome only sends the extension Origin on POSTs
+        job = r.job;
+        // The hub sees extension/ change on disk → reload to pick up new code (only between jobs)
+        const { ver } = await chrome.storage.local.get("ver");
+        if (r.ver && ver && r.ver !== ver && !job) { await chrome.storage.local.set({ ver: r.ver }); chrome.runtime.reload(); return; }
+        if (r.ver && r.ver !== ver) await chrome.storage.local.set({ ver: r.ver });
         await status("connected");
       } catch (e) {
         await status("hub not running");
@@ -77,7 +82,9 @@ async function runJob(job) {
     if (page.state !== "ok") return await done(page.state, page.reason || "");
     const answer = await hub("/ext/offers", { id: job.id, offers: page.offers });
     if (!answer.pick) return await done("nomatch");
+    if (job.dry) return await done("dry"); // test run: picked, not added
     const added = await inTab(tab.id, addItem, [answer.pick, answer.options, answer.qtyText || ""]);
+    if (job.dump && added && added.diag) await hub("/ext/dump", { site: job.app + "-add", page: { diag: added.diag } }).catch(() => {});
     await done(added && added.ok ? "added" : "error", (added && added.reason) || "the add button didn't respond");
   } catch (e) {
     await done("error", String(e && e.message || e).slice(0, 100));
@@ -97,11 +104,14 @@ async function readResults(app) {
   }
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const own = (el) => (el.innerText || "").trim();
+  for (let i = 0; i < 24 && !/₹\s*\d/.test(body()); i++) await wait(500);
   const loginBtn = [...document.querySelectorAll("a,button,div,span")].find((el) =>
     /^(login|log in|sign in|login\/sign up|login \/ sign up)$/i.test(own(el)) && visible(el) && el.getBoundingClientRect().top < 200);
   if (loginBtn) return { state: "login" };
 
-  const isAdd = (el) => /^(add|add to cart)$/i.test(own(el)) && visible(el);
+  // An add button: visible text "ADD", or an icon button labelled "Add item to cart" (Instamart)
+  const isAdd = (el) => visible(el) && (/^(add|add to cart)$/i.test(own(el)) ||
+    (el.getAttribute("role") === "button" && /^add( item)?( to cart)?$/i.test(el.getAttribute("aria-label") || "")));
   const addButtons = () => [...document.querySelectorAll("button,[role=button],div,span")].filter((el) =>
     isAdd(el) && ![...el.children].some(isAdd));
   // Load more results: scroll a few screens
@@ -110,6 +120,13 @@ async function readResults(app) {
   await wait(500);
 
   const rupee = /^₹\s*([\d,]+(?:\.\d+)?)$/;
+  const struck = (el) => /line-through/.test(getComputedStyle(el).textDecorationLine + getComputedStyle(el.parentElement).textDecorationLine);
+  // Shops that draw ₹ as an icon (Instamart): the first plain number that isn't struck through, a % or a rating
+  function numericPrice(card) {
+    const el = [...card.querySelectorAll("*")].find((e) => e.children.length === 0 && /^\d{1,5}(\.\d{1,2})?$/.test(own(e)) &&
+      !/^\d\.\d$/.test(own(e)) && !e.closest("[data-testid=offer-text]") && !struck(e));
+    return el ? own(el) : null;
+  }
   const qtyLine = /(\d+(\.\d+)?\s*(kg|g|gm|gms|ml|l|ltr|litre|pc|pcs|pieces?)\b)|(\bpack of \d+)/i;
   const offers = [];
   const seen = new Set();
@@ -120,25 +137,33 @@ async function readResults(app) {
     for (let a = btn.parentElement, up = 0; a && up < 10; a = a.parentElement, up++) {
       const adds = [...a.querySelectorAll("button,[role=button],div,span")].filter((el) => isAdd(el) && ![...el.children].some(isAdd));
       if (adds.length > 1) break;
-      if (/₹/.test(a.innerText || "")) card = a;
+      if (/₹/.test(a.innerText || "") || numericPrice(a)) card = a;
     }
     if (!card || seen.has(card)) continue;
     seen.add(card);
     const lines = (card.innerText || "").split("\n").map((s) => s.trim()).filter(Boolean);
     const priceEls = [...card.querySelectorAll("*")].filter((el) => el.children.length === 0 && rupee.test(own(el)));
-    const live = priceEls.find((el) => !/line-through/.test(getComputedStyle(el).textDecorationLine + getComputedStyle(el.parentElement).textDecorationLine));
-    const priceText = live ? own(live) : lines.find((l) => rupee.test(l));
+    const live = priceEls.find((el) => !struck(el));
+    const priceText = live ? own(live) : (lines.find((l) => rupee.test(l)) || numericPrice(card));
     if (!priceText) continue;
     const price = parseFloat(priceText.replace(/[₹,\s]/g, ""));
     const qtyText = lines.find((l) => qtyLine.test(l) && l.length < 40) || "";
-    const name = lines.filter((l) => !/₹|^add$|^add to cart$|options?$|\boff\b|^\d+(\.\d+)?$|mins?$|^\(.*\)$/i.test(l) && l !== qtyText)
+    const alt = [...card.querySelectorAll("img[alt]")].map((i) => i.alt.trim()).find((a) => a.length > 3 && !/^(product|image|item)$/i.test(a));
+    const name = alt || lines.filter((l) => !/₹|^add$|^add to cart$|options?$|\boff\b|^\d+(\.\d+)?$|mins?$|^\(.*\)$/i.test(l) && l !== qtyText)
       .sort((x, y) => y.length - x.length)[0];
     if (!name) continue;
     const key = "paa-" + (n++);
     card.setAttribute("data-paa-key", key);
     offers.push({ key, name, price, qtyText, options: lines.some((l) => /^\d+\s*options?$/i.test(l)) });
   }
-  if (!offers.length) return { state: /no results|couldn.t find|no products/.test(low) ? "ok" : "ok", offers: [] };
+  if (!offers.length) {
+    // Mapping aid (saved only on the laptop when the hub runs with --shop-dump): what ADD-like and ₹ elements look like
+    const adds = [...document.querySelectorAll("*")].filter((el) => /^\s*add/i.test(own(el)) && own(el).length < 20)
+      .slice(0, 8).map((el) => ({ tag: el.tagName, text: own(el), kids: el.children.length, html: el.outerHTML.slice(0, 300) }));
+    const prices = [...document.querySelectorAll("*")].filter((el) => el.children.length === 0 && /₹/.test(own(el)))
+      .slice(0, 5).map((el) => { let a = el; for (let i = 0; i < 6 && a.parentElement; i++) a = a.parentElement; return a.outerHTML.slice(0, 1500); });
+    return { state: "ok", offers: [], diag: { url: location.href, title: document.title, vis: document.visibilityState, rupeesInDom: (document.body.textContent.match(/₹/g) || []).length, bodyKids: document.body.children.length, adds, prices: [], html: (document.querySelector("main") || document.body).outerHTML.slice(0, 80000), tc: document.body.textContent.replace(/\s+/g, " ").slice(0, 800) } };
+  }
   return { state: "ok", offers };
 }
 
@@ -146,11 +171,18 @@ async function addItem(key, options, qtyText) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const own = (el) => (el.innerText || "").trim();
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const isAdd = (el) => /^(add|add to cart)$/i.test(own(el)) && visible(el) && ![...el.children].some((c) => /^(add|add to cart)$/i.test(own(c)));
+  const isAdd = (el) => visible(el) && ((/^(add|add to cart)$/i.test(own(el)) && ![...el.children].some((c) => /^(add|add to cart)$/i.test(own(c)))) ||
+    (el.getAttribute("role") === "button" && /^add( item)?( to cart)?$/i.test(el.getAttribute("aria-label") || "")));
   const payWords = /\b(pay|checkout|place order|buy now|proceed)\b/i;
   const click = (el) => {
     if (payWords.test(own(el))) throw new Error("refused: looks like a payment button");
     el.scrollIntoView({ block: "center" });
+    // a full press: some shops listen for pointer/mouse down-up, not just click
+    const r = el.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const t of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+      el.dispatchEvent(t.startsWith("pointer") ? new PointerEvent(t, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(t, o));
+    }
     el.click();
   };
   const card = document.querySelector(`[data-paa-key="${key}"]`);
@@ -175,6 +207,13 @@ async function addItem(key, options, qtyText) {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     return { ok: true };
   }
-  const still = [...card.querySelectorAll("*")].some(isAdd);
-  return still ? { ok: false, reason: "the add button didn't respond" } : { ok: true };
+  // Added = the add button turned into a quantity stepper (or the card changed and now shows a count)
+  for (let i = 0; i < 6; i++) {
+    const still = [...card.querySelectorAll("*")].some(isAdd);
+    const stepper = [...card.querySelectorAll("*")].some((el) => visible(el) &&
+      (/decre|remove|minus|^-$|^−$/i.test((el.getAttribute("aria-label") || own(el)).trim()) || /remove|minus|decrement|count/i.test(el.getAttribute("data-testid") || "")));
+    if (!still || stepper) return { ok: true };
+    await wait(500);
+  }
+  return { ok: false, reason: "the add button didn't respond", diag: card.outerHTML.replace(/<svg.*?<\/svg>/gs, "<svg/>").slice(0, 3000) };
 }
