@@ -206,7 +206,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 # laptop-only mapping aid: read a shop page (e.g. its cart bill) through the extension
                 n = int(self.headers.get("Content-Length") or 0)
                 b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
-                job = jobs.submit_page(str(b.get("url") or ""), str(b.get("click") or ""), bool(b.get("html")))
+                job = jobs.submit_page(str(b.get("url") or ""), str(b.get("click") or ""), bool(b.get("html")), bool(b.get("probe")),
+                                       b.get("setloc") if isinstance(b.get("setloc"), dict) else None)
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
             if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
@@ -226,12 +227,20 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     sz = [float(sz[0]), sz[1]] if isinstance(sz, list) and len(sz) == 2 and sz[1] in ("g", "ml", "pc") else None
                     return {"query": q, "size": sz, "brand": str(d["brand"])[:30] if d.get("brand") else None} if q else None
                 items = [x for x in (item(d) for d in (b.get("items") or [])[:8] if isinstance(d, dict)) if x]
+                here = b.get("here")   # the phone's location [lat, lng]: each shop is put on the nearest saved address
+                here = (float(here[0]), float(here[1])) if isinstance(here, list) and len(here) == 2 else None
+                apps_used = list(shop.APPS) if app == "all" else ([app] if app in shop.APPS else [])
+                locs = shop.locate_all(jobs, apps_used, here) if jobs is not None else {}
+                ok_apps = [a for a in apps_used if shop.usable(locs.get(a))]
+                prefix = shop.say_location(locs)
+                if apps_used and not ok_apps:
+                    return self._send(200, {"status": "far", "text": prefix + "Nothing was added."})
                 if (app == "all" or items) and jobs is not None:   # several items and/or every shop: one basket
                     items = items or ([item(b)] if item(b) else [])
                     if not items or (app != "all" and app not in shop.APPS):
                         return self._send(400, {"error": "bad request"})
-                    out = shop.basket(jobs, items, None if app == "all" else [app], dry=bool(b.get("dry")))
-                    return self._send(200, {"status": out["status"], "text": shop.say_basket(out)})
+                    out = shop.basket(jobs, items, ok_apps, dry=bool(b.get("dry")))
+                    return self._send(200, {"status": out["status"], "text": prefix + shop.say_basket(out)})
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})
@@ -240,7 +249,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 res = jobs.wait(job["id"], 120)
                 if res is None:
                     return self._send(504, {"error": "timeout", "text": "Chrome on the laptop didn't finish in time. Nothing was paid."})
-                return self._send(200, {"status": res["status"], "text": shop.say(job, res)})
+                return self._send(200, {"status": res["status"], "text": prefix + shop.say(job, res)})
             self._send(404, {"error": "not found"})
 
         def log_message(self, format, *args):  # noqa: A002 (base class name)  # paths only, never bodies

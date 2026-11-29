@@ -18,7 +18,7 @@ object Shopper {
                 val items = req.items.map { w ->
                     HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand)
                 }
-                HubClient(pairing).shop(req.app.key, items)
+                HubClient(pairing).shop(req.app.key, items, here(context))
                     .onSuccess { onDone(it) }
                     .onFailure { phoneOrGiveUp(req, onDone) }
             }
@@ -28,6 +28,22 @@ object Shopper {
         }
         phoneOrGiveUp(req, onDone)
         return "Looking for the cheapest ${req.wants.query} on ${req.app.label}… keep the phone unlocked."
+    }
+
+    /** Where the phone is now (≤ 8 s, else the last known fix); null without location permission. */
+    @android.annotation.SuppressLint("MissingPermission")
+    private suspend fun here(context: Context): Pair<Double, Double>? {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.ACCESS_FINE_LOCATION)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
+        return runCatching {
+            val client = com.google.android.gms.location.LocationServices.getFusedLocationProviderClient(context)
+            val loc = kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                com.google.android.gms.tasks.Tasks.await(client.getCurrentLocation(
+                    com.google.android.gms.location.Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+                    com.google.android.gms.tasks.CancellationTokenSource().token))
+            } ?: com.google.android.gms.tasks.Tasks.await(client.lastLocation)
+            loc?.let { it.latitude to it.longitude }
+        }.getOrNull()
     }
 
     private fun phoneOrGiveUp(req: ShopRequest, onDone: (String) -> kotlin.Unit) {

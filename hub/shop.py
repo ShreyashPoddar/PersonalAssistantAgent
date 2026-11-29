@@ -168,6 +168,171 @@ def say(job: dict, res: dict) -> str:
     return f"I stopped shopping on {label}: {res.get('reason') or 'something went wrong'}. Nothing was added or paid."
 
 
+# ── delivery location: the owner's saved address nearest the phone ─────────────────────────────────────────────────
+def km(a: tuple, b: tuple) -> float:
+    import math
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def _blinkit_state(p: dict):
+    ls, ck = p.get("ls", {}), p.get("ck", {})
+    saved = []
+    try:
+        for x in json.loads(ls.get("addressesV2") or "{}").get("addresses", {}).get("addresses_data", []):
+            la, lo = _f(x.get("latitude")), _f(x.get("longitude"))
+            if la is not None and lo is not None:
+                short = (x.get("display_address") or x.get("line1") or "").split(",")[0].strip()[:30]
+                saved.append({"label": (x.get("label") or "Saved") + (f" ({short})" if short else ""), "lat": la, "lng": lo,
+                              "texts": [t for t in (x.get("display_address"), x.get("line1")) if t]})
+    except ValueError:
+        pass
+    cur = (_f(ck.get("gr_1_lat")), _f(ck.get("gr_1_lon")))
+    return saved, (cur if None not in cur else None)
+
+
+def _zepto_state(p: dict):
+    ls, ck = p.get("ls", {}), p.get("ck", {})
+    saved = []
+    try:
+        for x in json.loads(ls.get("userAddresses") or "{}").get("state", {}).get("usersAddresses", []):
+            la, lo = _f(x.get("latitude")), _f(x.get("longitude"))
+            if la is not None and lo is not None:
+                short = (x.get("buildingName") or x.get("flatDetails") or "").split(",")[0].strip()[:30]
+                saved.append({"label": (x.get("name") or x.get("type") or "Saved").title() + (f" ({short})" if short else ""), "lat": la, "lng": lo,
+                              "texts": [t for t in (x.get("displayText"), x.get("flatDetails"), x.get("buildingName"),
+                                                    x.get("googleFormattedAddress")) if t]})
+    except ValueError:
+        pass
+    cur = (_f(ck.get("latitude")), _f(ck.get("longitude")))
+    return saved, (cur if None not in cur else None)
+
+
+def _swiggy_state(p: dict):
+    ls, ck = p.get("ls", {}), p.get("ck", {})
+    saved, seen = [], set()
+    items = []
+    try:
+        items = json.loads(ls.get("swgy_dweb_recentLocationSearch") or "{}").get("items", [])
+    except ValueError:
+        pass
+    for x in items:
+        la, lo = _f(x.get("lat")), _f(x.get("lng"))
+        if la is None or lo is None or (round(la, 4), round(lo, 4)) in seen:
+            continue
+        seen.add((round(la, 4), round(lo, 4)))
+        saved.append({"label": x.get("annotation") or x.get("area") or "Saved", "lat": la, "lng": lo,
+                      "texts": [t for t in (x.get("address"), x.get("area"), x.get("annotation")) if t]})
+    cur = None
+    try:
+        u = json.loads(ck.get("userLocation") or "{}")
+        la, lo = _f(u.get("lat")), _f(u.get("lng"))
+        cur = (la, lo) if la is not None and lo is not None else None
+    except ValueError:
+        pass
+    return saved, cur
+
+
+# site -> (home URL, regex for the header button that opens the location picker, state reader)
+LOCATION = {
+    "blinkit": ("https://blinkit.com/", r"^delivery in", _blinkit_state),
+    "zepto": ("https://www.zepto.com/", r"^(home|work|other|hotel|[a-z]+) - |^delivery in|^select location$", _zepto_state),
+    "instamart": ("https://www.swiggy.com/instamart", r"delivery to|^other$|^home$|^work$", _swiggy_state),
+}
+
+
+def nearest(saved: list, here: tuple):
+    if not saved:
+        return None, 0.0
+    best = min(saved, key=lambda s: km(here, (s["lat"], s["lng"])))
+    return best, km(here, (best["lat"], best["lng"]))
+
+
+def ensure_location(jobs: "Jobs", app: str, here: tuple, timeout: float = 45) -> dict:
+    """Put the shop on the owner's saved address nearest [here] (the phone). Returns
+    {status: same|switched|failed|unsupported|nosaved, label, km}: km = phone to that address."""
+    if app not in LOCATION:
+        return {"status": "unsupported"}
+    url, opener, state = LOCATION[app]
+    j = jobs.submit_page(url, probe=True)
+    r = jobs.wait(j["id"], timeout) or {}
+    try:
+        saved, cur = state(json.loads(r.get("text") or "{}"))
+    except ValueError:
+        saved, cur = [], None
+    best, dist = nearest(saved, here)
+    if not best:
+        return {"status": "nosaved"}
+    out = {"label": best["label"], "km": round(dist, 2)}
+    if cur and km(cur, (best["lat"], best["lng"])) < 0.3:
+        return {"status": "same", **out}
+    j = jobs.submit_page(url, setloc={"open": opener, "targets": best["texts"]})
+    r = jobs.wait(j["id"], timeout) or {}
+    try:
+        res = json.loads(r.get("text") or "{}")
+    except ValueError:
+        res = {}
+    if res.get("clicked"):
+        _, now = state(res.get("probe") or {})
+        if now and km(now, (best["lat"], best["lng"])) < 0.3:
+            return {"status": "switched", **out}
+    return {"status": "failed", "reason": res.get("reason") or "the address didn't change", **out}
+
+
+FAR_KM = 3.0   # nearest saved address further than this from the phone: that shop would deliver somewhere else
+
+
+def locate_all(jobs: "Jobs", apps: list, here: tuple | None) -> dict:
+    """ensure_location for every shop at once (threads). No phone location: nothing is changed."""
+    if not here:
+        return {}
+    out = {}
+
+    def one(a):
+        try:
+            out[a] = ensure_location(jobs, a, here)
+        except Exception as e:   # never let a location problem stop the shopping
+            out[a] = {"status": "failed", "reason": type(e).__name__}
+    ts = [threading.Thread(target=one, args=(a,)) for a in apps]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(120)
+    return out
+
+
+def usable(loc: dict | None) -> bool:
+    """A shop can be used unless its nearest saved address is far from the phone."""
+    return not loc or loc.get("status") not in ("same", "switched", "failed") or loc.get("km", 0) <= FAR_KM
+
+
+def say_location(locs: dict) -> str:
+    """One short sentence about where each shop will deliver."""
+    if not locs:
+        return ""
+    parts = []
+    for a, l in locs.items():
+        name = APPS[a][0]
+        st = l.get("status")
+        if st in ("same", "switched") and l.get("km", 0) <= FAR_KM:
+            parts.append(f"{name} → your '{l['label']}' address" + (" (switched)" if st == "switched" else ""))
+        elif st in ("same", "switched", "failed") and l.get("km", 0) > FAR_KM:
+            parts.append(f"{name} skipped: no saved address near you (nearest '{l['label']}' is {l['km']:.0f} km away)")
+        elif st == "failed":
+            parts.append(f"{name}: couldn't switch to '{l.get('label')}' ({l.get('reason')}), using its current address")
+        elif st == "unsupported":
+            parts.append(f"{name} uses its own default address")
+    return ("Delivery: " + "; ".join(parts) + ". ") if parts else ""
+
+
 # ── bills and fees ───────────────────────────────────────────────────────────────────────────────────────────────
 CARTS = {   # how to see each shop's cart bill (read only)
     "zepto": ("https://www.zepto.com/", "^(cart|my cart)$"),
@@ -481,9 +646,9 @@ class Jobs:
             return {"pick": best["key"] if best else None, "options": bool(best and best.get("options")),
                     "qtyText": fmt_qty(best["qty"]) if best else None}
 
-    def submit_page(self, url: str, click: str = "", html: bool = False) -> dict:
+    def submit_page(self, url: str, click: str = "", html: bool = False, probe: bool = False, setloc: dict | None = None) -> dict:
         job = {"id": uuid.uuid4().hex[:12], "kind": "page", "app": "page", "url": url + "#paa-shop", "click": click,
-               "html": html, "at": time.time()}
+               "html": html, "probe": probe, "setloc": setloc, "at": time.time()}
         with self._cv:
             self._jobs[job["id"]] = {"job": job, "result": None, "best": None, "matching": 0}
             self._queue.append(job)

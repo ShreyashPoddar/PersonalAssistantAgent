@@ -82,6 +82,36 @@ class BillTest(unittest.TestCase):
         self.assertIsNone(shop.fees_for(None, 100))
 
 
+class LocationTest(unittest.TestCase):
+    def test_nearest_saved_address(self):
+        saved = [{"label": "Home", "lat": 28.60, "lng": 77.20, "texts": ["Flat 1, Sample Towers"]},
+                 {"label": "College", "lat": 28.623, "lng": 77.213, "texts": ["Main Block, Example College"]},
+                 {"label": "PG", "lat": 19.07, "lng": 72.87, "texts": ["Room 2, Demo Hostel"]}]
+        best, d = shop.nearest(saved, (28.622, 77.214))
+        self.assertEqual("College", best["label"])
+        self.assertLess(d, 0.3)
+        self.assertEqual("PG", shop.nearest(saved, (19.08, 72.86))[0]["label"])
+
+    def test_state_readers(self):
+        import json as j
+        bl = {"ls": {"addressesV2": j.dumps({"addresses": {"addresses_data": [
+            {"label": "Home", "latitude": "28.6", "longitude": "77.2", "display_address": "Flat 1, Sample Towers"}]}})},
+              "ck": {"gr_1_lat": "28.6", "gr_1_lon": "77.2"}}
+        saved, cur = shop._blinkit_state(bl)
+        self.assertEqual(("Home (Flat 1)", (28.6, 77.2)), (saved[0]["label"], cur))
+        sw = {"ls": {}, "ck": {"userLocation": j.dumps({"lat": 28.6, "lng": 77.2, "address": "Sample Towers"})}}
+        self.assertEqual((28.6, 77.2), shop._swiggy_state(sw)[1])
+
+    def test_far_shops_are_skipped_and_said(self):
+        locs = {"blinkit": {"status": "same", "label": "Home", "km": 0.1},
+                "zepto": {"status": "switched", "label": "Other", "km": 240.0}}
+        self.assertTrue(shop.usable(locs["blinkit"]))
+        self.assertFalse(shop.usable(locs["zepto"]))
+        text = shop.say_location(locs)
+        self.assertIn("Blinkit → your 'Home' address", text)
+        self.assertIn("Zepto skipped", text)
+
+
 class BasketTest(unittest.TestCase):
     PRICES = {  # shop → item → price (100 g / 5 kg packs); minutes has no atta
         "zepto": {"chilli": 39, "atta": 260}, "blinkit": {"chilli": 45, "atta": 230},

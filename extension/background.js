@@ -82,13 +82,81 @@ async function runPage(job) {
     tab = await chrome.tabs.create({ url: job.url, active: false });
     await waitLoaded(tab.id, 30000);
     await sleep(3000);
-    const text = await inTab(tab.id, readPage, [job.click || "", !!job.html]);
+    const text = job.setloc ? await inTab(tab.id, setLocation, [job.setloc.open, job.setloc.targets])
+      : job.probe ? await inTab(tab.id, probeLocation, []) : await inTab(tab.id, readPage, [job.click || "", !!job.html]);
     await done("page", "", text || "");
   } catch (e) {
     await done("error", String(e && e.message || e).slice(0, 100));
   } finally {
     if (tab) chrome.tabs.remove(tab.id).catch(() => {});
   }
+}
+
+// Mapping aid: where a shop keeps the chosen delivery location (cookie / localStorage keys that look like places).
+function probeLocation() {
+  const pick = (k) => /lat|lng|lon|locat|address|addr|geo|place|pincode|pin_code/i.test(k);
+  const ls = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (pick(k)) ls[k] = (localStorage.getItem(k) || "").slice(0, 300000); }
+  const ck = {};
+  for (const c of document.cookie.split(";")) { const [k, ...v] = c.trim().split("="); if (pick(k)) ck[k] = decodeURIComponent(v.join("=")).slice(0, 5000); }
+  return JSON.stringify({ ls, ck });
+}
+
+// Switch the shop to one of the owner's saved addresses: open its location picker and tap the saved address whose
+// text starts with one of [targets]. Returns {clicked, probe} where probe is the location state afterwards.
+// (Self-contained: chrome.scripting injects only this function, not its neighbours.)
+async function setLocation(openPattern, targets) {
+  const probeLocation = () => {
+    const pick = (k) => /lat|lng|lon|locat|address|addr|geo|place|pincode|pin_code/i.test(k);
+    const ls = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (pick(k)) ls[k] = (localStorage.getItem(k) || "").slice(0, 300000); }
+    const ck = {};
+    for (const c of document.cookie.split(";")) { const [k, ...v] = c.trim().split("="); if (pick(k)) ck[k] = decodeURIComponent(v.join("=")).slice(0, 5000); }
+    return JSON.stringify({ ls, ck });
+  };
+  try {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const own = (el) => (el.innerText || el.textContent || "").trim();
+  const norm = (t) => t.toLowerCase().replace(/\s+/g, " ").trim();
+  const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const press = (el) => {
+    let t = el;
+    for (let a = el, up = 0; a && up < 5; a = a.parentElement, up++) if (getComputedStyle(a).cursor === "pointer") { t = a; break; }
+    // a saved-address row may carry an edit/delete menu: refuse only a control that is itself about paying
+    if (own(t).length < 40 && /\b(pay|checkout|place order|buy now|proceed to pay)\b/i.test(own(t))) throw new Error("refused");
+    const r = t.getBoundingClientRect();
+    const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) t.dispatchEvent(ty.startsWith("pointer") ? new PointerEvent(ty, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(ty, o));
+    t.click();
+  };
+  for (let i = 0; i < 20 && !document.body.innerText.trim(); i++) await wait(500);
+  const re = new RegExp(openPattern, "i");
+  // the innermost element whose text matches (an outer header container also "starts with" it)
+  const opener = [...document.querySelectorAll("button,a,[role=button],div,span")]
+    .filter((e) => visible(e) && re.test(own(e)) && own(e).length < 120 && e.getBoundingClientRect().top < 250)
+    .sort((x, y) => x.querySelectorAll("*").length - y.querySelectorAll("*").length)[0];
+  if (!opener) return JSON.stringify({ clicked: false, reason: "no location button" });
+  press(opener);
+  await wait(2500);
+  const want = targets.map((t) => norm(t).slice(0, 28)).filter((t) => t.length >= 6);
+  let hit = null;
+  for (let i = 0; i < 12 && !hit; i++) {   // the list draws in after the picker opens
+    // not "visible": in a hidden tab the picker's slide-in animation never runs, so its rows stay zero-sized
+    const c = [...document.querySelectorAll("body *")].filter((e) => !/^(SCRIPT|STYLE)$/.test(e.tagName) &&
+      want.some((w) => norm(e.textContent || "").startsWith(w)));
+    hit = c.sort((x, y) => x.querySelectorAll("*").length - y.querySelectorAll("*").length)[0] || null;
+    if (!hit) await wait(500);
+  }
+  if (!hit) {
+    const seen = [...document.querySelectorAll("*")].filter((e) => e.children.length === 0 && visible(e)).map((e) => own(e)).filter((t) => t.length > 8).slice(0, 40);
+    return JSON.stringify({ clicked: false, reason: "saved address not in the list", seen });
+  }
+  press(hit);
+  await wait(4000);
+  const after = [...document.querySelectorAll("body *")].filter((e) => e.children.length === 0 && !/^(SCRIPT|STYLE)$/.test(e.tagName))
+    .map((e) => (e.textContent || "").trim()).filter((t) => /location|address|cart|change|confirm|deliver|continue|proceed|yes|okay/i.test(t) && t.length < 120).slice(0, 25);
+  return JSON.stringify({ clicked: true, hitTag: hit.tagName, hitText: own(hit).slice(0, 40), after, probe: JSON.parse(probeLocation()) });
+  } catch (e) { return JSON.stringify({ clicked: false, reason: "error: " + String(e && e.message || e).slice(0, 120) }); }
 }
 
 async function readPage(clickPattern, html) {

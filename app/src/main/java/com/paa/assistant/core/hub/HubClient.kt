@@ -111,7 +111,7 @@ class HubClient(private val pairing: HubPairing) {
     data class ShopItem(val query: String, val size: Pair<Double, String>?, val brand: String?)
 
     /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. app = a shop, or "all" to compare every shop. */
-    suspend fun shop(app: String, items: List<ShopItem>): Result<String> = runCatching {
+    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null): Result<String> = runCatching {
         val arr = org.json.JSONArray()
         items.forEach { i ->
             arr.put(JSONObject().put("query", i.query)
@@ -119,6 +119,8 @@ class HubClient(private val pairing: HubPairing) {
                 .put("brand", i.brand ?: JSONObject.NULL))
         }
         val body = JSONObject().put("app", app).put("query", items.first().query).put("items", arr)
+        // the phone's location (owner's own laptop only): each shop is switched to the nearest saved address
+        here?.let { body.put("here", org.json.JSONArray().put(it.first).put(it.second)) }
         call("/shop", body, readTimeoutMs = 300_000).getString("text")   // comparing a list across shops takes a few minutes
     }
 
