@@ -1,0 +1,66 @@
+"""Offline tests for the pure helpers in gen_data.py (no DGX, no model, no network).
+
+    python -m pytest -q train/test_gen_data.py
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import gen_data as g  # noqa: E402
+
+
+def test_no_task_category_detects_not_a_task_labels():
+    assert g.no_task_category("someone promises the owner (not a task)")
+    assert g.no_task_category("a hackathon post - not the owner's task")
+    # a category that also allows a task is not a no-task category
+    assert not g.no_task_category("a job post (not a task) OR a task for the owner")
+    assert not g.no_task_category("a reminder for the owner - a task")
+
+
+def test_first_json_skips_think_blocks_and_prose():
+    text = '<think>{"tasks": []}</think> here: {"message": "hi", "n": {"a": 1}} done'
+    assert g.first_json(text) == {"message": "hi", "n": {"a": 1}}
+
+
+def test_first_json_returns_none_when_no_json():
+    assert g.first_json("no braces at all") is None
+
+
+def test_agree_requires_same_titles_and_timing():
+    a = {"tasks": [{"title": "Submit lab record", "when": "2026-11-30"}], "done": [], "update": []}
+    b = {"tasks": [{"title": "submit the lab record", "when": "2026-11-30"}], "done": [], "update": []}
+    c = {"tasks": [{"title": "Submit lab record", "when": None}], "done": [], "update": []}
+    assert g.agree(a, b)
+    assert not g.agree(a, c)                       # same title, different timing
+    assert not g.agree(a, {"tasks": [], "done": [], "update": []})
+    assert not g.agree(a, dict(a, done=[1]))       # done lists must match
+
+
+def test_sane_rejects_owner_name_in_title():
+    prompt = "Owner: Riya, batch 2027\nChat: Mom\nMessage: Riya kal bazaar jaana"
+    label = {"tasks": [{"title": "Riya go to bazaar", "when": None}], "done": [], "update": []}
+    assert g.sane(label, prompt, 0) == "owner name in title"
+
+
+def test_sane_rejects_invented_name():
+    prompt = "Owner: Riya, batch 2027\nMessage: bhai bill bhar dena"
+    label = {"tasks": [{"title": "Pay bill to Rahul", "when": None}], "done": [], "update": []}
+    assert g.sane(label, prompt, 0).startswith("invented name Rahul")
+
+
+def test_sane_accepts_clean_label_and_checks_open_task_numbers():
+    prompt = "Owner: Riya, batch 2027\nMessage: bhai bill bhar dena"
+    ok = {"tasks": [{"title": "Pay the electricity bill", "when": None}], "done": [], "update": []}
+    assert g.sane(ok, prompt, 0) == ""
+    bad = {"tasks": [], "done": [3], "update": []}
+    assert g.sane(bad, prompt, 2) == "bad open-task number"
+
+
+def test_to_record_builds_ctx_and_rejects_empty_message():
+    p = g.plan(7, seed=1)
+    rec = g.to_record(p, {"message": "  bhej dena  ", "chat_name": "Mom", "sender": "Mom", "earlier": ["a"]})
+    assert rec["message"] == "bhej dena"
+    assert rec["id"] == "syn-7"
+    assert rec["ctx"]["outgoing"] is (p["kind"] == "sent")
+    assert g.to_record(p, {"message": "   "}) is None
+    assert g.to_record(p, "not a dict") is None
