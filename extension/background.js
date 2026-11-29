@@ -283,7 +283,7 @@ async function runJob(job) {
     const answer = await hub("/ext/offers", { id: job.id, offers: page.offers });
     if (!answer.pick) return await done("nomatch");
     if (job.dry) return await done("dry"); // test run: picked, not added
-    const added = await inTab(tab.id, addItem, [answer.pick, answer.options, answer.qtyText || ""]);
+    const added = await inTab(tab.id, addItem, [answer.pick, answer.options, answer.qtyText || "", Math.max(1, Math.min(20, job.count || 1))]);
     if (job.dump && added && added.diag) await hub("/ext/dump", { site: job.app + "-add", page: { diag: added.diag } }).catch(() => {});
     await done(added && added.ok ? (added.already ? "already" : "added") : "error", (added && added.reason) || "the add button didn't respond");
   } catch (e) {
@@ -313,6 +313,31 @@ async function readResults(app) {
     /^(select location|select your location|detect my location|enter delivery location)$/i.test(own(el)) && visible(el) && el.getBoundingClientRect().top < 200);
   if (noLocation) return { state: "login" };
 
+  if (app === "swiggy") {   // food: dishes grouped under their restaurant
+    for (let i = 0; i < 3; i++) { window.scrollBy(0, window.innerHeight * 1.5); await wait(900); }
+    window.scrollTo(0, 0);
+    await wait(500);
+    const offers = [];
+    let n = 0;
+    for (const group of document.querySelectorAll("[data-testid=search-pl-dish-group-card]")) {
+      // textContent, not innerText: in a hidden tab innerText can be empty
+      const head = group.querySelector("a") || group;
+      const leaf = [...head.querySelectorAll("*")].find((d) => !d.children.length && (d.textContent || "").trim());
+      const restaurant = leaf ? leaf.textContent.trim() : "";
+      const meta = head.textContent || "";
+      const closed = /closed|opens (at|tomorrow)|currently unavailable|not accepting/i.test(meta);
+      for (const dish of group.querySelectorAll("[data-testid=normal-dish-item]")) {
+        const label = (dish.querySelector("p") || {}).textContent || "";
+        const m = label.match(/^(Veg|Non-veg|Egg)? ?Item\. (.+?)\. (?:This item is a [A-Z ]+, )?Costs: ([\d.]+) rupees/i);
+        if (!m) continue;
+        const key = "paa-" + (n++);
+        dish.setAttribute("data-paa-key", key);
+        offers.push({ key, name: m[2].trim(), price: parseFloat(m[3]), qtyText: "1 pc", restaurant, closed,
+          veg: /^veg/i.test(m[1] || ""), customisable: /customisable/i.test(dish.innerText || "") });
+      }
+    }
+    return { state: "ok", offers };
+  }
   // An add button: visible text "ADD", or an icon button labelled "Add item to cart" (Instamart)
   const isAdd = (el) => visible(el) && (/^(add|add to cart)$/i.test(own(el)) ||
     (el.getAttribute("role") === "button" && /^add( item)?( to cart)?$/i.test(el.getAttribute("aria-label") || "")));
@@ -372,7 +397,43 @@ async function readResults(app) {
   return { state: "ok", offers };
 }
 
-async function addItem(key, options, qtyText) {
+async function addItem(key, options, qtyText, count) {
+  // (self-contained: chrome.scripting injects only this function)
+async function addItemOnce(key, options, qtyText) {
+  if (location.host === "www.swiggy.com" && !location.pathname.startsWith("/instamart")) {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const txt = (el) => (el.innerText || el.textContent || "").trim();
+    const press = (t) => {
+      const r = t.getBoundingClientRect();
+      const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+      for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) t.dispatchEvent(ty.startsWith("pointer") ? new PointerEvent(ty, { ...o, pointerType: "mouse", isPrimary: true }) : new MouseEvent(ty, o));
+      t.click();
+    };
+    const dish = document.querySelector(`[data-paa-key="${key}"]`);
+    if (!dish) return { ok: false, reason: "the dish moved on the page" };
+    const count = () => { const c = [...dish.querySelectorAll("button")].find((b) => /^\d+$/.test(txt(b)) && b.getBoundingClientRect().width > 0); return c ? parseInt(txt(c)) : 0; };
+    if (count() > 0) return { ok: true, already: true };
+    const add = [...dish.querySelectorAll("button")].find((b) => /^add$/i.test(txt(b)) && b.getBoundingClientRect().width > 0)
+      || [...dish.querySelectorAll("button")].find((b) => /^add$/i.test(txt(b)));
+    if (!add) return { ok: false, reason: "no Add button (sold out?)" };
+    dish.scrollIntoView({ block: "center" });
+    press(add);
+    for (let i = 0; i < 12; i++) {
+      await wait(600);
+      const page = document.body.innerText || "";
+      // another restaurant's food is in the cart: never replace it on the owner's behalf
+      if (/items already in cart|replace cart|start afresh|discard (the )?(previous|current) (items|selection)/i.test(page)) {
+        const no = [...document.querySelectorAll("button")].find((b) => /^(no|cancel)$/i.test(txt(b)));
+        if (no) press(no);
+        return { ok: false, reason: "your Swiggy cart has food from another restaurant — clear it first" };
+      }
+      // customisation sheet: keep the defaults and confirm
+      const confirm = [...document.querySelectorAll("button")].find((b) => /^(add item( to cart)?|continue|add item - ₹|add to cart)/i.test(txt(b)) && b.getBoundingClientRect().width > 0 && !dish.contains(b));
+      if (confirm && !/pay|checkout|place order/i.test(txt(confirm))) { press(confirm); await wait(1200); }
+      if (count() > 0) return { ok: true };
+    }
+    return { ok: false, reason: "the Add button didn't respond" };
+  }
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const own = (el) => (el.innerText || "").trim();
   const visible = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -422,4 +483,19 @@ async function addItem(key, options, qtyText) {
     await wait(500);
   }
   return { ok: false, reason: "the add button didn't respond", diag: card.outerHTML.replace(/<svg.*?<\/svg>/gs, "<svg/>").slice(0, 3000) };
+}
+
+  const r1 = await addItemOnce(key, options, qtyText);
+  if (!r1 || !r1.ok || r1.already || !(count > 1)) return r1;
+  // more than one: press the card's "+" (count - 1) times
+  const card = document.querySelector(`[data-paa-key="${key}"]`);
+  const lbl = (el) => ((el.getAttribute && el.getAttribute("aria-label")) || el.innerText || el.textContent || "").trim();
+  for (let i = 1; i < count; i++) {
+    const plus = card && [...card.querySelectorAll("button,[role=button],div,span")].reverse().find((el) =>
+      /^\+$|increase|increment|add one more|^add$/i.test(lbl(el)) && !/^add$/i.test(lbl(el)) && el.getBoundingClientRect().width > 0);
+    if (!plus) return { ok: true, partial: i };
+    plus.click();
+    await new Promise((r) => setTimeout(r, 900));
+  }
+  return { ok: true };
 }

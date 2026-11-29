@@ -7,6 +7,10 @@ data class Wants(
     val query: String,
     val size: Qty? = null,
     val brand: String? = null,
+    /** Food: only from a restaurant whose name has these words. */
+    val restaurant: String? = null,
+    /** How many to add ("2 butter naan", "3 x amul milk 500ml"). */
+    val count: Int = 1,
 )
 
 enum class QtyUnit { G, ML, PC }

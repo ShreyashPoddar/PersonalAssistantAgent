@@ -41,6 +41,13 @@ class ShopRequestTest {
         assertEquals(listOf(Qty(100.0, QtyUnit.G), Qty(5000.0, QtyUnit.G), Qty(1000.0, QtyUnit.ML)), list.items.map { it.size })
         assertEquals("aashirvaad", list.items[1].brand)
         assertEquals(2, ShopRequest.parse("zepto se chini 1kg aur namak mangao")!!.items.size)
+
+        val f = ShopRequest.parse("order paneer butter masala and 2 butter naan from behrouz biryani on swiggy")!!
+        assertEquals("swiggy", f.app.key)
+        assertEquals(listOf("paneer butter masala", "butter naan"), f.items.map { it.query })
+        assertEquals(listOf("behrouz biryani", "behrouz biryani"), f.items.map { it.restaurant })
+        assertEquals("instamart", ShopRequest.parse("get eggs on swiggy instamart")!!.app.key)
+        assertNull(ShopRequest.parse("get biryani"))
     }
 }
 

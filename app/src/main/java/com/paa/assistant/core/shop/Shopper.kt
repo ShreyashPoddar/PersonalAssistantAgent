@@ -16,7 +16,7 @@ object Shopper {
         if (pairing != null) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 val items = req.items.map { w ->
-                    HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand)
+                    HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand, w.restaurant, w.count)
                 }
                 HubClient(pairing).shop(req.app.key, items, here(context))
                     .onSuccess {
@@ -26,6 +26,7 @@ object Shopper {
                     .onFailure { phoneOrGiveUp(req, onDone) }
             }
             val what = req.items.joinToString(", ") { it.query }
+            if (req.app.food) return "Looking for $what on ${req.app.label}" + (req.wants.restaurant?.let { " from $it" } ?: "") + "…"
             return if (req.app.key == "all") "Comparing $what on Zepto, Blinkit, Instamart and Flipkart Minutes… (about a minute per few items)"
                 else "Looking for the cheapest ${req.wants.query} on ${req.app.label} on the laptop…"
         }

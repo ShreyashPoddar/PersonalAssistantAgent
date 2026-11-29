@@ -24,7 +24,10 @@ APPS = {   # app name the phone sends → (label, search URL with {q})
     "blinkit": ("Blinkit", "https://blinkit.com/s/?q={q}"),
     "instamart": ("Swiggy Instamart", "https://www.swiggy.com/instamart/search?custom_back=true&query={q}"),
     "minutes": ("Flipkart Minutes", "https://www.flipkart.com/search?q={q}&marketplace=HYPERLOCAL"),
+    "swiggy": ("Swiggy", "https://www.swiggy.com/search?query={q}"),   # food: one restaurant per cart
 }
+FOOD = {"swiggy"}
+GROCERY = [a for a in APPS if a not in FOOD]   # "all apps" compares grocery shops only
 
 # ── quantities and the pick ──────────────────────────────────────────────────────────────────────────────────────
 _ONE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|litre|litres|liter|pc|pcs|piece|pieces)\b")
@@ -87,9 +90,14 @@ class Wants:
     query: str
     size: tuple[float, str] | None = None
     brand: str | None = None
+    restaurant: str | None = None   # food: only dishes from a restaurant whose name has these words
 
 
 def fits(o: dict, w: Wants) -> bool:
+    if o.get("closed"):
+        return False
+    if w.restaurant and not all(x in _words(o.get("restaurant", "")) for x in _words(w.restaurant)):
+        return False
     if not relevant(o.get("name", ""), w.query):
         return False
     if w.brand and " ".join(_words(w.brand)) not in " ".join(_words(o["name"])):
@@ -130,7 +138,8 @@ def normalize(raw: list[dict]) -> list[dict]:
         if not name or price <= 0:
             continue
         out.append({"key": str(r.get("key") or "")[:200], "name": name, "price": price,
-                    "qty": qty(str(r.get("qtyText") or "")) or qty(name), "options": bool(r.get("options"))})
+                    "qty": qty(str(r.get("qtyText") or "")) or qty(name), "options": bool(r.get("options")),
+                    "restaurant": str(r.get("restaurant") or "")[:80], "closed": bool(r.get("closed"))})
     return out
 
 
@@ -420,6 +429,7 @@ def say_order(app: str, total: float, r: dict) -> str:
 
 # ── bills and fees ───────────────────────────────────────────────────────────────────────────────────────────────
 CARTS = {   # how to see each shop's cart bill (read only)
+    "swiggy": ("https://www.swiggy.com/checkout", ""),
     "zepto": ("https://www.zepto.com/", "^(cart|my cart)$"),
     "blinkit": ("https://blinkit.com/", "css:[class*=CartButton__Button]"),
     "instamart": ("https://www.swiggy.com/instamart/cart", ""),
@@ -561,12 +571,65 @@ def read_cart(jobs: "Jobs", app: str, timeout: float = 45) -> dict | None:
     return bill
 
 
+def food(jobs: "Jobs", app: str, items: list[dict], dry: bool = False) -> dict:
+    """Dishes from ONE restaurant (a food cart can't mix restaurants): read every dish, keep restaurants that have all
+    of them (or the one the owner named), pick the lowest total, add the cheapest matching dish of each there."""
+    reads = {i: jobs.submit(app, it["query"], None, None, dry=True, restaurant=it.get("restaurant")) for i, it in enumerate(items)}
+    found = _wait_all(jobs, reads, 45 + 30 * max(1, -(-len(items) // 4)))
+    by_rest: dict[str, dict] = {}
+    for i, r in found.items():
+        for o in r.get("offers", []):
+            cur = by_rest.setdefault(o["restaurant"], {}).get(i)
+            if cur is None or o["price"] < cur["price"]:
+                by_rest[o["restaurant"]][i] = o
+    full = {k: v for k, v in by_rest.items() if len(v) == len(items)}
+    if not full:
+        return {"status": "nomatch", "app": app, "items": items, "found": found, "restaurants": len(by_rest)}
+    rest = min(full, key=lambda k: sum(o["price"] * items[i].get("count", 1) for i, o in full[k].items()))
+    picked = full[rest]
+    if dry:
+        return {"status": "dry", "app": app, "items": items, "restaurant": rest, "picked": picked, "choices": len(full)}
+    adds = {i: jobs.submit(app, items[i]["query"], None, None, restaurant=rest, count=items[i].get("count", 1)) for i in picked}
+    added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
+    n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
+    final = read_cart(jobs, app) if n_ok and app in CARTS else None
+    return {"status": "added" if n_ok else "error", "app": app, "items": items, "restaurant": rest, "picked": picked,
+            "added": added, "choices": len(full), "final": final}
+
+
+def say_food(out: dict) -> str:
+    name = APPS[out["app"]][0]
+    items = out["items"]
+    if out["status"] == "nomatch":
+        what = " and ".join(it["query"] + (f" from {it['restaurant']}" if it.get("restaurant") else "") for it in items)
+        return f"No open restaurant on {name} has {what} — I added nothing."
+    cnt = {i: items[i].get("count", 1) for i in out["picked"]}
+    lines = [(f"{cnt[i]} × " if cnt[i] > 1 else "") + f"{o['name']} ₹{o['price']:g}" for i, o in out["picked"].items()]
+    total = sum(o["price"] * cnt[i] for i, o in out["picked"].items())
+    head = "[test] would add" if out["status"] == "dry" else "Added"
+    text = f"{head} from {out['restaurant']} on {name}: " + "; ".join(lines) + f" — ₹{total:g} for the food"
+    if out["choices"] > 1:
+        text += f" (cheapest of {out['choices']} restaurants that have it)"
+    text += "."
+    if out["status"] == "added":
+        bad = [r.get("reason") for r in out["added"].values() if r.get("status") not in ("added", "already")]
+        if bad:
+            text += " Some dishes weren't added: " + "; ".join(x for x in bad if x) + "."
+        f = out.get("final")
+        if f:
+            text += f" Bill {_rs(f['total'])} with fees (food {_rs(f['items'])})."
+        text += f" Open {name} on your phone and pay."
+    elif out["status"] == "error":
+        text = f"I couldn't add the food on {name}: " + "; ".join(r.get("reason") or r.get("status", "") for r in out["added"].values()) + ". Nothing was paid."
+    return text
+
+
 def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dict:
     """Several items, one shop. With several apps: read every (shop, item) and every shop's cart bill first, then pick
     the shop with the most items found, then the lowest cost for the list INCLUDING that shop's delivery, handling and
     small-cart fees at the resulting cart value (fee rules learned from its cart bills), and add every item there.
     Afterwards the winner's real bill is read back. items: [{query, size, brand}]."""
-    apps = apps or list(APPS)
+    apps = apps or list(GROCERY)
     rounds = max(1, -(-(len(apps) * (len(items) + 1)) // 4))          # the extension runs 4 tabs at once
     carts = {}
     if len(apps) == 1 and not dry:   # one shop: no comparing, just add each item
@@ -588,7 +651,8 @@ def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dic
         score = {}
         for a in apps:
             ok = [found[(a, i)] for i in range(len(items)) if found[(a, i)].get("status") == "dry" and found[(a, i)].get("best")]
-            list_total = sum(r["best"]["price"] for r in ok)
+            list_total = sum(found[(a, i)]["best"]["price"] * items[i].get("count", 1) for i in range(len(items))
+                             if found[(a, i)].get("status") == "dry" and found[(a, i)].get("best"))
             fee = fees_for(fees_known.get(a), carts[a]["existing"] + list_total) if ok else None
             carts[a].update(list_total=list_total, fee=fee, n=len(ok))
         known = [c["fee"]["fees"] for c in carts.values() if c["fee"]]
@@ -604,7 +668,7 @@ def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dic
     if dry:
         return {"status": "dry", "winner": win, "items": items, "apps": apps, "found": found, "carts": carts,
                 "added": {i: found[(win, i)] for i in want}}
-    adds = {i: jobs.submit(win, items[i]["query"], items[i].get("size"), items[i].get("brand")) for i in want}
+    adds = {i: jobs.submit(win, items[i]["query"], items[i].get("size"), items[i].get("brand"), count=items[i].get("count", 1)) for i in want}
     added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
     n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
     final = read_cart(jobs, win) if n_ok else None
@@ -660,8 +724,9 @@ def say_basket(out: dict) -> str:
         b = r.get("best")
         if r.get("status") in ("added", "already", "dry") and b:
             n += 1
-            tot += b["price"]
-            lines.append(f"{b['name']} {fmt_qty(b['qty'])} {_rs(b['price'])}"
+            c = it.get("count", 1)
+            tot += b["price"] * c
+            lines.append((f"{c} × " if c > 1 else "") + f"{b['name']} {fmt_qty(b['qty'])} {_rs(b['price'])}"
                          + (" (was already in the cart)" if r.get("status") == "already" else ""))
         else:
             lines.append(f"{it['query']}{_lim(it)}: " + {"nomatch": "nothing fits", "login": "not logged in",
@@ -695,6 +760,27 @@ def say_basket(out: dict) -> str:
     return text
 
 
+def ensure_extension(jobs: "Jobs", wait_s: float = 60) -> bool:
+    """Chrome closed (or another profile open): start Chrome's Default profile minimized — the PAA Shopper extension
+    lives there — and wait for it to connect. True when it's connected."""
+    if jobs.extension_alive():
+        return True
+    import shutil
+    import subprocess
+    chrome = next((c for c in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                                shutil.which("chrome")) if c and Path(c).exists()), None)
+    if not chrome:
+        return False
+    subprocess.Popen([chrome, "--profile-directory=Default", "--start-minimized"], close_fds=True)
+    end = time.time() + wait_s
+    while time.time() < end:
+        if jobs.extension_alive():
+            return True
+        time.sleep(1)
+    return False
+
+
 # ── jobs ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 class Jobs:
     def __init__(self):
@@ -707,8 +793,9 @@ class Jobs:
     def extension_alive(self) -> bool:
         return time.time() - self.ext_seen < 90
 
-    def submit(self, app: str, query: str, size, brand, dry: bool = False) -> dict:
+    def submit(self, app: str, query: str, size, brand, dry: bool = False, restaurant: str | None = None, count: int = 1) -> dict:
         job = {"id": uuid.uuid4().hex[:12], "app": app, "query": query, "size": size, "brand": brand, "dump": self.dump, "dry": dry,
+               "restaurant": restaurant, "count": count,
                "url": APPS[app][1].format(q=re.sub(r"\s+", "%20", query.strip())) + "#paa-shop", "at": time.time()}
         with self._cv:
             self._jobs[job["id"]] = {"job": job, "result": None, "best": None, "matching": 0}
@@ -736,8 +823,11 @@ class Jobs:
             if not rec:
                 return {"error": "unknown job"}
             j = rec["job"]
-            best, n = pick(normalize(raw), Wants(j["query"], tuple(j["size"]) if j.get("size") else None, j.get("brand")))
+            offers = normalize(raw)
+            w = Wants(j["query"], tuple(j["size"]) if j.get("size") else None, j.get("brand"), j.get("restaurant"))
+            best, n = pick(offers, w)
             rec["best"], rec["matching"] = best, n
+            rec["offers"] = [o for o in offers if fits(o, w)]
             return {"pick": best["key"] if best else None, "options": bool(best and best.get("options")),
                     "qtyText": fmt_qty(best["qty"]) if best else None}
 
@@ -756,6 +846,7 @@ class Jobs:
             rec = self._jobs.get(job_id)
             if rec:
                 rec["result"] = {"status": status, "reason": reason[:120], "best": rec["best"], "matching": rec["matching"],
+                                 "offers": rec.get("offers", []),
                                  "text": text[:400000]}
                 self._cv.notify_all()
 

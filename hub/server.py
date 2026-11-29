@@ -234,7 +234,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 return self._send(200, {"status": r["status"], "text": shop.say_order(app, total, r)})
             if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
                 import shop
-                if jobs is None or not jobs.extension_alive():
+                if jobs is None or not shop.ensure_extension(jobs):   # opens Chrome (Default profile, minimized) if needed
                     return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
@@ -247,11 +247,19 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     q = str(d.get("query") or "").strip()[:80]
                     sz = d.get("size")
                     sz = [float(sz[0]), sz[1]] if isinstance(sz, list) and len(sz) == 2 and sz[1] in ("g", "ml", "pc") else None
-                    return {"query": q, "size": sz, "brand": str(d["brand"])[:30] if d.get("brand") else None} if q else None
+                    return {"query": q, "size": sz, "brand": str(d["brand"])[:30] if d.get("brand") else None,
+                            "restaurant": str(d["restaurant"])[:60] if d.get("restaurant") else None,
+                            "count": max(1, min(20, int(d.get("count") or 1))) if str(d.get("count") or "1").isdigit() else 1} if q else None
                 items = [x for x in (item(d) for d in (b.get("items") or [])[:8] if isinstance(d, dict)) if x]
                 here = b.get("here")   # the phone's location [lat, lng]: each shop is put on the nearest saved address
                 here = (float(here[0]), float(here[1])) if isinstance(here, list) and len(here) == 2 else None
-                apps_used = list(shop.APPS) if app == "all" else ([app] if app in shop.APPS else [])
+                if app in shop.FOOD:   # food: dishes from one restaurant; the shop delivers to its own current address
+                    items = items or ([item(b)] if item(b) else [])
+                    if not items:
+                        return self._send(400, {"error": "bad request"})
+                    out = shop.food(jobs, app, items, dry=bool(b.get("dry")))
+                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.say_food(out)})
+                apps_used = list(shop.GROCERY) if app == "all" else ([app] if app in shop.APPS else [])
                 locs = shop.locate_all(jobs, apps_used, here) if jobs is not None else {}
                 ok_apps = [a for a in apps_used if shop.usable(locs.get(a))]
                 prefix = shop.say_location(locs)

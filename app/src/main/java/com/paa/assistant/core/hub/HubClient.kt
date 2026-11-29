@@ -108,7 +108,7 @@ class HubClient(private val pairing: HubPairing) {
 
     /** The laptop's model reads one task prompt (already sanitised: OTPs masked, banking apps never get here). */
     /** One item to buy: query, optional pack size (amount, "g"|"ml"|"pc") and brand. */
-    data class ShopItem(val query: String, val size: Pair<Double, String>?, val brand: String?)
+    data class ShopItem(val query: String, val size: Pair<Double, String>?, val brand: String?, val restaurant: String? = null, val count: Int = 1)
 
     /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. app = a shop, or "all" to compare every shop. */
     /** Shopping result: the line to say, and the shop whose cart now has the items (null when nothing was added). */
@@ -119,7 +119,9 @@ class HubClient(private val pairing: HubPairing) {
         items.forEach { i ->
             arr.put(JSONObject().put("query", i.query)
                 .put("size", i.size?.let { org.json.JSONArray().put(it.first).put(it.second) } ?: JSONObject.NULL)
-                .put("brand", i.brand ?: JSONObject.NULL))
+                .put("brand", i.brand ?: JSONObject.NULL)
+                .put("restaurant", i.restaurant ?: JSONObject.NULL)
+                .put("count", i.count))
         }
         val body = JSONObject().put("app", app).put("query", items.first().query).put("items", arr)
         // the phone's location (owner's own laptop only): each shop is switched to the nearest saved address
