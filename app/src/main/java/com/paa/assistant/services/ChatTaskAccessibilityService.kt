@@ -245,6 +245,18 @@ class ChatTaskAccessibilityService : AccessibilityService() {
 
         fun isRunning() = running != null
 
+        /**
+         * P3-T2 screen flows driven through this service, one at a time on a background thread. Refuses flows for
+         * apps the service can't see (its packageNames list) and when the service is off.
+         */
+        val flows: com.paa.assistant.core.flows.FlowRunner by lazy {
+            com.paa.assistant.core.flows.FlowRunner(
+                driver = { running?.let { AccessibilityScreenDriver(it) } },
+                visiblePackages = { running?.serviceInfo?.packageNames?.toSet() },
+                executor = java.util.concurrent.Executors.newSingleThreadExecutor(),
+            )
+        }
+
         /** WhatsAppSender: the owner approved [text] for [chat]; tap Send when that chat opens (within 20 s). */
         fun autoSend(chat: String, text: String) {
             pendingSend = PendingSend(chat, text, System.currentTimeMillis() + 20_000)
