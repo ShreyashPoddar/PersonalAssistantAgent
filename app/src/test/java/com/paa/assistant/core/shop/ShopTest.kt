@@ -29,7 +29,9 @@ class ShopRequestTest {
     @Test fun notShopping() {
         assertNull(ShopRequest.parse("get red chilli powder"))            // no app named
         assertNull(ShopRequest.parse("remind me to buy milk on monday"))
-        assertNull(ShopRequest.parse("get milk on amazon"))              // no profile for that app
+        assertNull(ShopRequest.parse("get milk on amazon"))              // not a shop PAA knows
+        assertEquals("blinkit", ShopRequest.parse("get atta 5kg on blinkit")!!.app.key)
+        assertEquals("instamart", ShopRequest.parse("order eggs from swiggy instamart")!!.app.key)
     }
 }
 

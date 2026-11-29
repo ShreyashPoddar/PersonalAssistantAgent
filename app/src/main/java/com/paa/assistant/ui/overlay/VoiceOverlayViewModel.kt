@@ -272,8 +272,7 @@ class VoiceOverlayViewModel @Inject constructor(
         // "get red chilli powder 100g on zepto" → cheapest per 100 g that keeps size/brand, into the cart; owner pays
         if (!localOnly) com.paa.assistant.core.shop.ShopRequest.parse(input)?.let { req ->
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
-            deliverResponse("Looking for the cheapest ${req.wants.query} on ${req.app.label}… keep the phone unlocked.")
-            com.paa.assistant.services.ChatTaskAccessibilityService.shop(req) { msg -> viewModelScope.launch { deliverResponse(msg) } }
+            deliverResponse(com.paa.assistant.core.shop.Shopper.start(repository.context, req) { msg -> viewModelScope.launch { deliverResponse(msg) } })
             return
         }
         com.paa.assistant.core.skills.TravelQuery.parse(input)?.let { q ->

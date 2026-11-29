@@ -150,7 +150,8 @@ def ask_llm(url: str, mode: str, prompt: str, timeout: float = 60) -> str:
         return json.loads(r.read())["choices"][0]["message"]["content"]
 
 
-def make_handler(token: str, started: float, llm: str | None = None, llm_mode: str = "rules", ask=ask_llm, inbox=None):
+def make_handler(token: str, started: float, llm: str | None = None, llm_mode: str = "rules", ask=ask_llm, inbox=None,
+                 jobs=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = f"paa-hub/{VERSION}"
 
@@ -167,7 +168,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 return self._send(401, {"error": "unauthorized"})
             if self.path == "/health":
                 return self._send(200, {"ok": True, "version": VERSION, "uptime_s": int(time.time() - started),
-                                        "extract": bool(llm), "whatsapp": inbox is not None})
+                                        "extract": bool(llm), "whatsapp": inbox is not None,
+                                        "shop": bool(jobs and jobs.extension_alive())})
             if self.path.startswith("/messages"):   # laptop WhatsApp previews the phone hasn't collected yet
                 if inbox is None:
                     return self._send(503, {"error": "no WhatsApp reader on this hub"})
@@ -200,6 +202,25 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"output": ask(llm, mode, prompt), "model": mode})
                 except Exception as e:   # the model server is down / slow: the phone falls back to its own model
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
+                import shop
+                if jobs is None or not jobs.extension_alive():
+                    return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                app, query = str(b.get("app") or ""), str(b.get("query") or "").strip()[:80]
+                size = b.get("size")
+                if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
+                                                                                   and size[1] in ("g", "ml", "pc"))):
+                    return self._send(400, {"error": "bad request"})
+                job = jobs.submit(app, query, [float(size[0]), size[1]] if size else None, (str(b["brand"])[:30] if b.get("brand") else None))
+                res = jobs.wait(job["id"], 120)
+                if res is None:
+                    return self._send(504, {"error": "timeout", "text": "Chrome on the laptop didn't finish in time. Nothing was paid."})
+                return self._send(200, {"status": res["status"], "text": shop.say(job, res)})
             self._send(404, {"error": "not found"})
 
         def log_message(self, format, *args):  # noqa: A002 (base class name)  # paths only, never bodies
@@ -218,6 +239,8 @@ def main():
                     help="tailscale (default): reachable only from your own Tailscale devices, at home or away")
     ap.add_argument("--wa", action="store_true", help="read WhatsApp Desktop's chat list (read-only) for the phone")
     ap.add_argument("--wait-network", type=float, default=180, help="seconds to wait for Tailscale at startup")
+    ap.add_argument("--shop", action="store_true", help="take shopping jobs for the PAA Shopper Chrome extension (127.0.0.1:8766)")
+    ap.add_argument("--shop-dump", action="store_true", help="the extension also saves what it read (mapping a new shop)")
     a = ap.parse_args()
     if a.llm and not a.llm.startswith(("http://127.0.0.1", "http://localhost")):
         sys.exit("--llm must be on this machine (chat text never leaves the owner's devices)")
@@ -229,6 +252,13 @@ def main():
         inbox = Inbox()
         threading.Thread(target=Reader(inbox).run_forever, daemon=True).start()
         print("WhatsApp Desktop reader on (chat list previews only; never opens a chat)")
+    jobs = None
+    if a.shop:
+        import shop
+        jobs = shop.Jobs()
+        jobs.dump = a.shop_dump
+        shop.start_ext_server(jobs)
+        print("shopping on: PAA Shopper extension talks to 127.0.0.1:8766")
     if a.network == "tailscale":
         host = wait_for_tailscale(a.wait_network)
         if not host:
@@ -242,7 +272,7 @@ def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
-    srv = ThreadingHTTPServer((bind, a.port), make_handler(token, time.time(), a.llm, a.llm_prompt, inbox=inbox))
+    srv = ThreadingHTTPServer((bind, a.port), make_handler(token, time.time(), a.llm, a.llm_prompt, inbox=inbox, jobs=jobs))
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"hub listening on https://{payload['host']}:{a.port}", flush=True)
     srv.serve_forever()

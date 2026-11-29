@@ -265,13 +265,14 @@ class ChatTaskAccessibilityService : AccessibilityService() {
          * open the cart and stop (the owner pays). [onDone] gets a line safe to show and speak.
          */
         fun shop(req: com.paa.assistant.core.shop.ShopRequest, onDone: (String) -> Unit) {
+            val profile = req.app.profile ?: return onDone("The phone can't shop on ${req.app.label} by itself — it needs the laptop.")
             val svc = running ?: return onDone("Turn on PAA's accessibility service first.")
             val visible = svc.serviceInfo?.packageNames?.toSet()
-            if (visible != null && req.app.pkg !in visible) return onDone("PAA can't see ${req.app.label} yet.")
+            if (visible != null && profile.pkg !in visible) return onDone("PAA can't see ${req.app.label} yet.")
             if (!shopBusy.compareAndSet(false, true)) return onDone("I'm already shopping — wait for that to finish.")
             shopExecutor.execute {
                 val r = try {
-                    com.paa.assistant.core.shop.ShopRunner(AccessibilityScreenDriver(svc), req.app, { android.util.Log.i("PAA-Shop", it) }).run(req.wants)
+                    com.paa.assistant.core.shop.ShopRunner(AccessibilityScreenDriver(svc), profile, { android.util.Log.i("PAA-Shop", it) }).run(req.wants)
                 } catch (e: Exception) {
                     com.paa.assistant.core.shop.ShopResult.Stopped("it failed (${e.javaClass.simpleName})")
                 } finally { shopBusy.set(false) }

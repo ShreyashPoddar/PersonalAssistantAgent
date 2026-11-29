@@ -4,9 +4,22 @@ import java.util.Locale
 
 /**
  * "get red chilli powder 100g on zepto", "order Aashirvaad brand atta 5 kg from blinkit", "zepto se 1 litre Amul milk
- * mangao" → which app + [Wants]. Size and brand are hard limits for [ProductPicker]. Only apps with a [ShopProfile].
+ * mangao" → which app + [Wants]. Size and brand are hard limits for [ProductPicker]. Only shops in [ShopApp.ALL].
  */
-data class ShopRequest(val app: ShopProfile, val wants: Wants) {
+/** A shop PAA can fill a cart on. [key] is the hub's name; [profile] = the phone can also do it itself (screen driving). */
+data class ShopApp(val key: String, val label: String, val names: List<String>, val profile: ShopProfile? = null) {
+    companion object {
+        val ALL = listOf(
+            ShopApp("zepto", "Zepto", listOf("zepto"), ShopProfile.ZEPTO),
+            ShopApp("blinkit", "Blinkit", listOf("blinkit", "blink it", "grofers")),
+            ShopApp("instamart", "Swiggy Instamart", listOf("instamart", "swiggy instamart", "insta mart")),
+            ShopApp("minutes", "Flipkart Minutes", listOf("flipkart minutes", "minutes", "flipkart")),
+        )
+        fun byName(name: String): ShopApp? = ALL.firstOrNull { a -> a.names.any { it == name.trim() } }
+    }
+}
+
+data class ShopRequest(val app: ShopApp, val wants: Wants) {
     companion object {
         private val VERB = Regex("^(?:please\\s+)?(?:get|order|buy|add|mangao|mangwa\\s*do|le\\s*aao|cart)\\b\\s*(?:me\\s+)?")
         private val VERB_END = Regex("\\s+(?:mangao|mangwa\\s*do|order\\s+karo|order\\s+kar\\s+do|le\\s+aao|add\\s+karo|chahiye)$")
@@ -27,7 +40,7 @@ data class ShopRequest(val app: ShopProfile, val wants: Wants) {
             verbEnd?.let { s = VERB_END.replace(s, "") }
             val app = APP.find(s)?.let { m ->
                 val name = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
-                ShopProfile.byName(name)?.also { s = s.removeRange(m.range).trim() }
+                ShopApp.byName(name)?.also { s = s.removeRange(m.range).trim() }
             } ?: return null
             var size: Qty? = null
             SIZE.find(s)?.let { m -> size = Qty.parse(m.groupValues[1] + " " + m.groupValues[2]); s = s.removeRange(m.range) }

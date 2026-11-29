@@ -107,6 +107,14 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** The laptop's model reads one task prompt (already sanitised: OTPs masked, banking apps never get here). */
+    /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. Waits up to ~2 minutes. */
+    suspend fun shop(app: String, query: String, size: Pair<Double, String>?, brand: String?): Result<String> = runCatching {
+        val body = JSONObject().put("app", app).put("query", query)
+            .put("size", size?.let { org.json.JSONArray().put(it.first).put(it.second) } ?: JSONObject.NULL)
+            .put("brand", brand ?: JSONObject.NULL)
+        call("/shop", body, readTimeoutMs = 130_000).getString("text")
+    }
+
     suspend fun extract(prompt: String): Result<String> = runCatching {
         call("/extract", JSONObject().put("prompt", prompt), readTimeoutMs = 30_000).getString("output")
     }
