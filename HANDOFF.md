@@ -284,3 +284,18 @@ Updated 2026-10-18 ~17:00 IST · repo https://github.com/ShreyashPoddar/Personal
 - 2026-11-29 20:18 IST CLAIMED (hourly): DGX check + score train-12b-v12 if done; queue lora-12b-v13 after data-v13; hub test health check
 - 2026-11-29 20:20 IST hourly: DGX lora-12b-v12 still training (28.5k rows) + data-v13 running (chunk 1/25000, PAA 2 cards); lora-12b-v13 queued after data-v13 (--extra-data data-v12); nothing to score yet. Hub ok (train-12b-v10 at scale 1), 20/20 hub tests. No code change this hour: remaining open items need owner hardware or a Gradle build (avoid next to llama-server). Next: score train-12b-v12 when done (ship if > 53/64).
 Needs owner: shopping-app choice for accessibility_service_config.xml and hub\install_autostart.ps1 (still pending).
+- 2026-11-29 20:55 IST (interactive) SHOPPING. Owner picked Zepto, Blinkit, Swiggy Instamart, Flipkart Minutes, Swiggy, Zomato.
+  Owner rules: cheapest per 100 g/ml, but owner's pack size and brand are NEVER relaxed; stop at the cart (owner pays);
+  owner wants the search to run in the background, item lands in the same account cart, owner just opens the app and pays.
+  Done: phone ShopRunner for Zepto (`core/shop/*`, d5fd11a; mapped from real screens; voice/typed "get X 100g on zepto").
+  Websites are NOT an option: zepto/blinkit/swiggy/zomato block automated browsers (403/WAF) — do not work around it.
+  Path chosen: laptop Android emulator (AVD Pixel_10_Pro_XL, Android 17, x86_64 with arm64 translation) running the real
+  apps logged in to the owner's accounts; carts sync by account. APKs pulled from the phone to C:/Users/shrey/paa-llm/apks.
+  Blinkit, Swiggy, Flipkart, Zomato run in the emulator; Zepto crashes there (SoLoader looks for x86_64 libs: "couldn't
+  find DSO libreactnative.so") → Zepto stays on the phone runner; never repackage the APK.
+  Next: (1) owner logs in (OTP) to Blinkit/Swiggy/Flipkart/Zomato in the emulator window; (2) check carts sync to the
+  phone; (3) map each app's search/results/sizes/cart (uiautomator dumps, keep in scratch/PAA-private, never git) → a
+  ShopProfile each (food apps: dish + restaurant, cheapest that matches, no per-gram); (4) PAA debug build on the
+  emulator + adb-only broadcast (permission DUMP) to run a shop; hub POST /shop forwards to it and returns the line;
+  phone ShopRequest → hub first, phone runner fallback; (5) start the emulator headless (-no-window) from start_laptop.ps1.
+  Never toggle the real phone's accessibility switch; the owner turned PAA's off — ask them to turn it on.
