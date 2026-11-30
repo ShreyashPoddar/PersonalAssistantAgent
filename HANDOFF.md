@@ -347,3 +347,11 @@ Needs owner: install_autostart.ps1; shopping-app login/accessibility choice; str
   orders. Instamart walk so far (read only): cart page → (optional) Select Address → HOME → Proceed to Pay → payment
   page lists "Cash/Pay on Delivery". GPUs: owner wants both PAA cards working, not on reserve — queued
   lora-12b-v14r32 (rank 32, 3 epochs) on gpu3 next to lora-12b-v14; train_lora now does DDP with --gpus 2.
+- 2026-11-30 14:45 IST (interactive) ZOMATO via the laptop emulator (owner OK'd; started only for Zomato requests,
+  hidden, shut down after): owner logged in; snapshot `paa-zomato` saved (boot: emulator -avd Pixel_10_Pro_XL
+  -snapshot paa-zomato -no-window). Location permission revoked for Zomato in the emulator (its fake GPS put it in
+  Mountain View); address = saved Home via the location picker. Mapped: Delivery mode = the red "Delivery" button
+  bottom-left (the default screen is Dining); search bar → EditText "Type to search restaurants or dishes" → Enter →
+  "ALL RESTAURANTS" cards: restaurant name, mins, km, delivery fee, featured dish "<Dish> · ₹<price>". Next: tap a card
+  → menu → find dish → ADD (customisation sheet) → cart; then the hub ↔ emulator bridge (PAA debug build is installed in
+  the emulator; drive it with ShopRunner + a Zomato ShopProfile, or adb uiautomator from the hub). No checkout testing.
