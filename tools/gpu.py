@@ -126,6 +126,14 @@ def control(text, key, value):
     return re.sub(r"(?m)^control:.*$", line, text)
 
 
+def win_path(p: str) -> str:
+    """Git-Bash paths like /c/Users/x would otherwise land in C:\\c\\... on Windows; map them to C:\\Users\\x."""
+    m = re.match(r"^/([a-zA-Z])(?:/(.*))?$", p)
+    if m:
+        return os.path.abspath(f"{m.group(1).upper()}:\\" + (m.group(2) or "").replace("/", "\\"))
+    return os.path.abspath(p)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -161,7 +169,7 @@ def main():
     if a.cmd == "fetch":
         from huggingface_hub import snapshot_download
         repo = os.environ.get("PAA_HF_REPO", "ShreyashPoddar/paa-artifacts")
-        d = snapshot_download(repo, repo_type="dataset", allow_patterns=[f"{a.out}/*.task", f"{a.out}/*.json"], local_dir=a.to)
+        d = snapshot_download(repo, repo_type="dataset", allow_patterns=[f"{a.out}/*.task", f"{a.out}/*.json"], local_dir=win_path(a.to))
         print("downloaded to", Path(d) / a.out)
         return
 

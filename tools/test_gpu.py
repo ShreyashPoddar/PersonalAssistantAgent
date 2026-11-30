@@ -13,6 +13,14 @@ control: {status: 1, logs: [], stop: []}
 """
 
 
+class WinPath(unittest.TestCase):
+    def test_git_bash_drive_path_maps_to_windows(self):
+        self.assertEqual(gpu.win_path("/c/Users/x/models").lower(), "c:\\users\\x\\models")
+
+    def test_windows_path_unchanged(self):
+        self.assertEqual(gpu.win_path("C:\\Users\\x\\models").lower(), "c:\\users\\x\\models")
+
+
 class ResolveAfter(unittest.TestCase):
     def test_job_id_maps_to_its_artifact(self):
         self.assertEqual(gpu.resolve_after(QUEUE, "lora-12b-v11b"), "train-12b-v11")
