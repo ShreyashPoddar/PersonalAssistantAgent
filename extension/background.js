@@ -87,14 +87,15 @@ async function runPage(job) {
       for (const st of job.steps) {
         let r = null;
         if (st.frame) {   // payment widgets live in an iframe: run the step in the frame whose URL contains st.frame
-          const rs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: clickStep, args: [st, !!(job.order && st.final)] });
+          const rs = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: clickStep, args: [st, !!(job.order && st.final), !!job.order] });
           r = (rs.find((x) => x.result) || {}).result || null;
         } else {
-          r = await inTab(tab.id, clickStep, [st, !!(job.order && st.final)]);
+          r = await inTab(tab.id, clickStep, [st, !!(job.order && st.final), !!job.order]);
         }
         done_.push(r || { ok: false, why: "no answer" });
         if (!r || !r.ok) break;
         if (st.final) { await sleep(9000); break; }   // the order button: never repeated, whatever happens next
+        if (r.skipped) continue;
         await waitLoaded(tab.id, st.wait || 3500);
         await sleep(st.wait || 3500);
       }
@@ -188,7 +189,7 @@ async function setLocation(openPattern, targets) {
 // One checkout step: click the innermost element whose text matches step.click (regex) or step.css; or, with
 // step.expect, only check that the page text matches. A final order button (place order / pay) is refused unless this
 // is an order the owner confirmed (allowFinal) AND the step is marked final. Self-contained (injected alone).
-async function clickStep(step, allowFinal) {
+async function clickStep(step, allowFinal, confirmedOrder) {
   // frame steps run in every frame: only the frame whose URL contains step.frame answers; plain steps only the top page
   if (step.frame ? !location.href.includes(step.frame) : window !== window.top) return null;
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -217,11 +218,16 @@ async function clickStep(step, allowFinal) {
       }
       if (!el) await wait(500);
     }
-    if (!el) return { ok: false, why: "not found: " + (step.click || step.css) };
+    if (!el) return step.optional ? { ok: true, skipped: true } : { ok: false, why: "not found: " + (step.click || step.css) };
     let t = el;
     for (let a = el, up = 0; a && up < 5; a = a.parentElement, up++) if (getComputedStyle(a).cursor === "pointer") { t = a; break; }
     const label = (own(t) || t.getAttribute("aria-label") || "").slice(0, 60);
     if (FINAL.test(label) && !(allowFinal && step.final)) return { ok: false, why: "refused: final order button", label };
+    // Payment choices (cash on delivery, UPI, cards...): on some shops picking one places the order at once.
+    // Only an order the owner confirmed (allowFinal) may touch them; test walks stop here.
+    if (/(cash|pay on delivery|cod|upi|card|wallet|netbanking|pay later|paytm|phonepe|gpay|google pay)/i.test(label) && !confirmedOrder) {
+      return { ok: false, why: "refused: payment choice (only in a confirmed order)", label };
+    }
     t.scrollIntoView({ block: "center" });
     const r = t.getBoundingClientRect();
     const o = { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
