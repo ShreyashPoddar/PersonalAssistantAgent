@@ -360,7 +360,7 @@ class MainViewModel @Inject constructor(
     /** A bulk delete/complete waiting for "yes" (anything else cancels it). */
     private var pendingBulk: com.paa.assistant.core.router.BulkTasks? = null
 
-    fun processCommand(input: String) {
+    fun processCommand(input: String, skipBrain: Boolean = false) {
         val trimmed = input.trim()
         if (trimmed.isEmpty()) return
         pendingBulk?.let { bulk ->
@@ -373,6 +373,17 @@ class MainViewModel @Inject constructor(
         }
         com.paa.assistant.core.shop.Shopper.addLastCompare(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
             _aiResponse.value = it
+            return
+        }
+        // The command brain (laptop model) reads it first; what it can't run goes through the rules below
+        if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not()) {
+            viewModelScope.launch {
+                _isProcessing.value = true
+                val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, trimmed)
+                val handled = act != null && runBrain(act, trimmed)
+                _isProcessing.value = false
+                if (!handled) processCommand(trimmed, skipBrain = true)
+            }
             return
         }
         com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, trimmed, { msg -> _aiResponse.value = msg },
@@ -443,6 +454,32 @@ class MainViewModel @Inject constructor(
             } finally {
                 _isProcessing.value = false
             }
+        }
+    }
+
+    /** Runs a brain action with this screen's handlers; false = let the rules handle the command. */
+    private suspend fun runBrain(a: com.paa.assistant.core.router.CommandBrain.Act, raw: String): Boolean {
+        val B = com.paa.assistant.core.router.CommandBrain
+        val ctx = repository.context
+        B.toLocal(a, raw)?.let { _aiResponse.value = executeLocally(it); return true }
+        B.toBulk(a)?.let { bulk ->
+            val q = bulk.question(repository.bulkTargets(bulk.chatOnly).size)
+            pendingBulk = bulk.takeIf { q != null }
+            _aiResponse.value = q ?: "You have no ${bulk.scope()}."
+            return true
+        }
+        B.toShop(a)?.let { req ->
+            _aiResponse.value = com.paa.assistant.core.shop.Shopper.start(ctx, req) { msg -> _aiResponse.value = msg }
+            return true
+        }
+        return when (a.intent) {
+            "shop_add_compared" -> com.paa.assistant.core.shop.Shopper.addLastCompare(ctx, "add it") { msg -> _aiResponse.value = msg }
+                ?.let { _aiResponse.value = it; true } ?: false
+            "shop_order_cod" -> com.paa.assistant.core.shop.Shopper.handleOrder(ctx,
+                "order " + (if (a.app in setOf("none", "all")) "it" else "my ${a.app}") + " cash on delivery",
+                { msg -> _aiResponse.value = msg },
+                { x -> executor.submit(x, com.paa.assistant.core.agent.CommandSource.OWNER_UI) })?.let { _aiResponse.value = it; true } ?: false
+            else -> false
         }
     }
 

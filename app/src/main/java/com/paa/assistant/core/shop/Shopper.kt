@@ -81,6 +81,9 @@ object Shopper {
         return if (items.isEmpty()) null else ShopRequest(app, items, o.optBoolean("compare"))
     }
 
+    /** A spoken "yes" is awaited (order confirm without a pop-up): the brain mustn't take the next words. */
+    fun hasPending(): Boolean = pending?.let { System.currentTimeMillis() - it.at < 3 * 60_000 } == true
+
     /** "add it" after a price comparison: run that same request for real (adds to the cheapest shop's cart). */
     fun addLastCompare(context: Context, input: String, onDone: (String) -> kotlin.Unit): String? {
         val req = lastCompare ?: return null

@@ -235,7 +235,7 @@ class VoiceOverlayViewModel @Inject constructor(
     /** A bulk delete/complete waiting for "yes" (anything else cancels it). */
     private var pendingBulk: com.paa.assistant.core.router.BulkTasks? = null
 
-    fun processCommand(input: String, localOnly: Boolean = false, spoken: Boolean = false) {
+    fun processCommand(input: String, localOnly: Boolean = false, spoken: Boolean = false, skipBrain: Boolean = false) {
         if (!localOnly) pendingBulk?.let { bulk ->
             pendingBulk = null
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
@@ -270,6 +270,16 @@ class VoiceOverlayViewModel @Inject constructor(
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
+        // The command brain (laptop model) reads it first; what it can't run goes through the rules below
+        if (!localOnly && !skipBrain && !com.paa.assistant.core.shop.Shopper.hasPending()) {
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            viewModelScope.launch {
+                val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, input)
+                val handled = act != null && runBrain(act, input)
+                if (!handled) processCommand(input, localOnly, spoken, skipBrain = true)
+            }
+            return
+        }
         if (!localOnly) com.paa.assistant.core.shop.Shopper.addLastCompare(repository.context, input) { msg -> viewModelScope.launch { deliverResponse(msg) } }?.let {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             deliverResponse(it)
@@ -464,6 +474,28 @@ class VoiceOverlayViewModel @Inject constructor(
                     deliverResponse(toolReply ?: geminiResponse.spokenText)
                 }
             }
+        }
+    }
+
+    /** Runs a brain action with the overlay's handlers; false = let the rules handle the command. */
+    private suspend fun runBrain(a: com.paa.assistant.core.router.CommandBrain.Act, raw: String): Boolean {
+        val B = com.paa.assistant.core.router.CommandBrain
+        val ctx = repository.context
+        val say: (String) -> kotlin.Unit = { msg -> viewModelScope.launch { deliverResponse(msg) } }
+        B.toLocal(a, raw)?.let { deliverResponse(executeLocally(it)); return true }
+        B.toBulk(a)?.let { bulk ->
+            val q = bulk.question(repository.bulkTargets(bulk.chatOnly).size)
+            pendingBulk = bulk.takeIf { q != null }
+            deliverResponse(q ?: "You have no ${bulk.scope()}.")
+            return true
+        }
+        B.toShop(a)?.let { req -> deliverResponse(com.paa.assistant.core.shop.Shopper.start(ctx, req, say)); return true }
+        return when (a.intent) {
+            "shop_add_compared" -> com.paa.assistant.core.shop.Shopper.addLastCompare(ctx, "add it", say)?.let { deliverResponse(it); true } ?: false
+            "shop_order_cod" -> com.paa.assistant.core.shop.Shopper.handleOrder(ctx,
+                "order " + (if (a.app in setOf("none", "all")) "it" else "my ${a.app}") + " cash on delivery", say,
+                { x -> executor.submit(x, commandSource, voiceVerified = commandVoiceVerified) })?.let { deliverResponse(it); true } ?: false
+            else -> false
         }
     }
 

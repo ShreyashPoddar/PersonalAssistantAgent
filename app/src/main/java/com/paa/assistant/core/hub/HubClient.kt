@@ -132,6 +132,11 @@ class HubClient(private val pairing: HubPairing) {
             o.optString("status") in setOf("added", "already"))
     }
 
+    /** The command brain: one action for [text] from the laptop model (any phrasing / Hindi). */
+    suspend fun command(text: String, now: String): Result<JSONObject> = runCatching {
+        call("/command", JSONObject().put("text", text).put("now", now), readTimeoutMs = 12_000)
+    }
+
     /** The laptop model's reading of a shopping request in any phrasing (Hindi too); null when it isn't shopping. */
     suspend fun parseShop(text: String): Result<org.json.JSONObject?> = runCatching {
         val o = call("/shop/parse", JSONObject().put("text", text), readTimeoutMs = 45_000)

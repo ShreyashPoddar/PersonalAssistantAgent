@@ -213,6 +213,27 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                        b.get("steps") if isinstance(b.get("steps"), list) else None)   # never order=True here
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
+            if self.path == "/command":   # {text, now} → one action understood by the laptop model (any phrasing/Hindi)
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import command
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                text, now = str(b.get("text") or "")[:400], str(b.get("now") or "")[:40]
+                if not text:
+                    return self._send(400, {"error": "no text"})
+                try:
+                    act = command.understand(llm, text, now or time.strftime("%A %Y-%m-%d %H:%M"))
+                except Exception as e:   # model down/slow: the phone uses its own rules
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
+                if act["intent"] in ("shop_buy", "shop_compare"):
+                    import shop
+                    for it in act["items"]:
+                        it["query"] = shop.clean_query(it["query"])
+                return self._send(200, act)
             if self.path == "/shop/parse":   # {text} → shopping request understood by the laptop model (any phrasing/Hindi)
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})
