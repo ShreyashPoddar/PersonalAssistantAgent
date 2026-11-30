@@ -293,7 +293,7 @@ def _swiggy_state(p: dict):
 # site -> (home URL, regex for the header button that opens the location picker, state reader)
 LOCATION = {
     "blinkit": ("https://blinkit.com/", r"^delivery in", _blinkit_state),
-    "zepto": ("https://www.zepto.com/", r"^(home|work|other|hotel|[a-z]+) - |^delivery in|^select location$", _zepto_state),
+    "zepto": ("https://www.zepto.com/", r"^select location$|^(home|work|other|hotel|[a-z]+) - ", _zepto_state),
     "instamart": ("https://www.swiggy.com/instamart", r"delivery to|^other$|^home$|^work$", _swiggy_state),
 }
 
@@ -339,8 +339,28 @@ def ensure_location(jobs: "Jobs", app: str, here: tuple, timeout: float = 45) ->
 FAR_KM = 3.0   # nearest saved address further than this from the phone: that shop would deliver somewhere else
 
 
+_LAST_HERE = Path.home() / ".paa-hub" / "last_here.json"   # laptop only: the phone's last location
+
+
+def remember_here(here: tuple | None) -> tuple | None:
+    """The phone's location for this request; without one, the last location it sent (so a shop that lost its
+    address — "Select Location" — still gets the right saved address)."""
+    if here:
+        try:
+            _LAST_HERE.write_text(json.dumps(list(here)))
+        except OSError:
+            pass
+        return here
+    try:
+        v = json.loads(_LAST_HERE.read_text())
+        return (float(v[0]), float(v[1]))
+    except (OSError, ValueError, TypeError, IndexError):
+        return None
+
+
 def locate_all(jobs: "Jobs", apps: list, here: tuple | None) -> dict:
-    """ensure_location for every shop at once (threads). No phone location: nothing is changed."""
+    """ensure_location for every shop at once (threads). No phone location (now or before): nothing is changed."""
+    here = remember_here(here)
     if not here:
         return {}
     out = {}
