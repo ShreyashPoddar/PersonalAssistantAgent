@@ -341,3 +341,9 @@ Needs owner: PAA on 1 DGX card since 04:21 (poller reserve relaunch is in AIMode
 - 2026-11-30 13:51 IST CLAIMED (hourly): DGX check + score lora-12b-v14 if done; hub health check
 2026-11-30 14:00 IST hourly: DGX 13:11 status: data-v14 finished exit=0 (15071 kept, 9454 with tasks); lora-12b-v14 running on gpu7 (--extra-data data-v13), reserve holds gpu3, PAA on 2 cards. Laptop: llama-server was DOWN at 13:51 (health failed); restarted via hub\start_laptop.ps1, health ok, train-12b-v10 at scale 1; two llama-server processes showed after restart (27440, 27560), port 8081 serves fine, cause not found. Tests: hub 43/43, gen_data+gpu 15/15. No code change this hour. Next: score lora-12b-v14 when done (ship if > 53/64).
 Needs owner: install_autostart.ps1; shopping-app login/accessibility choice; stray C:\c\ folder to delete by hand.
+- 2026-11-30 14:30 IST (interactive) OWNER RULE: no checkout/payment testing on our own (a test tapped Instamart's
+  COD option; nothing ordered, cart intact, but some shops order on that tap). Checkout recipes get finished ONLY live
+  while the owner places a real order, with me watching. Extension now refuses payment choices outside confirmed
+  orders. Instamart walk so far (read only): cart page → (optional) Select Address → HOME → Proceed to Pay → payment
+  page lists "Cash/Pay on Delivery". GPUs: owner wants both PAA cards working, not on reserve — queued
+  lora-12b-v14r32 (rank 32, 3 epochs) on gpu3 next to lora-12b-v14; train_lora now does DDP with --gpus 2.
