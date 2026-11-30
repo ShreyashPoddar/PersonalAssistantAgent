@@ -32,7 +32,8 @@ object Shopper {
             }
             val what = req.items.joinToString(", ") { it.query }
             if (req.compareOnly) return "Checking prices for $what" + (if (req.app.key == "all") " on Zepto, Blinkit, Instamart and Flipkart Minutes…" else " on ${req.app.label}…")
-            if (req.app.food) return "Looking for $what on ${req.app.label}" + (req.wants.restaurant?.let { " from $it" } ?: "") + "…"
+            if (req.app.food) return "Looking for $what on ${req.app.label}" + (req.wants.restaurant?.let { " from $it" } ?: "") +
+                (if (req.app.key == "zomato") "… (Zomato runs on the laptop, give it 2–4 minutes)" else "…")
             return if (req.app.key == "all") "Comparing $what on Zepto, Blinkit, Instamart and Flipkart Minutes… (about a minute per few items)"
                 else "Looking for the cheapest ${req.wants.query} on ${req.app.label} on the laptop…"
         }

@@ -17,6 +17,8 @@ data class ShopApp(val key: String, val label: String, val names: List<String>, 
             ShopApp("minutes", "Flipkart Minutes", listOf("flipkart minutes", "minutes", "flipkart")),
             // food: dishes from one restaurant ("paneer butter masala from Behrouz on swiggy")
             ShopApp("swiggy", "Swiggy", listOf("swiggy", "swiggy food"), food = true),
+            // Zomato runs in the laptop's emulator (the hub starts it for the request)
+            ShopApp("zomato", "Zomato", listOf("zomato", "zomato app"), food = true),
             // the laptop searches every grocery shop at once and adds the cheapest to that one shop
             ShopApp("all", "all shops", listOf("all", "all apps", "all shops", "every app", "everywhere", "anywhere",
                 "sab jagah", "sabhi apps", "sab apps", "all the apps", "all the shops", "every shop", "all platforms",

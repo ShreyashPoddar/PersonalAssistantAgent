@@ -25,8 +25,9 @@ APPS = {   # app name the phone sends → (label, search URL with {q})
     "instamart": ("Swiggy Instamart", "https://www.swiggy.com/instamart/search?custom_back=true&query={q}"),
     "minutes": ("Flipkart Minutes", "https://www.flipkart.com/search?q={q}&marketplace=HYPERLOCAL"),
     "swiggy": ("Swiggy", "https://www.swiggy.com/search?query={q}"),   # food: one restaurant per cart
+    "zomato": ("Zomato", ""),   # food, in the laptop's emulator (hub/zomato.py), not the extension
 }
-FOOD = {"swiggy"}
+FOOD = {"swiggy", "zomato"}
 GROCERY = [a for a in APPS if a not in FOOD]   # "all apps" compares grocery shops only
 
 # ── quantities and the pick ──────────────────────────────────────────────────────────────────────────────────────
@@ -673,6 +674,9 @@ def food(jobs: "Jobs", app: str, items: list[dict], dry: bool = False) -> dict:
 def say_food(out: dict) -> str:
     name = APPS[out["app"]][0]
     items = out["items"]
+    if out["status"] == "error" and not out.get("picked"):
+        why = "; ".join(r.get("reason") or "" for r in out.get("added", {}).values()) or "it didn't respond"
+        return f"I couldn't use {name} on the laptop: {why}. Nothing was added."
     if out["status"] == "nomatch":
         what = " and ".join(it["query"] + (f" from {it['restaurant']}" if it.get("restaurant") else "") for it in items)
         return f"No open restaurant on {name} has {what} — I added nothing."

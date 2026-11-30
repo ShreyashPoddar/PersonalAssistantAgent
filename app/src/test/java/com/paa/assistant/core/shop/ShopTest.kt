@@ -56,6 +56,9 @@ class ShopRequestTest {
         assertEquals(listOf("paneer butter masala", "butter naan"), f.items.map { it.query })
         assertEquals(listOf("behrouz biryani", "behrouz biryani"), f.items.map { it.restaurant })
         assertEquals("instamart", ShopRequest.parse("get eggs on swiggy instamart")!!.app.key)
+        val z = ShopRequest.parse("order 2 veg fried rice from anjappar on zomato")!!
+        assertEquals("zomato", z.app.key)
+        assertEquals("anjappar", z.wants.restaurant)
         assertNull(ShopRequest.parse("get biryani"))
     }
 }

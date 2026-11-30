@@ -14,7 +14,7 @@ import urllib.request
 INTENTS = ["task_add", "task_complete", "task_delete", "tasks_delete_all", "tasks_complete_all", "tasks_list",
            "shop_buy", "shop_compare", "shop_add_compared", "shop_order_cod", "alarm", "message", "call", "email",
            "web_question", "other"]
-APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "all", "none"]
+APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "all", "none"]
 
 SCHEMA = {
     "type": "object",
@@ -47,7 +47,7 @@ intents:
 - tasks_delete_all: remove/clear ALL tasks ("remove all tasks", "saare tasks hata do", "clear my list"). scope = "chat" if only the ones from chats/WhatsApp, "today" if only today's, else "all".
 - tasks_complete_all: mark all done ("sab kaam ho gaye").
 - tasks_list: what's pending / today's agenda ("aaj kya kya karna hai", "show my tasks"). when = the day asked about, if any.
-- shop_buy: buy groceries / food, put in cart (mangao, mangwa do, le aao, order karo, get, buy). app as named (zepto, blinkit, instamart = Swiggy Instamart, minutes = Flipkart Minutes, swiggy = Swiggy FOOD from restaurants, all = every grocery app / sab jagah / cheapest anywhere, none = no app named).
+- shop_buy: buy groceries / food, put in cart (mangao, mangwa do, le aao, order karo, get, buy). app as named (zepto, blinkit, instamart = Swiggy Instamart, minutes = Flipkart Minutes, swiggy = Swiggy FOOD from restaurants, zomato = Zomato food from restaurants, all = every grocery app / sab jagah / cheapest anywhere, none = no app named).
 - shop_compare: only asking prices / where it's cheapest / how much (kitne ka, daam, sasta kahan, price of, compare). app all unless one is named.
 - shop_add_compared: "add it", "haan add karo", "cart me daal do" right after a price comparison.
 - shop_order_cod: place the order with cash on delivery ("order it cash on delivery", "COD se order kar do"). app if named.
@@ -144,7 +144,7 @@ def understand(llm_url: str, text: str, now: str, timeout: float = 30) -> dict:
 
 
 _NAMED = [("instamart", "instamart"), ("इंस्टामार्ट", "instamart"), ("flipkart", "minutes"), ("minutes", "minutes"),
-          ("zepto", "zepto"), ("ज़ेप्टो", "zepto"), ("जेप्टो", "zepto"), ("blinkit", "blinkit"), ("ब्लिंकिट", "blinkit")]
+          ("zomato", "zomato"), ("ज़ोमैटो", "zomato"), ("जोमैटो", "zomato"), ("zepto", "zepto"), ("ज़ेप्टो", "zepto"), ("जेप्टो", "zepto"), ("blinkit", "blinkit"), ("ब्लिंकिट", "blinkit")]
 _BUY = re.compile(r"\b(get|buy|order|mangao|mangwa|mangwado|le aao|le ao|kharid|khareed|daal do|add)\b|मंगा|मँगा|खरीद|ख़रीद")
 
 

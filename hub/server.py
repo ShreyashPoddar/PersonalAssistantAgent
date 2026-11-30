@@ -276,8 +276,6 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 return self._send(200, {"status": r["status"], "text": shop.say_order(app, total, r)})
             if self.path == "/shop":   # {app, query, size: [amount, "g"|"ml"|"pc"] | null, brand} → added to the owner's cart
                 import shop
-                if jobs is None or not shop.ensure_extension(jobs):   # opens Chrome (Default profile, minimized) if needed
-                    return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
@@ -295,6 +293,15 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 items = [x for x in (item(d) for d in (b.get("items") or [])[:8] if isinstance(d, dict)) if x]
                 here = b.get("here")   # the phone's location [lat, lng]: each shop is put on the nearest saved address
                 here = (float(here[0]), float(here[1])) if isinstance(here, list) and len(here) == 2 else None
+                if app == "zomato":   # Zomato runs in the laptop's emulator (started for this, stopped when idle)
+                    items = items or ([item(b)] if item(b) else [])
+                    if not items:
+                        return self._send(400, {"error": "bad request"})
+                    import zomato
+                    out = zomato.food(items, dry=bool(b.get("dry")))
+                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.say_food(out)})
+                if jobs is None or not shop.ensure_extension(jobs):   # opens Chrome (Default profile, minimized) if needed
+                    return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 if app in shop.FOOD:   # food: dishes from one restaurant; the shop delivers to its own current address
                     items = items or ([item(b)] if item(b) else [])
                     if not items:
