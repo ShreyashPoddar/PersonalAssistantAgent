@@ -275,7 +275,9 @@ class VoiceOverlayViewModel @Inject constructor(
             deliverResponse(it)
             return
         }
-        if (!localOnly) com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, input) { msg -> viewModelScope.launch { deliverResponse(msg) } }?.let {
+        if (!localOnly) com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, input,
+                { msg -> viewModelScope.launch { deliverResponse(msg) } },
+                { a -> executor.submit(a, commandSource, voiceVerified = commandVoiceVerified) })?.let {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             deliverResponse(it)
             return
@@ -284,6 +286,12 @@ class VoiceOverlayViewModel @Inject constructor(
         if (!localOnly) com.paa.assistant.core.shop.ShopRequest.parse(input)?.let { req ->
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             deliverResponse(com.paa.assistant.core.shop.Shopper.start(repository.context, req) { msg -> viewModelScope.launch { deliverResponse(msg) } })
+            return
+        }
+        // anything else that sounds like shopping (Hindi, other phrasing): the laptop model reads it
+        if (!localOnly) com.paa.assistant.core.shop.Shopper.startFromText(repository.context, input) { msg -> viewModelScope.launch { deliverResponse(msg) } }?.let {
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            deliverResponse(it)
             return
         }
         com.paa.assistant.core.skills.TravelQuery.parse(input)?.let { q ->

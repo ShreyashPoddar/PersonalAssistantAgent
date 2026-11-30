@@ -76,6 +76,19 @@ _OTHER_PRODUCT = {"idli", "idly", "dosa", "sambar", "rasam", "chutney", "biryani
                   "fry", "pizza", "pasta", "maggi", "kashmiri"}
 
 
+# How people end a price question — not part of the product ("kabuli chana for wherever you find cheapest")
+_FILLER = re.compile(r"\s*\b(?:for |at |from )?(?:wherever|where ever|where|whichever app|which ever app|whichever shop)\b.*$"
+                     r"|\s*\b(?:at|for|in) (?:the )?(?:lowest|cheapest|best|lower|least) (?:price|rate|cost)\b.*$"
+                     r"|\s*\b(?:that is|which is|that's|thats)? ?(?:the )?cheapest\b.*$"
+                     r"|\s*\b(?:jahan|jaha|jidhar|kahin bhi|kahi bhi) .*$|\s*\b(?:please|pls|plz)$", re.I)
+
+
+def clean_query(q: str) -> str:
+    """Drop trailing "wherever it's cheapest / at the lowest price / jahan sasta ho" talk from a product query."""
+    out = _FILLER.sub("", q or "").strip(" ,.")
+    return out if re.search(r"[a-z]", out) else (q or "").strip()
+
+
 def relevant(name: str, query: str) -> bool:
     have = set(_words(name))
     q = _words(query)

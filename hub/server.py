@@ -213,6 +213,22 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                        b.get("steps") if isinstance(b.get("steps"), list) else None)   # never order=True here
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
+            if self.path == "/shop/parse":   # {text} → shopping request understood by the laptop model (any phrasing/Hindi)
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import shop_parse
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    text = str(json.loads(self.rfile.read(n)).get("text") or "")[:400] if 0 < n <= MAX_BODY else ""
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                try:
+                    r = shop_parse.parse(llm, text)
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
+                if r and r["app"] == "none":
+                    r["app"] = "all"        # buying with no shop named: the cheapest of all grocery shops
+                return self._send(200, {"shopping": bool(r), **(r or {})})
             if self.path in ("/shop/order/preview", "/shop/order") and jobs is not None:
                 # {app} → what ordering would place; {app, total} → place it with cash on delivery (the phone sends this
                 # only after the owner said yes to that exact total)
@@ -248,7 +264,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 app, query = str(b.get("app") or ""), str(b.get("query") or "").strip()[:80]
                 size = b.get("size")
                 def item(d):
-                    q = str(d.get("query") or "").strip()[:80]
+                    q = shop.clean_query(str(d.get("query") or "").strip()[:80])
                     sz = d.get("size")
                     sz = [float(sz[0]), sz[1]] if isinstance(sz, list) and len(sz) == 2 and sz[1] in ("g", "ml", "pc") else None
                     return {"query": q, "size": sz, "brand": str(d["brand"])[:30] if d.get("brand") else None,

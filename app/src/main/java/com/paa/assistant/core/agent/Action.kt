@@ -34,6 +34,11 @@ sealed class Action(val tier: RiskTier) {
         Action(RiskTier.MONEY) {
         override fun summary() = "Order on $app: $cartSummary — ₹${rupees(amountPaise)}"
     }
+    /** Place the whole cart of a shop (via the laptop's PAA Shopper) with cash on delivery, for exactly [totalPaise]. */
+    data class PlaceCodOrder(val appKey: String, val appLabel: String, val totalPaise: Long, val breakdown: String) :
+        Action(RiskTier.MONEY) {
+        override fun summary() = "Cash on delivery order on $appLabel — ₹${rupees(totalPaise)} ($breakdown). Everything in your $appLabel cart."
+    }
     data class Sos(val reason: String) : Action(RiskTier.SOS) { override fun summary() = "SOS" }
     // later phases add more subclasses here
 }

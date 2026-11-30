@@ -53,6 +53,8 @@ class ConfirmActivity : FragmentActivity() {
         // Above the owner's per-order cap: warn, and the first Confirm only acknowledges (P3-T7).
         val capWarning = (p.action as? Action.PlaceOrder)?.let {
             com.paa.assistant.core.money.PaymentHandoff.capWarning(it.amountPaise, settings.orderCapPaise)
+        } ?: (p.action as? Action.PlaceCodOrder)?.let {
+            com.paa.assistant.core.money.PaymentHandoff.capWarning(it.totalPaise, settings.orderCapPaise)
         }
         val capAcknowledged = androidx.compose.runtime.mutableStateOf(false)
         setContent {
@@ -65,7 +67,8 @@ class ConfirmActivity : FragmentActivity() {
                             Text(p.action.summary(), style = MaterialTheme.typography.bodyLarge)
                             if (p.action.tier == RiskTier.MONEY) {
                                 Spacer(Modifier.height(8.dp))
-                                Text(com.paa.assistant.core.money.PaymentHandoff.PIN_NOTE, style = MaterialTheme.typography.bodyMedium)
+                                Text(if (p.action is Action.PlaceCodOrder) "Pay cash when it arrives. Your fingerprint places the order; PAA presses the order button once."
+                                    else com.paa.assistant.core.money.PaymentHandoff.PIN_NOTE, style = MaterialTheme.typography.bodyMedium)
                             }
                             capWarning?.let {
                                 Spacer(Modifier.height(8.dp))
@@ -80,7 +83,11 @@ class ConfirmActivity : FragmentActivity() {
                                     if (capWarning != null && !capAcknowledged.value) capAcknowledged.value = true
                                     else if (p.biometric) askFingerprint(id, p) else decide(true, null)
                                 }) {
-                                    Text(if (capWarning != null && capAcknowledged.value) "Yes, pay" else "Confirm")
+                                    Text(when {
+                                        capWarning != null && capAcknowledged.value -> "Yes, pay"
+                                        p.action is Action.PlaceCodOrder -> "Place order"
+                                        else -> "Confirm"
+                                    })
                                 }
                             }
                         }

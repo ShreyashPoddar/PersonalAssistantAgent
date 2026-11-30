@@ -132,6 +132,12 @@ class HubClient(private val pairing: HubPairing) {
             o.optString("status") in setOf("added", "already"))
     }
 
+    /** The laptop model's reading of a shopping request in any phrasing (Hindi too); null when it isn't shopping. */
+    suspend fun parseShop(text: String): Result<org.json.JSONObject?> = runCatching {
+        val o = call("/shop/parse", JSONObject().put("text", text), readTimeoutMs = 45_000)
+        if (o.optBoolean("shopping")) o else null
+    }
+
     /** What ordering the shop's cart now would place (its whole cart): the line to say and the total to confirm. */
     suspend fun previewOrder(app: String): Result<Pair<String, Double?>> = runCatching {
         val o = call("/shop/order/preview", JSONObject().put("app", app), readTimeoutMs = 90_000)

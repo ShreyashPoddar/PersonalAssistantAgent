@@ -36,7 +36,8 @@ class MainViewModel @Inject constructor(
     private val geminiClient: GeminiClient,
     private val storageManager: StorageManager,
     private val calendarManager: CalendarManager,
-    private val geofenceManager: GeofenceManager
+    private val geofenceManager: GeofenceManager,
+    private val executor: com.paa.assistant.core.agent.Executor,
 ) : ViewModel() {
 
     val pendingTasks = repository.observePendingTasks()
@@ -374,12 +375,17 @@ class MainViewModel @Inject constructor(
             _aiResponse.value = it
             return
         }
-        com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
+        com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, trimmed, { msg -> _aiResponse.value = msg },
+                { a -> executor.submit(a, com.paa.assistant.core.agent.CommandSource.OWNER_UI) })?.let {
             _aiResponse.value = it
             return
         }
         com.paa.assistant.core.shop.ShopRequest.parse(trimmed)?.let { req ->
             _aiResponse.value = com.paa.assistant.core.shop.Shopper.start(repository.context, req) { msg -> _aiResponse.value = msg }
+            return
+        }
+        com.paa.assistant.core.shop.Shopper.startFromText(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
+            _aiResponse.value = it
             return
         }
         com.paa.assistant.core.router.BulkTasks.parse(trimmed)?.let { bulk ->

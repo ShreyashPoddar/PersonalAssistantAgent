@@ -16,6 +16,7 @@ class ActionTest {
             Action.SendEmail("a@b.com", "Report", "body") to RiskTier.OUTWARD,
             Action.PlaceCall("+911234567890", "Ahana") to RiskTier.OUTWARD,
             Action.PlaceOrder("Swiggy", "1 biryani", 12345) to RiskTier.MONEY,
+            Action.PlaceCodOrder("blinkit", "Blinkit", 11600, "items ₹45 + fees ₹71") to RiskTier.MONEY,
             Action.Sos("fall") to RiskTier.SOS,
         )
         for ((action, tier) in expected) assertEquals(action::class.simpleName, tier, action.tier)
@@ -32,6 +33,7 @@ class ActionTest {
         is Action.PlaceCall -> 5
         is Action.PlaceOrder -> 6
         is Action.Sos -> 7
+        is Action.PlaceCodOrder -> 8
     }
 
     @Test
