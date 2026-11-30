@@ -963,7 +963,7 @@ def ext_version() -> str:
 EXT_ORIGIN = "chrome-extension://ilobghiknenfenpiagjachakmglnnfji"
 
 
-def make_ext_handler(jobs: Jobs, port: int = 8766):
+def make_ext_handler(jobs: Jobs, port: int = 8766, wa_feed=None):
     """127.0.0.1-only API for the PAA Chrome extension."""
     class H(BaseHTTPRequestHandler):
         def _send(self, code: int, body: dict | None):
@@ -1006,6 +1006,10 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
                 return self._send(400, {"error": "bad json"})
             if self.path == "/ext/next":
                 return self._send(200, {"job": jobs.next(25), "ver": ext_version()})
+            if self.path == "/ext/wa":   # WhatsApp Web chat list (read only) → the hub's WhatsApp reader
+                if wa_feed is not None:
+                    wa_feed.update(b)
+                return self._send(200, {"ok": True})
             if self.path == "/ext/offers":
                 return self._send(200, jobs.offers(str(b.get("id")), list(b.get("offers") or [])))
             if self.path == "/ext/result":
@@ -1021,11 +1025,13 @@ def make_ext_handler(jobs: Jobs, port: int = 8766):
         def log_message(self, format, *args):  # noqa: A002
             code = args[1] if len(args) > 1 else ""
             sys.stderr.write(f"ext {self.command} {self.path} {code} origin={(self.headers.get('Origin') or '-')[:60]}\n")
+            sys.stderr.flush()
 
     return H
 
 
-def start_ext_server(jobs: Jobs, port: int = 8766) -> ThreadingHTTPServer:
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_ext_handler(jobs, port))
+def start_ext_server(jobs: Jobs, port: int = 8766, wa_feed=None) -> ThreadingHTTPServer:
+    ThreadingHTTPServer.allow_reuse_address = False   # Windows: never share the port with an old hub
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_ext_handler(jobs, port, wa_feed))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv

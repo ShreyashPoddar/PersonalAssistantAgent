@@ -93,5 +93,21 @@ class InboxTest(unittest.TestCase):
         self.assertEqual(1, got["last"])
 
 
+class FeedTest(unittest.TestCase):
+    def test_web_feed_drives_the_reader(self):
+        from wa_reader import Feed, Inbox, Reader
+        f, inbox = Feed(), Inbox()
+        r = Reader(inbox, snapshot=f.main)
+        self.assertEqual(0, r.step())                       # nothing posted yet: like a closed window
+        f.update({"state": "ok", "rows": ["Study Group 10:01 Asha : notes by 5 please"], "archived": []})
+        r.step()                                            # seeds
+        f.update({"state": "ok", "rows": ["Study Group 10:05 Asha : and bring the charger"]})
+        self.assertEqual(1, r.step())
+        self.assertEqual("and bring the charger", inbox.after(0)["items"][0]["text"])
+        self.assertEqual([], f.archived())
+        f.update({"state": "login"})                        # logged out: keeps the last list, says so
+        self.assertEqual("login", f.status())
+
+
 if __name__ == "__main__":
     unittest.main()

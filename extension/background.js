@@ -48,8 +48,10 @@ async function loop() {
   }
 }
 
+importScripts("wa.js");   // WhatsApp Web reader (read only)
+
 chrome.alarms.create("paa", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => loop());
+chrome.alarms.onAlarm.addListener(() => { loop(); waRead(); });
 chrome.runtime.onStartup.addListener(() => loop());
 chrome.runtime.onInstalled.addListener(() => loop());
 loop();

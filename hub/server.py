@@ -169,7 +169,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
             if self.path == "/health":
                 return self._send(200, {"ok": True, "version": VERSION, "uptime_s": int(time.time() - started),
                                         "extract": bool(llm), "whatsapp": inbox is not None,
-                                        "shop": bool(jobs and jobs.extension_alive())})
+                                        "shop": bool(jobs and jobs.extension_alive()),
+                                        "whatsapp_web": __import__("wa_reader").WEB_STATE if inbox is not None else "off"})
             if self.path.startswith("/messages"):   # laptop WhatsApp previews the phone hasn't collected yet
                 if inbox is None:
                     return self._send(503, {"error": "no WhatsApp reader on this hub"})
@@ -331,14 +332,15 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
 
         def log_message(self, format, *args):  # noqa: A002 (base class name)  # paths only, never bodies
             sys.stderr.write(f"{self.address_string()} {self.command} {self.path}\n")
+            sys.stderr.flush()
 
     return Handler
 
 
 def main():
-    for stream in (sys.stdout, sys.stderr):   # launched hidden with output to a file: Windows' default codepage can't print "→"
+    for stream in (sys.stdout,):   # launched hidden with output to a file: Windows' default codepage can't print "→" (stderr is ASCII-only logs)
         try:
-            stream.reconfigure(encoding="utf-8")
+            stream.reconfigure(encoding="utf-8", line_buffering=True)
         except (AttributeError, ValueError):
             pass
     ap = argparse.ArgumentParser()
@@ -357,18 +359,22 @@ def main():
         sys.exit("--llm must be on this machine (chat text never leaves the owner's devices)")
     cert, key, token = ensure_state(Path(a.state))
     inbox = None
+    wa_feed = None
     if a.wa:
         import threading
-        from wa_reader import Inbox, Reader
+        from wa_reader import Feed, Inbox, Reader
         inbox = Inbox()
-        threading.Thread(target=Reader(inbox).run_forever, daemon=True).start()
-        print("WhatsApp Desktop reader on (chat list previews only; never opens a chat)")
+        wa_feed = Feed()
+        threading.Thread(target=Reader(inbox).run_forever, daemon=True).start()                          # WhatsApp Desktop (old app)
+        threading.Thread(target=Reader(inbox, snapshot=wa_feed.main).run_forever, daemon=True).start()     # WhatsApp Web in Chrome
+        threading.Thread(target=Reader(inbox, every=60, snapshot=wa_feed.archived).run_forever, daemon=True).start()  # its Archived list
+        print("WhatsApp reader on (chat list previews only — Desktop app and WhatsApp Web in Chrome; never opens a chat)")
     jobs = None
     if a.shop:
         import shop
         jobs = shop.Jobs()
         jobs.dump = a.shop_dump
-        shop.start_ext_server(jobs)
+        shop.start_ext_server(jobs, wa_feed=wa_feed if a.wa else None)
         print("shopping on: PAA Shopper extension talks to 127.0.0.1:8766")
     if a.network == "tailscale":
         host = wait_for_tailscale(a.wait_network)
@@ -383,6 +389,7 @@ def main():
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(cert, key)
+    ThreadingHTTPServer.allow_reuse_address = False   # Windows: otherwise a 2nd hub silently shares the port with an old one
     srv = ThreadingHTTPServer((bind, a.port), make_handler(token, time.time(), a.llm, a.llm_prompt, inbox=inbox, jobs=jobs))
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"hub listening on https://{payload['host']}:{a.port}", flush=True)

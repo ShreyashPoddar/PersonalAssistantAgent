@@ -66,6 +66,43 @@ class Inbox:
             return {"items": fresh, "last": self.seq}
 
 
+WEB_STATE = "none"   # last state WhatsApp Web reported (ok / login / other_window / loading) — for /health
+
+
+class Feed:
+    """The latest chat list from WhatsApp Web in the owner's Chrome (PAA Shopper extension posts it to 127.0.0.1).
+    In memory only. A list older than [stale] seconds counts as no window (the reader keeps its state)."""
+
+    def __init__(self, stale=120):
+        self.stale, self.lock = stale, threading.Lock()
+        self.data = {"rows": None, "archived": None, "at": 0.0, "arch_at": 0.0, "state": "none"}
+
+    def update(self, body: dict):
+        global WEB_STATE
+        with self.lock:
+            self.data["state"] = WEB_STATE = str(body.get("state") or "")[:20]
+            if body.get("state") != "ok":
+                return
+            now = time.time()
+            self.data["rows"], self.data["at"] = [str(r)[:600] for r in (body.get("rows") or [])][:200], now
+            if isinstance(body.get("archived"), list):
+                self.data["archived"], self.data["arch_at"] = [str(r)[:600] for r in body["archived"]][:200], now
+            WEB_STATE = f"ok: {len(self.data['rows'])} chats, {len(self.data['archived'] or [])} archived"
+
+    def main(self):
+        with self.lock:
+            return list(self.data["rows"]) if self.data["rows"] is not None and time.time() - self.data["at"] < self.stale else None
+
+    def archived(self):
+        with self.lock:
+            fresh = self.data["archived"] is not None and time.time() - self.data["arch_at"] < 4 * self.stale
+            return list(self.data["archived"]) if fresh else None
+
+    def status(self) -> str:
+        with self.lock:
+            return self.data["state"]
+
+
 class Reader:
     def __init__(self, inbox: Inbox, every: float = 20, snapshot=None):
         self.inbox, self.every = inbox, every
