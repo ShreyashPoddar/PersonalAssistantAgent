@@ -26,7 +26,17 @@ class PickTest(unittest.TestCase):
 
     def test_cheapest_per_gram(self):
         best, n = shop.pick(self.OFFERS, shop.Wants("red chilli powder"))
-        self.assertEqual(("d", 4), (best["key"], n))
+        # Orika (38/100 g) is a local brand: skipped; Aashirvaad 500 g (43.4/100 g) wins among the 3 known brands
+        self.assertEqual(("b", 3), (best["key"], n))
+        # naming the brand lets it in
+        self.assertEqual("d", shop.pick(self.OFFERS, shop.Wants("orika red chilli powder", None, "orika"))[0]["key"])
+
+    def test_local_brands_and_produce(self):
+        self.assertIsNone(shop.known_brand("Daily Good Red Chilli Powder"))
+        self.assertIsNone(shop.known_brand("Hot Red Chilli Powder | Lal Mirch"))
+        self.assertEqual("tata sampann", shop.known_brand("Tata Sampann Chilli Powder"))
+        onion = shop.normalize([{"key": "o", "name": "Onion (Vengayam)", "price": 30, "qtyText": "1 kg"}])
+        self.assertEqual("o", shop.pick(onion, shop.Wants("onion"))[0]["key"])      # fresh produce: no brand needed
 
     def test_limits_never_relaxed(self):
         self.assertEqual("a", shop.pick(self.OFFERS, shop.Wants("red chilli powder", (100.0, "g")))[0]["key"])
@@ -194,7 +204,7 @@ class BasketTest(unittest.TestCase):
                     continue
                 key = "chilli" if "chilli" in job["query"] else "atta"
                 p = self.PRICES[job["app"]].get(key)
-                name = "Red Chilli Powder" if key == "chilli" else "Aashirvaad Atta"
+                name = "Everest Red Chilli Powder" if key == "chilli" else "Aashirvaad Atta"
                 jobs.offers(job["id"], [{"key": "k", "name": name, "price": p, "qtyText": "100 g" if key == "chilli" else "5 kg"}] if p else [])
                 if p and not job["dry"]:
                     added.append((job["app"], key))

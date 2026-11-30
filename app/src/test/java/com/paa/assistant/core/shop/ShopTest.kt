@@ -83,6 +83,21 @@ class ProductPickerTest {
         assertNull(ProductPicker.pick(offers, Wants("red chilli powder", brand = "everest")))
     }
 
+    @Test fun localBrandsAreSkipped() {
+        try {
+            ProductPicker.setBrands(listOf("aashirvaad", "aachi", "tata sampann"), listOf("onion"))
+            val p = ProductPicker.pick(offers, Wants("red chilli powder"))!!
+            assertEquals("b", p.best.key)          // Orika (cheaper per gram) is a local brand: skipped
+            assertEquals(3, p.matching)
+            assertEquals("d", ProductPicker.pick(offers, Wants("orika red chilli powder", brand = "orika"))!!.best.key)
+            assertNull(ProductPicker.knownBrand("Daily Good Red Chilli Powder"))
+            assertEquals("tata sampann", ProductPicker.knownBrand("Tata Sampann Chilli Powder"))
+            assertTrue(ProductPicker.isProduce("onion 1kg"))
+        } finally {
+            ProductPicker.setBrands(emptyList(), emptyList())
+        }
+    }
+
     @Test fun relevance() {
         assertTrue(ProductPicker.relevant("MTR Spice Chilli Powder", "red chili powder"))
         assertFalse(ProductPicker.relevant("Chilli Flakes", "red chilli powder"))

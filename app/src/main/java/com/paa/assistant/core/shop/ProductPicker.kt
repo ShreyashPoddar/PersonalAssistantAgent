@@ -103,9 +103,44 @@ object ProductPicker {
         return (have intersect OTHER_PRODUCT).none { it !in q }
     }
 
+    // ── known brands only (owner 2026-11-30: "don't add local brand items"); list in assets/brands.json, shared with the hub
+    @Volatile var brands: List<String> = emptyList()     // longest first
+    @Volatile var produce: List<String> = emptyList()
+
+    fun loadBrands(context: android.content.Context) {
+        if (brands.isNotEmpty()) return
+        runCatching {
+            val o = org.json.JSONObject(context.assets.open("brands.json").bufferedReader().use { it.readText() })
+            fun list(k: String) = o.getJSONArray(k).let { a -> (0 until a.length()).map { words(a.getString(it)).joinToString(" ") }.filter { it.isNotBlank() } }
+            setBrands(list("brands"), list("produce"))
+        }
+    }
+
+    fun setBrands(known: List<String>, fresh: List<String>) {
+        brands = known.map { words(it).joinToString(" ") }.distinct().sortedByDescending { it.length }
+        produce = fresh.map { words(it).joinToString(" ") }
+    }
+
+    fun isProduce(query: String): Boolean {
+        val q = " " + words(query).joinToString(" ") + " "
+        return produce.any { q.contains(" $it ") }
+    }
+
+    /** The well-known brand a product name starts with (within its first 4 words), or null (local / store brand). */
+    fun knownBrand(name: String): String? {
+        val w = words(name)
+        for (b in brands) {
+            val bw = b.split(" ")
+            for (i in 0 until minOf(4, w.size)) if (i + bw.size <= w.size && w.subList(i, i + bw.size) == bw) return b
+        }
+        return null
+    }
+
     /** The owner's hard limits: exact pack size (±2%) and brand in the name. Never relaxed. */
     fun fits(o: Offer, w: Wants): Boolean {
         if (!relevant(o.name, w.query)) return false
+        // only well-known brands unless the owner named one, it's fresh produce, or the list isn't loaded (tests)
+        if (w.brand == null && w.restaurant == null && brands.isNotEmpty() && !isProduce(w.query) && knownBrand(o.name) == null) return false
         w.brand?.let { b -> if (!words(o.name).joinToString(" ").contains(words(b).joinToString(" "))) return false }
         w.size?.let { s ->
             val q = o.qty ?: return false

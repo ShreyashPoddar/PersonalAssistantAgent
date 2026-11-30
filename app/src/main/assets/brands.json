@@ -1,0 +1,38 @@
+{
+  "_about": "Well-known brands PAA may add on Zepto, Blinkit, Instamart and Flipkart Minutes (owner 2026-11-30: no local-brand items). Lowercase; matched as whole words near the start of a product name. A brand the owner names in a request always counts. Fresh produce (produce list) needs no brand. The hub reads this file too; extra brands the owner allows go in ~/.paa-hub/brands_extra.json on the laptop.",
+  "brands": [
+    "24 mantra", "50-50", "aachi", "aashirvaad", "act ii", "akshayakalpa", "all out", "amul", "anmol", "annapurna",
+    "aquafina", "ariel", "arokya", "aavin", "bajaj", "balaji", "baskin robbins", "bedekar", "bikaji", "bingo",
+    "bisleri", "boost", "bournvita", "britannia", "brooke bond", "bru", "cadbury", "catch", "chings", "ching's",
+    "cinthol", "clinic plus", "close up", "closeup", "colgate", "comfort", "complan", "cornitos", "cremica", "daawat",
+    "dabur", "danone", "del monte", "dettol", "dhara", "domex", "doritos", "dove", "dr. oetker", "dr oetker",
+    "eastern", "emami", "english oven", "epigamia", "everest", "exo", "ezee", "ferrero", "fortune", "freedom",
+    "frooti", "funfoods", "garnier", "gemini", "girnar", "gits", "gold winner", "good knight", "govardhan", "gowardhan",
+    "haldiram", "haldiram's", "haldirams", "hamdard", "harpic", "harvest gold", "hatsun", "havmor", "head & shoulders",
+    "heritage", "hershey", "hershey's", "himalaya", "hit", "horlicks", "ibaco", "idhayam", "india gate", "itc",
+    "kellogg", "kellogg's", "kelloggs", "keya", "kinley", "kissan", "kitkat", "kitchens of india", "knorr", "kohinoor",
+    "kurkure", "kwality walls", "kwality wall's", "l.g", "lg", "lal qilla", "lays", "lay's", "lifebuoy", "lijjat",
+    "lipton", "lizol", "loreal", "l'oreal", "lux", "maaza", "maggi", "marie gold", "mars", "mcvitie's", "mdh",
+    "milky mist", "modern", "mom's magic", "mortein", "mother dairy", "mother's recipe", "mtr", "nandini", "nescafe",
+    "nestle", "nilon's", "nivea", "nutella", "odonil", "oreo", "organic india", "pantene", "paper boat", "parachute",
+    "parle", "patanjali", "pears", "pepsi", "pepsodent", "pillsbury", "ponds", "pond's", "pravin", "pril", "priya",
+    "priyagold", "pringles", "quaker", "rajdhani", "ramdev", "raw pressery", "real", "red label", "rin", "ruchi",
+    "saffola", "sakthi", "santoor", "sensodyne", "shakti bhog", "smith & jones", "so good", "society", "sofit",
+    "sprite", "sundrop", "sunfeast", "sunsilk", "surf excel", "swad", "taj mahal", "tata", "tata sampann", "tata tea",
+    "tetley", "thums up", "tide", "too yumm", "top ramen", "tops", "tropicana", "uncle chipps", "unibic", "vadilal",
+    "vaseline", "veeba", "vim", "wagh bakri", "weikfield", "wheel", "yakult", "yippee", "coca cola", "coca-cola",
+    "nature fresh", "fresho", "hide & seek", "good day", "dark fantasy", "monaco", "krackjack", "bourbon", "dairy milk",
+    "5 star", "perk", "munch", "lindt", "kit kat", "nivea men", "gillette", "whisper", "stayfree", "pampers", "huggies",
+    "mamypoko", "johnson's", "johnsons", "cerelac", "lactogen", "nan pro", "milo", "kissan", "hellmann's", "funfoods"
+  ],
+  "produce": [
+    "onion", "tomato", "potato", "garlic", "ginger", "chilli green", "green chilli", "coriander leaves", "coriander",
+    "mint", "curry leaves", "lemon", "cucumber", "carrot", "beans", "cabbage", "cauliflower", "capsicum", "brinjal",
+    "lady finger", "bhindi", "okra", "spinach", "palak", "methi", "beetroot", "radish", "pumpkin", "bottle gourd",
+    "bitter gourd", "drumstick", "sweet potato", "mushroom", "corn", "peas", "banana", "apple", "orange", "mango",
+    "grapes", "papaya", "pomegranate", "watermelon", "muskmelon", "pineapple", "guava", "kiwi", "pear", "coconut",
+    "tender coconut", "sapota", "chikoo", "strawberry", "avocado", "dragon fruit", "lime", "spring onion", "shallot",
+    "small onion", "raw banana", "yam", "colocasia", "tapioca", "ridge gourd", "snake gourd", "ash gourd", "cluster beans",
+    "broad beans", "flowers", "eggs", "egg"
+  ]
+}

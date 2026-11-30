@@ -93,12 +93,52 @@ class Wants:
     restaurant: str | None = None   # food: only dishes from a restaurant whose name has these words
 
 
+# ── known brands only (owner 2026-11-30: "don't add local brand items") ─────────────────────────────────────────
+_BRANDS_FILE = Path(__file__).resolve().parent.parent / "app" / "src" / "main" / "assets" / "brands.json"
+_BRANDS_EXTRA = Path.home() / ".paa-hub" / "brands_extra.json"
+_brand_cache: dict = {}
+
+
+def brand_lists() -> tuple[list, list]:
+    """(known brands, fresh produce) — the repo's list plus brands the owner allowed on this laptop."""
+    key = tuple(p.stat().st_mtime if p.exists() else 0 for p in (_BRANDS_FILE, _BRANDS_EXTRA))
+    if _brand_cache.get("key") != key:
+        d = json.loads(_BRANDS_FILE.read_text(encoding="utf-8")) if _BRANDS_FILE.exists() else {}
+        extra = json.loads(_BRANDS_EXTRA.read_text(encoding="utf-8")) if _BRANDS_EXTRA.exists() else []
+        brands = sorted({" ".join(_words(b)) for b in d.get("brands", []) + list(extra) if _words(b)}, key=len, reverse=True)
+        produce = [" ".join(_words(p)) for p in d.get("produce", []) if _words(p)]
+        _brand_cache.update(key=key, brands=brands, produce=produce)
+    return _brand_cache["brands"], _brand_cache["produce"]
+
+
+def is_produce(query: str) -> bool:
+    q = " ".join(_words(query))
+    return any(re.search(rf"\b{re.escape(p)}\b", q) for p in brand_lists()[1])
+
+
+def known_brand(name: str) -> str | None:
+    """The well-known brand a product name starts with (within its first 4 words), or None (local / store brand)."""
+    words = _words(name)
+    head = " ".join(words[:6])
+    for b in brand_lists()[0]:
+        bw = b.split()
+        for i in range(0, min(4, len(words))):
+            if words[i:i + len(bw)] == bw:
+                return b
+        if head.startswith(b + " "):
+            return b
+    return None
+
+
 def fits(o: dict, w: Wants) -> bool:
     if o.get("closed"):
         return False
     if w.restaurant and not all(x in _words(o.get("restaurant", "")) for x in _words(w.restaurant)):
         return False
     if not relevant(o.get("name", ""), w.query):
+        return False
+    # groceries: only well-known brands, unless the owner named one or it's fresh produce; food dishes are exempt
+    if not w.brand and not o.get("restaurant") and not is_produce(w.query) and not known_brand(o.get("name", "")):
         return False
     if w.brand and " ".join(_words(w.brand)) not in " ".join(_words(o["name"])):
         return False
