@@ -18,14 +18,20 @@ object Shopper {
                 val items = req.items.map { w ->
                     HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand, w.restaurant, w.count)
                 }
-                HubClient(pairing).shop(req.app.key, items, here(context))
+                HubClient(pairing).shop(req.app.key, items, here(context), req.compareOnly)
                     .onSuccess {
                         if (it.added && it.shop != null) { lastShop = it.shop; lastShopAt = System.currentTimeMillis() }
-                        onDone(if (it.added && it.shop != null) it.text + " Say \"order it cash on delivery\" if you want me to order." else it.text)
+                        if (req.compareOnly) { lastCompare = req; lastCompareAt = System.currentTimeMillis() }
+                        onDone(when {
+                            req.compareOnly -> it.text + " Say \"add it\" to put it in the cart."
+                            it.added && it.shop != null -> it.text + " Say \"order it cash on delivery\" if you want me to order."
+                            else -> it.text
+                        })
                     }
                     .onFailure { phoneOrGiveUp(req, onDone) }
             }
             val what = req.items.joinToString(", ") { it.query }
+            if (req.compareOnly) return "Checking prices for $what" + (if (req.app.key == "all") " on Zepto, Blinkit, Instamart and Flipkart Minutes…" else " on ${req.app.label}…")
             if (req.app.food) return "Looking for $what on ${req.app.label}" + (req.wants.restaurant?.let { " from $it" } ?: "") + "…"
             return if (req.app.key == "all") "Comparing $what on Zepto, Blinkit, Instamart and Flipkart Minutes… (about a minute per few items)"
                 else "Looking for the cheapest ${req.wants.query} on ${req.app.label} on the laptop…"
@@ -35,6 +41,18 @@ object Shopper {
     }
 
     // ── ordering (cash on delivery) ──────────────────────────────────────────────────────────────────────────────
+    @Volatile private var lastCompare: ShopRequest? = null
+    @Volatile private var lastCompareAt = 0L
+    private val ADD_IT = Regex("^(?:ok(?:ay)?,?\\s+|yes,?\\s+|haan,?\\s+)?(?:add (?:it|that|this|them|these|those)(?: to (?:the |my )?cart)?|put (?:it|them) in (?:the |my )?cart|add karo|add kar do|cart me daal do|daal do)\\b")
+
+    /** "add it" after a price comparison: run that same request for real (adds to the cheapest shop's cart). */
+    fun addLastCompare(context: Context, input: String, onDone: (String) -> kotlin.Unit): String? {
+        val req = lastCompare ?: return null
+        if (System.currentTimeMillis() - lastCompareAt > 15 * 60_000 || !ADD_IT.containsMatchIn(input.lowercase().trim())) return null
+        lastCompare = null
+        return start(context, req.copy(compareOnly = false), onDone)
+    }
+
     @Volatile private var lastShop: String? = null
     @Volatile private var lastShopAt = 0L
     private data class PendingOrder(val app: String, val total: Double, val at: Long)

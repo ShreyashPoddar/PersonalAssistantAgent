@@ -19,21 +19,28 @@ data class ShopApp(val key: String, val label: String, val names: List<String>, 
             ShopApp("swiggy", "Swiggy", listOf("swiggy", "swiggy food"), food = true),
             // the laptop searches every grocery shop at once and adds the cheapest to that one shop
             ShopApp("all", "all shops", listOf("all", "all apps", "all shops", "every app", "everywhere", "anywhere",
-                "sab jagah", "sabhi apps", "sab apps", "all the apps")),
+                "sab jagah", "sabhi apps", "sab apps", "all the apps", "all the shops", "every shop", "all platforms",
+                "quick commerce apps", "all quick commerce apps", "different apps", "all these apps")),
         )
         fun byName(name: String): ShopApp? = ALL.firstOrNull { a -> a.names.any { it == name.trim() } }
     }
 }
 
 /** [items]: one or more things to buy, each with its own size/brand limits ("chilli powder 100g, aashirvaad atta 5kg and milk 1l"). */
-data class ShopRequest(val app: ShopApp, val items: List<Wants>) {
+/** [compareOnly]: a price question ("compare / price of / how much / cheapest …") — report, add nothing. */
+data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly: Boolean = false) {
     val wants: Wants get() = items.first()
 
     companion object {
         private val VERB = Regex("^(?:please\\s+)?(?:get|order|buy|add|mangao|mangwa\\s*do|le\\s*aao|cart)\\b\\s*(?:me\\s+)?")
         private val VERB_END = Regex("\\s+(?:mangao|mangwa\\s*do|order\\s+karo|order\\s+kar\\s+do|le\\s+aao|add\\s+karo|chahiye)$")
         private val APP = Regex("\\s*\\b(?:on|from|in|via|using)\\s+([a-z ]+?)\\s*(?:app)?$|^([a-z ]+?)\\s+(?:se|pe|par|me)\\s+")
-        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
+        // price questions: compare only, never add
+        private val ASK = Regex("^(?:please\\s+)?(?:can you\\s+|could you\\s+)?(?:find(?: me)?(?: the)?|search(?: for)?|look for|check(?: the)?|compare(?: the)?|show(?: me)?(?: the)?|tell me(?: the)?|what(?:'s| is| are) the (?:price|cost|rate)s? (?:of|for)|(?:the )?(?:price|cost|rate)s? (?:of|for)|how much (?:is|are|does|do|for)|where (?:is|can i get)(?: the)?|which app has(?: the)?)\\b\\s*(?:the\\s+)?(?:cheapest\\s+|lowest price (?:of|for)\\s+|best price (?:of|for)\\s+)?")
+        private val ASK_END = Regex("\\s+(?:kitne ka hai|kitna hai|ka rate|ka price|kahan sasta hai|sabse sasta kahan hai|cost|costs|price|prices)$")
+        private val CHEAPEST = Regex("^(?:the\\s+)?cheapest\\s+")
+        private val HALF = Regex("\\bhalf (?:a )?(kg|kilo|kilogram|litre|liter|l)\\b")
+        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
         private val BRAND = listOf(
             Regex("\\b([a-z][a-z0-9&']{1,20})\\s+brand(?:\\s+only)?\\b"),   // "aashirvaad brand atta"
             Regex("\\b(?:brand|of brand|from brand)\\s+([a-z][a-z0-9&' ]{1,25}?)(?=\\s*(?:only|,|$|\\d))"),
@@ -42,11 +49,19 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>) {
 
         fun parse(input: String): ShopRequest? {
             var s = input.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
+                .replace(Regex("\\s+(?:on|in|across|from)\\s+(?:all|every|different)\\s+(?:the\\s+)?(?:quick commerce\\s+)?(?:apps|shops|platforms)\\b"), " on all apps")
+            s = HALF.replace(s) { m -> if (m.groupValues[1].startsWith("l")) "500 ml" else "500 g" }
             val verb = VERB.find(s)
             val verbEnd = VERB_END.find(s)
-            if (verb == null && verbEnd == null) return null
+            val ask = if (verb == null && verbEnd == null) ASK.find(s) ?: CHEAPEST.find(s) else null
+            val askEnd = if (verb == null && verbEnd == null && ask == null) ASK_END.find(s) else null
+            if (verb == null && verbEnd == null && ask == null && askEnd == null) return null
+            val compareOnly = verb == null && verbEnd == null
             verb?.let { s = s.substring(it.range.last + 1) }
             verbEnd?.let { s = VERB_END.replace(s, "") }
+            ask?.let { s = s.substring(it.range.last + 1) }
+            askEnd?.let { s = ASK_END.replace(s, "") }
+            s = CHEAPEST.replace(s.trim(), "").trim()
             // the shop: "... on/from/in <shop> [app]" at the end (the last such phrase — "from Behrouz on swiggy"),
             // or "<shop> se/pe ..." at the start
             var found: ShopApp? = null
@@ -60,7 +75,8 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>) {
             if (found == null) Regex("^([a-z ]+?)\\s+(?:se|pe|par|me)\\s+").find(s)?.let { m ->
                 ShopApp.byName(m.groupValues[1].trim())?.let { a -> found = a; s = s.removeRange(m.range).trim() }
             }
-            val app = found ?: return null
+            // a price question without a shop means every grocery shop ("price of atta 5kg")
+            val app = found ?: (if (compareOnly) ShopApp.byName("all") else null) ?: return null
             // several items: "a, b and c" / "a aur b"
             // food: "... from <restaurant>" (or "<restaurant> se ...") applies to every dish in the request
             var restaurant: String? = null
@@ -69,7 +85,7 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>) {
             }
             val items = s.split(Regex("\\s*(?:,|;|\\band\\b|\\baur\\b|\\bplus\\b|\\+)\\s*")).mapNotNull { item(it) }
                 .map { if (app.food) it.copy(size = null, restaurant = restaurant) else it }.take(8)
-            return if (items.isEmpty()) null else ShopRequest(app, items)
+            return if (items.isEmpty()) null else ShopRequest(app, items, compareOnly)
         }
 
         private fun item(segment: String): Wants? {

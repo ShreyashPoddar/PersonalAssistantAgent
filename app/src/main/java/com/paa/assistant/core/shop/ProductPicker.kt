@@ -26,7 +26,7 @@ data class Qty(val amount: Double, val unit: QtyUnit) {
     }
 
     companion object {
-        private val ONE = Regex("(\\d+(?:\\.\\d+)?)\\s*(kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|litre|litres|liter|pc|pcs|piece|pieces)\\b")
+        private val ONE = Regex("(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|litre|litres|liter|pc|pcs|piece|pieces)\\b")
         private val TIMES = Regex("(\\d+)\\s*[x×]\\s*(\\d+(?:\\.\\d+)?)\\s*(kg|g|gm|ml|l|ltr)\\b")
         private val PACK_OF = Regex("pack of (\\d+)")
 
@@ -45,7 +45,7 @@ data class Qty(val amount: Double, val unit: QtyUnit) {
         }
 
         private fun unitOf(v: Double, u: String): Qty? = when (u) {
-            "kg", "kgs", "kilo" -> Qty(v * 1000, QtyUnit.G)
+            "kg", "kgs", "kilo", "kilos", "kilogram", "kilograms" -> Qty(v * 1000, QtyUnit.G)
             "g", "gm", "gms", "gram", "grams", "gr" -> Qty(v, QtyUnit.G)
             "ml" -> Qty(v, QtyUnit.ML)
             "l", "ltr", "litre", "litres", "liter" -> Qty(v * 1000, QtyUnit.ML)

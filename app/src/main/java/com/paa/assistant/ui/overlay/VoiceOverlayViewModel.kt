@@ -270,6 +270,11 @@ class VoiceOverlayViewModel @Inject constructor(
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
+        if (!localOnly) com.paa.assistant.core.shop.Shopper.addLastCompare(repository.context, input) { msg -> viewModelScope.launch { deliverResponse(msg) } }?.let {
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            deliverResponse(it)
+            return
+        }
         if (!localOnly) com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, input) { msg -> viewModelScope.launch { deliverResponse(msg) } }?.let {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             deliverResponse(it)

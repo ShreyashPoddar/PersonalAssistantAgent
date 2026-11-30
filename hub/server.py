@@ -274,7 +274,10 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     if not items or (app != "all" and app not in shop.APPS):
                         return self._send(400, {"error": "bad request"})
                     out = shop.basket(jobs, items, ok_apps, dry=bool(b.get("dry")))
-                    return self._send(200, {"status": out["status"], "shop": out.get("winner"), "text": prefix + shop.say_basket(out)})
+                    text = shop.say_basket(out)
+                    if b.get("compare"):   # the owner asked for prices: report, nothing was added
+                        text = text.replace("[test] ", "").replace(" — would add ", " — ")
+                    return self._send(200, {"status": out["status"], "shop": out.get("winner"), "text": prefix + text})
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})
@@ -283,7 +286,10 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 res = jobs.wait(job["id"], 120)
                 if res is None:
                     return self._send(504, {"error": "timeout", "text": "Chrome on the laptop didn't finish in time. Nothing was paid."})
-                return self._send(200, {"status": res["status"], "shop": app, "text": prefix + shop.say(job, res)})
+                text = shop.say(job, res)
+                if b.get("compare"):
+                    text = text.replace("[test] would add ", "Cheapest: ")
+                return self._send(200, {"status": res["status"], "shop": app, "text": prefix + text})
             self._send(404, {"error": "not found"})
 
         def log_message(self, format, *args):  # noqa: A002 (base class name)  # paths only, never bodies

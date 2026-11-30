@@ -114,7 +114,7 @@ class HubClient(private val pairing: HubPairing) {
     /** Shopping result: the line to say, and the shop whose cart now has the items (null when nothing was added). */
     data class ShopReply(val text: String, val shop: String?, val added: Boolean)
 
-    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null): Result<ShopReply> = runCatching {
+    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null, compareOnly: Boolean = false): Result<ShopReply> = runCatching {
         val arr = org.json.JSONArray()
         items.forEach { i ->
             arr.put(JSONObject().put("query", i.query)
@@ -126,6 +126,7 @@ class HubClient(private val pairing: HubPairing) {
         val body = JSONObject().put("app", app).put("query", items.first().query).put("items", arr)
         // the phone's location (owner's own laptop only): each shop is switched to the nearest saved address
         here?.let { body.put("here", org.json.JSONArray().put(it.first).put(it.second)) }
+        if (compareOnly) body.put("dry", true).put("compare", true)   // report prices, add nothing
         val o = call("/shop", body, readTimeoutMs = 300_000)   // comparing a list across shops takes a few minutes
         ShopReply(o.getString("text"), o.optString("shop").takeIf { it.isNotBlank() && it != "null" },
             o.optString("status") in setOf("added", "already"))

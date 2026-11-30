@@ -42,6 +42,15 @@ class ShopRequestTest {
         assertEquals("aashirvaad", list.items[1].brand)
         assertEquals(2, ShopRequest.parse("zepto se chini 1kg aur namak mangao")!!.items.size)
 
+        // price questions: compare only (nothing is added), every shop unless one is named
+        val q = ShopRequest.parse("compare white peas half a kilogram on all the apps")!!
+        assertEquals(Triple("all", "white peas", true), Triple(q.app.key, q.wants.query, q.compareOnly))
+        assertEquals(Qty(500.0, QtyUnit.G), q.wants.size)
+        assertEquals("all", ShopRequest.parse("what is the price of aashirvaad atta 5 kg")!!.app.key)
+        assertEquals("blinkit", ShopRequest.parse("how much is amul butter 100g on blinkit")!!.app.key)
+        assertTrue(ShopRequest.parse("cheapest white peas 500 grams")!!.compareOnly)
+        assertEquals(false, ShopRequest.parse("get white peas 500g on all apps")!!.compareOnly)
+
         val f = ShopRequest.parse("order paneer butter masala and 2 butter naan from behrouz biryani on swiggy")!!
         assertEquals("swiggy", f.app.key)
         assertEquals(listOf("paneer butter masala", "butter naan"), f.items.map { it.query })

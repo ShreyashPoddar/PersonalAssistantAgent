@@ -370,6 +370,10 @@ class MainViewModel @Inject constructor(
             }
             return
         }
+        com.paa.assistant.core.shop.Shopper.addLastCompare(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
+            _aiResponse.value = it
+            return
+        }
         com.paa.assistant.core.shop.Shopper.handleOrder(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
             _aiResponse.value = it
             return
