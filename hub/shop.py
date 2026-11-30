@@ -701,11 +701,13 @@ def say_food(out: dict) -> str:
     return text
 
 
-def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dict:
+def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False, phone_apps=()) -> dict:
     """Several items, one shop. With several apps: read every (shop, item) and every shop's cart bill first, then pick
     the shop with the most items found, then the lowest cost for the list INCLUDING that shop's delivery, handling and
     small-cart fees at the resulting cart value (fee rules learned from its cart bills), and add every item there.
-    Afterwards the winner's real bill is read back. items: [{query, size, brand}]."""
+    Afterwards the winner's real bill is read back. items: [{query, size, brand}].
+    phone_apps: shops whose app cart isn't their website's (Zepto): when one wins, nothing is added here — the result
+    is status "phone" and the phone's own app runner adds the items."""
     apps = apps or list(GROCERY)
     rounds = max(1, -(-(len(apps) * (len(items) + 1)) // 4))          # the extension runs 4 tabs at once
     carts = {}
@@ -745,6 +747,9 @@ def basket(jobs: "Jobs", items: list[dict], apps=None, dry: bool = False) -> dic
     if dry:
         return {"status": "dry", "winner": win, "items": items, "apps": apps, "found": found, "carts": carts,
                 "added": {i: found[(win, i)] for i in want}}
+    if win in phone_apps:
+        return {"status": "phone", "winner": win, "items": items, "apps": apps, "found": found, "carts": carts,
+                "added": {i: found.get((win, i), {}) for i in want}, "want": want}
     adds = {i: jobs.submit(win, items[i]["query"], items[i].get("size"), items[i].get("brand"), count=items[i].get("count", 1)) for i in want}
     added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
     n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
@@ -809,8 +814,11 @@ def say_basket(out: dict) -> str:
             lines.append(f"{it['query']}{_lim(it)}: " + {"nomatch": "nothing fits", "login": "not logged in",
                                                        "blocked": "blocked", "timeout": "too slow"}.get(r.get("status"), "couldn't add"))
     dry = out["status"] == "dry"
+    phone = out["status"] == "phone"
     where = f"Cheapest with fees: {APPS[win][0]}" if len(apps) > 1 else APPS[win][0]
-    text = ("[test] " if dry else "") + f"{where} — {'would add' if dry else 'added'} {n} of {len(items)}: " + "; ".join(lines) + "."
+    verb = "would add" if dry else ("adding" if phone else "added")
+    on_phone = f" in your phone's {APPS[win][0]} app" if phone else ""
+    text = ("[test] " if dry else "") + f"{where} — {verb} {n} of {len(items)}{on_phone}: " + "; ".join(lines) + "."
     final = out.get("final")
     c = carts.get(win, {})
     if final:   # the real bill after adding
@@ -832,7 +840,7 @@ def say_basket(out: dict) -> str:
         text += f" Items {_rs(tot)} (fees not read)."
     if others:
         text += f" Others with fees: {others}."
-    if not dry and n:
+    if not dry and not phone and n:
         text += f" Open {APPS[win][0]} on your phone and pay."
     return text
 

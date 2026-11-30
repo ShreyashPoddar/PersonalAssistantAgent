@@ -190,7 +190,7 @@ class BasketTest(unittest.TestCase):
     def tearDown(self):
         shop.FEES_FILE = self._real_fees
 
-    def run_basket(self, items, apps=None):
+    def run_basket(self, items, apps=None, phone_apps=()):
         jobs = shop.Jobs()
         added = []
 
@@ -212,7 +212,7 @@ class BasketTest(unittest.TestCase):
 
         t = threading.Thread(target=fake_extension)
         t.start()
-        out = shop.basket(jobs, items, apps)
+        out = shop.basket(jobs, items, apps, phone_apps=phone_apps)
         t.join(10)
         return out, added
 
@@ -240,6 +240,17 @@ class BasketTest(unittest.TestCase):
         text = shop.say_basket(out)
         self.assertIn("Blinkit ₹336", text)            # 275 + 35 + 6 + 20
         self.assertIn("free delivery with", text)
+
+    def test_zepto_win_is_left_to_the_phone_app(self):
+        bl = BillTest.BLINKIT.replace("Shop for ₹104 more to|save ₹35|on delivery charge", "Shop for ₹1000 more to|save ₹35|on delivery charge")
+        self.BILLS = {"blinkit": bl.replace("|", chr(10)), "zepto": BillTest.ZEPTO.replace("|", chr(10))}
+        out, added = self.run_basket(self.ITEMS, phone_apps={"zepto"})
+        self.assertEqual(("phone", "zepto"), (out["status"], out["winner"]))
+        self.assertEqual([], added)   # nothing added to Zepto's website cart
+        text = shop.say_basket(out)
+        self.assertIn("Zepto — adding 2 of 2 in your phone's Zepto app", text)
+        self.assertNotIn("[test]", text)
+        self.assertNotIn("and pay", text)
 
     def test_one_shop_many_items(self):
         out, added = self.run_basket(self.ITEMS, ["zepto"])

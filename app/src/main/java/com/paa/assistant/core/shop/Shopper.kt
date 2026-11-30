@@ -13,13 +13,27 @@ object Shopper {
     fun start(context: Context, req: ShopRequest, onDone: (String) -> kotlin.Unit): String {
         val settings = HubSettings(context)
         val pairing = settings.pairing?.takeIf { settings.enabled }
+        // Zepto's website cart isn't the app's: adding to Zepto happens in the phone's Zepto app
+        val phoneCan = com.paa.assistant.services.ChatTaskAccessibilityService.canShop(ShopApp.ALL.first { it.key == "zepto" })
+        if (req.app.key == "zepto" && !req.compareOnly && phoneCan) {
+            com.paa.assistant.services.ChatTaskAccessibilityService.shop(req, onDone)
+            return "Adding ${req.items.joinToString(", ") { it.query }} in the Zepto app… keep the phone unlocked."
+        }
         if (pairing != null) {
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                 val items = req.items.map { w ->
                     HubClient.ShopItem(w.query, w.size?.let { it.amount to when (it.unit) { QtyUnit.G -> "g"; QtyUnit.ML -> "ml"; QtyUnit.PC -> "pc" } }, w.brand, w.restaurant, w.count)
                 }
-                HubClient(pairing).shop(req.app.key, items, here(context), req.compareOnly)
+                HubClient(pairing).shop(req.app.key, items, here(context), req.compareOnly, if (phoneCan) listOf("zepto") else emptyList())
                     .onSuccess {
+                        if (it.phone) {   // cheapest is Zepto: say so, then the phone's Zepto app adds the items
+                            onDone(it.text)
+                            val zepto = ShopApp.ALL.first { a -> a.key == "zepto" }
+                            com.paa.assistant.services.ChatTaskAccessibilityService.shop(req.copy(app = zepto, compareOnly = false)) { t ->
+                                lastShop = "zepto"; lastShopAt = System.currentTimeMillis(); onDone(t)
+                            }
+                            return@onSuccess
+                        }
                         if (it.added && it.shop != null) { lastShop = it.shop; lastShopAt = System.currentTimeMillis() }
                         if (req.compareOnly) { lastCompare = req; lastCompareAt = System.currentTimeMillis() }
                         onDone(when {
@@ -126,6 +140,8 @@ object Shopper {
         val named = ShopApp.ALL.firstOrNull { a -> a.key != "all" && a.names.any { Regex("\\b" + Regex.escape(it) + "\\b").containsMatchIn(said) } }?.key
         val app = named ?: lastShop?.takeIf { now - lastShopAt < 30 * 60_000 }
             ?: return "Which shop's cart should I order? Say, for example, \"order my Blinkit cart cash on delivery\"."
+        // Zepto's cart lives in its app, not the website the laptop sees: that order is placed in the app for now
+        if (app == "zepto") return "Your Zepto cart is in the Zepto app — open it, check the total and tap \"Pay Cash/UPI (on delivery)\" twice to order."
         val pairing = pairing(context) ?: return "The laptop isn't reachable, so I can't order."
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             HubClient(pairing).previewOrder(app)
@@ -163,9 +179,8 @@ object Shopper {
     }
 
     private fun phoneOrGiveUp(req: ShopRequest, onDone: (String) -> kotlin.Unit) {
-        if (req.app.profile == null || req.items.size > 1) {
-            onDone("The laptop shopper isn't reachable (Chrome with PAA Shopper must be open on the laptop). Nothing was added." +
-                if (req.app.profile != null) " The phone alone can only do one item at a time." else "")
+        if (req.app.profile == null) {
+            onDone("The laptop shopper isn't reachable (Chrome with PAA Shopper must be open on the laptop). Nothing was added.")
         } else {
             com.paa.assistant.services.ChatTaskAccessibilityService.shop(req, onDone)
         }

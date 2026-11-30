@@ -264,6 +264,15 @@ class ChatTaskAccessibilityService : AccessibilityService() {
          * "get red chilli powder 100g on zepto": search, pick the cheapest per 100 g that keeps the size/brand, add it,
          * open the cart and stop (the owner pays). [onDone] gets a line safe to show and speak.
          */
+        /** True when the service is on and can see [app]'s package (so [shop] can run there). */
+        fun canShop(app: com.paa.assistant.core.shop.ShopApp): Boolean {
+            val profile = app.profile ?: return false
+            val svc = running ?: return false
+            val visible = svc.serviceInfo?.packageNames?.toSet()
+            return visible == null || profile.pkg in visible
+        }
+
+        /** Each item of [req] in turn in the shop's own app (one search → cheapest fitting → cart), one reply line each. */
         fun shop(req: com.paa.assistant.core.shop.ShopRequest, onDone: (String) -> Unit) {
             val profile = req.app.profile ?: return onDone("The phone can't shop on ${req.app.label} by itself — it needs the laptop.")
             val svc = running ?: return onDone("Turn on PAA's accessibility service first.")
@@ -272,12 +281,20 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             if (!shopBusy.compareAndSet(false, true)) return onDone("I'm already shopping — wait for that to finish.")
             com.paa.assistant.core.shop.ProductPicker.loadBrands(svc)
             shopExecutor.execute {
-                val r = try {
-                    com.paa.assistant.core.shop.ShopRunner(AccessibilityScreenDriver(svc), profile, { android.util.Log.i("PAA-Shop", it) }).run(req.wants)
-                } catch (e: Exception) {
-                    com.paa.assistant.core.shop.ShopResult.Stopped("it failed (${e.javaClass.simpleName})")
+                val lines = mutableListOf<String>()
+                try {
+                    for (w in req.items) {
+                        val one = req.copy(items = listOf(w))
+                        val r = try {
+                            com.paa.assistant.core.shop.ShopRunner(AccessibilityScreenDriver(svc), profile, { android.util.Log.i("PAA-Shop", it) }).run(w)
+                        } catch (e: Exception) {
+                            com.paa.assistant.core.shop.ShopResult.Stopped("it failed (${e.javaClass.simpleName})")
+                        }
+                        lines += com.paa.assistant.core.shop.ShopText.of(r, one)
+                        if (r is com.paa.assistant.core.shop.ShopResult.Stopped) break   // a stop (screen locked, guard) ends the list
+                    }
                 } finally { shopBusy.set(false) }
-                onDone(com.paa.assistant.core.shop.ShopText.of(r, req))
+                onDone(lines.joinToString(" "))
             }
         }
 

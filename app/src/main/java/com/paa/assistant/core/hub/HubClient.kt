@@ -112,9 +112,11 @@ class HubClient(private val pairing: HubPairing) {
 
     /** Laptop shopping (PAA Shopper in Chrome): the line to show/speak. app = a shop, or "all" to compare every shop. */
     /** Shopping result: the line to say, and the shop whose cart now has the items (null when nothing was added). */
-    data class ShopReply(val text: String, val shop: String?, val added: Boolean)
+    /** [phone]: the winner is a shop whose app cart isn't its website's (Zepto) — the phone's app runner adds the items. */
+    data class ShopReply(val text: String, val shop: String?, val added: Boolean, val phone: Boolean = false)
 
-    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null, compareOnly: Boolean = false): Result<ShopReply> = runCatching {
+    suspend fun shop(app: String, items: List<ShopItem>, here: Pair<Double, Double>? = null, compareOnly: Boolean = false,
+                     phoneApps: List<String> = emptyList()): Result<ShopReply> = runCatching {
         val arr = org.json.JSONArray()
         items.forEach { i ->
             arr.put(JSONObject().put("query", i.query)
@@ -127,10 +129,11 @@ class HubClient(private val pairing: HubPairing) {
         // the phone's location (owner's own laptop only): each shop is switched to the nearest saved address
         here?.let { body.put("here", org.json.JSONArray().put(it.first).put(it.second)) }
         if (compareOnly) body.put("dry", true).put("compare", true)   // report prices, add nothing
+        if (phoneApps.isNotEmpty()) body.put("phone_apps", org.json.JSONArray(phoneApps))
         // comparing a list across shops takes a few minutes; Zomato (laptop emulator, may need to boot) a bit more
         val o = call("/shop", body, readTimeoutMs = if (app == "zomato") 480_000 else 300_000)
         ShopReply(o.getString("text"), o.optString("shop").takeIf { it.isNotBlank() && it != "null" },
-            o.optString("status") in setOf("added", "already"))
+            o.optString("status") in setOf("added", "already"), o.optString("status") == "phone")
     }
 
     /** The command brain: one action for [text] from the laptop model (any phrasing / Hindi). */

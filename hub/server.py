@@ -318,11 +318,16 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     items = items or ([item(b)] if item(b) else [])
                     if not items or (app != "all" and app not in shop.APPS):
                         return self._send(400, {"error": "bad request"})
-                    out = shop.basket(jobs, items, ok_apps, dry=bool(b.get("dry")))
+                    # the phone adds in its own app for shops whose website cart isn't the app's (Zepto)
+                    phone_apps = {a for a in (b.get("phone_apps") or []) if a in ("zepto",)}
+                    out = shop.basket(jobs, items, ok_apps, dry=bool(b.get("dry")), phone_apps=phone_apps)
                     text = shop.say_basket(out)
                     if b.get("compare"):   # the owner asked for prices: report, nothing was added
                         text = text.replace("[test] ", "").replace(" — would add ", " — ")
-                    return self._send(200, {"status": out["status"], "shop": out.get("winner"), "text": prefix + text})
+                    reply = {"status": out["status"], "shop": out.get("winner"), "text": prefix + text}
+                    if out["status"] == "phone":
+                        reply["items"] = [items[i] for i in out["want"]]
+                    return self._send(200, reply)
                 if app not in shop.APPS or not query or (size is not None and not (isinstance(size, list) and len(size) == 2
                                                                                    and size[1] in ("g", "ml", "pc"))):
                     return self._send(400, {"error": "bad request"})
