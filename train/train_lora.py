@@ -63,6 +63,25 @@ def main():
     import signal   # shared GPU budget asks for the card back: stop; a --resume run continues from the last checkpoint
     signal.signal(signal.SIGUSR1, lambda *_: (print("PAUSED (shared GPU budget)", flush=True), os._exit(75)))
     bootstrap()
+    # Several cards given (--gpus N): run one process per card (DDP) under a supervisor that keeps this pid, so the
+    # SIGUSR1 pause still works: it stops the whole group and exits 75 like a one-card run.
+    devs = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()]
+    if len(devs) >= 2 and "LOCAL_RANK" not in os.environ:
+        import random
+        child = subprocess.Popen([sys.executable, "-m", "torch.distributed.run", f"--nproc_per_node={len(devs)}",
+                                  f"--master_port={random.randint(20000, 40000)}", __file__, *sys.argv[1:]],
+                                 start_new_session=True)
+
+        def pause(*_):
+            print("PAUSED (shared GPU budget)", flush=True)
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except OSError:
+                pass
+            os._exit(75)
+        signal.signal(signal.SIGUSR1, pause)
+        sys.exit(child.wait())
+    rank, local, world = int(os.environ.get("RANK", 0)), int(os.environ.get("LOCAL_RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
     sys.path.insert(0, str(HERE))
     import torch
     import transformers
@@ -95,7 +114,8 @@ def main():
     val = [x for x in map(encode, val_rows) if x]
     print(f"train {len(train)}  val {len(val)}  (eot {eot!r})", flush=True)
 
-    model = AutoModelForCausalLM.from_pretrained(a.base, dtype=torch.bfloat16, attn_implementation="sdpa").to("cuda")
+    torch.cuda.set_device(local)
+    model = AutoModelForCausalLM.from_pretrained(a.base, dtype=torch.bfloat16, attn_implementation="sdpa").to(f"cuda:{local}")
     model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
     model.enable_input_require_grads()
     model = get_peft_model(model, LoraConfig(
@@ -117,15 +137,18 @@ def main():
     args = TrainingArguments(
         output_dir=str(out / "ckpt"), num_train_epochs=a.epochs, learning_rate=a.lr, lr_scheduler_type="cosine",
         warmup_steps=max(1, int(0.03 * a.epochs * len(train) / a.batch)), per_device_train_batch_size=a.micro, per_device_eval_batch_size=a.micro,
-        gradient_accumulation_steps=max(1, a.batch // a.micro), bf16=True, logging_steps=20, eval_strategy="steps",
+        gradient_accumulation_steps=max(1, a.batch // (a.micro * world)),   # same effective batch on any number of cards
+        bf16=True, logging_steps=20, eval_strategy="steps",
         eval_steps=200, save_steps=200, save_total_limit=2, report_to=[], remove_unused_columns=False,
-        dataloader_num_workers=2)
+        dataloader_num_workers=2, ddp_find_unused_parameters=False)
     trainer = Trainer(model=model, args=args, train_dataset=train, eval_dataset=val, data_collator=collate)
     ckpts = sorted((out / "ckpt").glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])) if a.resume else []
     res = trainer.train(resume_from_checkpoint=str(ckpts[-1]) if ckpts else None)
+    ev = trainer.evaluate()   # every rank takes part
+    if rank != 0:             # only the first process writes the adapter, the GGUF and the summary
+        return
     model.save_pretrained(out / "adapter")
     tok.save_pretrained(out / "adapter")
-    ev = trainer.evaluate()
 
     gguf = to_gguf(out / "adapter", a.base, out / "paa-lora.gguf")
     summary = {"base": a.base, "data": str(data.resolve()), "extra_data": a.extra_data, "train": len(train),

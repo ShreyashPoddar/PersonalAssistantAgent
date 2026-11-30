@@ -204,6 +204,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/shop/page" and jobs is not None and self.client_address[0] in ("127.0.0.1", self.server.server_address[0]):
                 # laptop-only mapping aid: read a shop page (e.g. its cart bill) through the extension
+                import shop
+                shop.ensure_extension(jobs)
                 n = int(self.headers.get("Content-Length") or 0)
                 b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
                 job = jobs.submit_page(str(b.get("url") or ""), str(b.get("click") or ""), bool(b.get("html")), bool(b.get("probe")),
@@ -223,6 +225,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 app = str(b.get("app") or "")
                 if app not in shop.APPS:
                     return self._send(400, {"error": "bad request"})
+                if not shop.ensure_extension(jobs):
+                    return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 if self.path == "/shop/order/preview":
                     p = shop.preview_order(jobs, app)
                     return self._send(200, {"status": p["status"], "total": p.get("bill", {}).get("total"), "text": shop.say_preview(app, p)})
