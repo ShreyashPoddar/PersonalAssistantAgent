@@ -242,9 +242,12 @@ def words(t: str) -> set:
 
 def agree(a: dict, b: dict) -> bool:
     ta, tb = a.get("tasks") or [], b.get("tasks") or []
-    if len(ta) != len(tb) or sorted(a.get("done") or []) != sorted(b.get("done") or []):
+    # teacher sometimes emits done/update entries as dicts or nulls: compare as strings, never sort mixed types
+    def norm(xs):
+        return sorted(json.dumps(x, sort_keys=True) for x in xs or [])
+    if len(ta) != len(tb) or norm(a.get("done")) != norm(b.get("done")):
         return False
-    if sorted(u.get("n") for u in a.get("update") or []) != sorted(u.get("n") for u in b.get("update") or []):
+    if norm([u.get("n") for u in a.get("update") or []]) != norm([u.get("n") for u in b.get("update") or []]):
         return False
     for x in ta:
         wx = words(x.get("title"))
