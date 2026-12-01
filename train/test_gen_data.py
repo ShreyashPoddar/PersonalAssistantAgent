@@ -64,3 +64,11 @@ def test_to_record_builds_ctx_and_rejects_empty_message():
     assert rec["ctx"]["outgoing"] is (p["kind"] == "sent")
     assert g.to_record(p, {"message": "   "}) is None
     assert g.to_record(p, "not a dict") is None
+
+
+def test_agree_accepts_dict_and_null_done_or_update_entries():
+    # regression: data-v17-r7 crashed (TypeError sorting dict/None entries)
+    a = {"tasks": [], "done": [{"n": 1}, None], "update": [{"n": 2}, None]}
+    b = {"tasks": [], "done": [None, {"n": 1}], "update": [None, {"n": 2}]}
+    assert g.agree(a, b)
+    assert not g.agree(a, dict(b, done=[None]))

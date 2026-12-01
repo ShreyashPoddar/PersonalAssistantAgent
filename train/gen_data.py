@@ -247,7 +247,9 @@ def agree(a: dict, b: dict) -> bool:
         return sorted(json.dumps(x, sort_keys=True) for x in xs or [])
     if len(ta) != len(tb) or norm(a.get("done")) != norm(b.get("done")):
         return False
-    if norm([u.get("n") for u in a.get("update") or []]) != norm([u.get("n") for u in b.get("update") or []]):
+    def upd(xs):
+        return [u.get("n") if isinstance(u, dict) else None for u in xs or []]
+    if norm(upd(a.get("update"))) != norm(upd(b.get("update"))):
         return False
     for x in ta:
         wx = words(x.get("title"))
