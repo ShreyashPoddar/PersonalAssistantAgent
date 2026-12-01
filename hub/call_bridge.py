@@ -35,12 +35,18 @@ _lock = threading.Lock()
 _vosk_models: dict = {}
 
 
-def devices() -> tuple[int, int] | None:
-    """(input, output) indices of the phone's hands-free audio, or None (Bluetooth off / phone not connected)."""
+def devices(refresh: bool = False) -> tuple[int, int] | None:
+    """(input, output) indices of the phone's hands-free audio, or None (Bluetooth off / phone not connected).
+    refresh: re-read the device list (Windows re-creates the hands-free device when a call's audio starts)."""
     try:
         import sounddevice as sd
     except ImportError:
         return None
+    if refresh:
+        try:
+            sd._terminate(); sd._initialize()
+        except Exception:
+            pass
     ins = outs = None
     for i, d in enumerate(sd.query_devices()):
         if "Hands-Free HF Audio" not in d["name"]:
@@ -280,7 +286,7 @@ def start(brief: str, owner: str, llm_url: str, language: str = "english") -> st
             t0, last = time.monotonic(), None
             while line is None and time.monotonic() - t0 < WAIT_AUDIO_S:
                 try:
-                    line = _Line(*(devices() or dev))
+                    line = _Line(*(devices(refresh=True) or dev))
                 except Exception as e:
                     last = e
                     time.sleep(1.0)
