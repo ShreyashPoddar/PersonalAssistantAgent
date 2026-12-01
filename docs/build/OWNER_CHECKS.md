@@ -31,3 +31,16 @@ a stopwatch). Tick them in `STATUS.md` when done.
 | 19 | Memory | "remember that my bike is in slot B4", "what do you remember about bike", "forget about bike"; memory card → Forget all (two taps). Secrets (passwords) never go to the cloud. (2 min) |
 | 20 | 📊 Model stats | 🧠 card shows median/p90 time, peak MB and battery per 100 messages after a few AI runs. Tell Claude the numbers. (look) |
 | 21 | Decision: task gate (P5-T2) | A small classifier could skip the AI for "ok/meme/ad" messages (saves battery) but may miss short follow-ups like "kar de". Yes/no? |
+
+### Added 2026-12-01 evening
+
+| # | What | How (≈ time) |
+|---|---|---|
+| 22 | Ask my phone | "Rahul ne trip ke baare mein kya bola?", "who called me yesterday", "मम्मी ने क्या कहा?". Allow **Call log** when asked (Settings → Apps → PAA → Permissions) for call questions. (3 min) |
+| 23 | Statements, zero taps | Money card → **Auto-import bank statements** → pick **Download**. First statement: type its password once, keep "Remember" ticked. (2 min) |
+| 24 | Statements from Gmail (optional, fully automatic) | Create a Google Cloud OAuth "Desktop app" client with the Gmail API enabled, save the JSON as `%USERPROFILE%\.paa-hub\gmail_client.json`, then run `python hub/gmail_statements.py setup` and allow read-only Gmail. Steps are in the file's header. (10 min) |
+| 25 | Stronger voice lock | Voice lock → enrol again (the new WeSpeaker model is used for new enrolments), then "Test a voice" with someone else. (10 min) |
+| 26 | WhatsApp inbox | In WhatsApp, send or forward something to your own **Message yourself** chat while WhatsApp Web is open on the laptop. PAA answers as a notification. (2 min) |
+| 27 | Live call audio test | Hub card → "Test call audio" (Call audio probe) → call someone, stay silent ~25 s. Tells whether PAA can hear calls live on this phone. (2 min) |
+| 28 | Decision: call route for AI calls / joining calls | (a) Bluetooth link laptop↔phone (free; I test with you); (b) a cloud number (Exotel, about ₹0.6/min plus a monthly fee; needs your KYC account; works anywhere, can join an ongoing call by merging); (c) none. Also allow `pip install` of the speech packages (faster-whisper, piper) for the hub. |
+| 29 | Decision: WhatsApp for other people | Other people chatting with PAA needs its own WhatsApp number (a spare SIM + WhatsApp Business Cloud API, free tier). Yes/no? |
