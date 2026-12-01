@@ -172,7 +172,7 @@ def fits(o: dict, w: Wants) -> bool:
         return False
     if w.restaurant and not all(x in _words(o.get("restaurant", "")) for x in _words(w.restaurant)):
         return False
-    if not relevant(o.get("name", ""), w.query):
+    if not (relevant_dish if o.get("restaurant") else relevant)(o.get("name", ""), w.query):   # menus misspell dishes
         return False
     # groceries: only well-known brands, unless the owner named one or it's fresh produce; food dishes are exempt
     if not w.brand and not o.get("restaurant") and not is_produce(w.query) and not known_brand(o.get("name", "")):
@@ -716,6 +716,13 @@ def food_best(reads: dict, dry: bool, add) -> dict:
     win = min(costs, key=lambda a: (costs[a], a != "swiggy"))   # a tie goes to Swiggy (faster to add)
     out = reads[win] if dry else add(win, reads[win])
     return {"status": out["status"], "app": "food", "reads": reads, "costs": costs, "winner": win, "out": out}
+
+
+def as_price_answer(text: str, compare) -> str:
+    """A price question was asked (nothing is added): "[test] would add from X on Swiggy: …" → "Cheapest is from X …"."""
+    if not compare:
+        return text
+    return text.replace("[test] would add from ", "Cheapest: from ").replace(" — I added nothing", "")
 
 
 def say_food_best(r: dict) -> str:

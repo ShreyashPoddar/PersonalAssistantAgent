@@ -327,14 +327,14 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                             return zomato.add_picked(items, o["restaurant"], o["picked"], o["choices"])
                         return shop.food_add(jobs, a, items, o["restaurant"], o["picked"], o["choices"])
                     r = shop.food_best(reads, dry, add)
-                    return self._send(200, {"status": r["status"], "shop": r["winner"] or app, "text": shop.say_food_best(r)})
+                    return self._send(200, {"status": r["status"], "shop": r["winner"] or app, "text": shop.as_price_answer(shop.say_food_best(r), b.get("compare"))})
                 if app == "zomato":   # Zomato runs in the laptop's emulator (started for this, stopped when idle)
                     items = items or ([item(b)] if item(b) else [])
                     if not items:
                         return self._send(400, {"error": "bad request"})
                     import zomato
                     out = zomato.food(items, dry=bool(b.get("dry")))
-                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.say_food(out)})
+                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.as_price_answer(shop.say_food(out), b.get("compare"))})
                 if jobs is None or not shop.ensure_extension(jobs):   # opens Chrome (Default profile, minimized) if needed
                     return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 if app in shop.FOOD:   # food: dishes from one restaurant; the shop delivers to its own current address
@@ -342,7 +342,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     if not items:
                         return self._send(400, {"error": "bad request"})
                     out = shop.food(jobs, app, items, dry=bool(b.get("dry")))
-                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.say_food(out)})
+                    return self._send(200, {"status": out["status"], "shop": app, "text": shop.as_price_answer(shop.say_food(out), b.get("compare"))})
                 apps_used = list(shop.GROCERY) if app == "all" else ([app] if app in shop.APPS else [])
                 locs = shop.locate_all(jobs, apps_used, here) if jobs is not None else {}
                 ok_apps = [a for a in apps_used if shop.usable(locs.get(a))]
