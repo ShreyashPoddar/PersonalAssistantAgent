@@ -66,6 +66,9 @@ class GuestChat @Inject constructor(
     fun isPaaOnly(pkg: String) = pkg == PAA_PKG && paaNumber(ctx)
 
     suspend fun handle(pkg: String, chat: String, sender: String, text: String, action: android.app.Notification.Action? = null) {
+        // the owner's own "Message yourself" chat is never a guest conversation (SelfChatInbox handles it)
+        if (com.paa.assistant.core.messaging.SelfIdentity.isSelf(ctx, chat) ||
+            Regex("\\(\\s*you\\s*\\)\\s*$", RegexOption.IGNORE_CASE).containsMatchIn(chat)) return
         // WhatsApp shows the same message to PAA more than once (notification re-posts): answer it once
         // The same message reaches PAA more than once (notification re-posts, the open-chat reader, a cut-off preview):
         // answer it once. Different messages are always answered. Never react to PAA's own words.

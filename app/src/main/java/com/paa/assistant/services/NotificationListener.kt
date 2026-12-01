@@ -91,7 +91,13 @@ class NotificationListener : NotificationListenerService() {
                         runCatching {
                             selfChat.handle(m.text) { reply ->
                                 scope.launch {
-                                    val typed = hub.selfReply("🤖 " + reply.trim()).getOrDefault(false)
+                                    // answer where the owner is: the chat open on the phone, else WhatsApp Desktop, else a notification
+                                    val onPhone = com.paa.assistant.core.messaging.SelfIdentity.name(this@NotificationListener)?.let { n ->
+                                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                            ChatTaskAccessibilityService.replyInOpenSelfChat("com.whatsapp", "🤖 " + reply.trim())
+                                        }
+                                    } ?: false
+                                    val typed = onPhone || hub.selfReply("🤖 " + reply.trim()).getOrDefault(false)
                                     if (!typed) selfChat.notifyOwner(reply)
                                 }
                             }

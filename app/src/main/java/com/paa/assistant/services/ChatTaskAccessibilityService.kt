@@ -176,6 +176,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val mine = selfChat || isMine(bubble, pkg, node)
             // the owner's "Message yourself" chat is PAA's inbox: what they send there is for PAA; PAA answers in it
             if (selfChat) {
+                DetectionLog.add("system", "Message yourself", "open chat: message for PAA")
                 // only what's sent while it's open (or in the last 2 minutes), never older history
                 val sentAt = stamp?.let(::parseClockTime)
                 val justSent = !firstLook || (sentAt != null && now - sentAt < 2 * 60_000L)
@@ -258,7 +259,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
     }
 
     /** WhatsApp's "Message yourself" chat: "<Name> (You)" in the header, or "Message yourself" under it. */
-    private fun isSelfChat(root: AccessibilityNodeInfo, pkg: String, chat: String): Boolean =
+    fun isSelfChat(root: AccessibilityNodeInfo, pkg: String, chat: String): Boolean =
         SELF_CHAT.containsMatchIn(chat) || chat.equals("You", ignoreCase = true) ||
             com.paa.assistant.core.messaging.SelfIdentity.isSelf(this, chat) ||
             findText(root, "$pkg:id/conversation_contact_status")?.contains("message yourself", ignoreCase = true) == true
@@ -372,6 +373,15 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val why = typeInOpenChat(pkg, chat, text) ?: return true
             DetectionLog.add("system", "PA reply", "open chat: couldn't type ($why)")
             return false
+        }
+
+        /** Type into the owner's "Message yourself" chat if that's the chat open on the phone right now. */
+        fun replyInOpenSelfChat(pkg: String, text: String): Boolean {
+            val svc = running ?: return false
+            val root = svc.appRoot(pkg) ?: return false
+            val open = svc.findText(root, "$pkg:id/conversation_contact_name") ?: return false
+            if (!svc.isSelfChat(root, pkg, open)) return false
+            return typeInOpenChat(pkg, open, text) == null
         }
 
         /** Debug dry run of [typeInOpenChat]: every lookup, nothing typed or sent. */

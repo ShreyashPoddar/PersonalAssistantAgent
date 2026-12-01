@@ -22,6 +22,8 @@ object SelfIdentity {
         p.edit().putString("name", name).apply { number?.let { putString("digits", digits(it)) } }.apply()
     }
 
+    fun name(ctx: Context): String? = prefs(ctx).getString("name", null)
+
     fun isSelf(ctx: Context, chat: String): Boolean {
         val p = prefs(ctx)
         val name = p.getString("name", null)

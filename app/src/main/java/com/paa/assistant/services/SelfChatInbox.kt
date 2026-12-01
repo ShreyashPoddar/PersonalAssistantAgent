@@ -24,9 +24,19 @@ class SelfChatInbox @Inject constructor(
     private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
     private val processor: ChatMessageProcessor,
 ) {
+    private val recent = HashMap<String, Long>()
+
     suspend fun handle(text: String, respond: (String) -> Unit = ::notify) {
         val t = text.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() || t.startsWith("🤖")) return
+        // the phone's open chat and the laptop's WhatsApp both see it: handle it once
+        val key = t.lowercase().filter { it.isLetterOrDigit() }
+        synchronized(recent) {
+            val now = System.currentTimeMillis()
+            recent.entries.removeAll { now - it.value > 5 * 60_000L }
+            if (recent.containsKey(key)) return
+            recent[key] = now
+        }
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
         com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->
             respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
