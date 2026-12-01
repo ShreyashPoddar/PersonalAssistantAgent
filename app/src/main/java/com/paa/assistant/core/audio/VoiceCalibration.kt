@@ -31,7 +31,7 @@ object VoiceCalibration {
         val clipped = pcm.count { abs(it.toInt()) >= 32000 }.toDouble() / pcm.size
         return when {
             rms < 1 -> "The microphone gave only silence — another app may be using it. Close it and try again."
-            rms < QUIET -> "Too quiet — hold the phone like a call and speak normally."
+            rms < QUIET || rms < 2.5 * noiseLevel(pcm) -> "Couldn't hear you over the background — speak a bit closer, in a quieter spot."
             clipped > 0.01 -> "Too loud or too close — the sound was distorted. Hold it a little further away."
             frames < ENROL_MIN_FRAMES -> "Didn't hear enough speech — read the whole sentence without pausing."
             else -> null
@@ -43,7 +43,7 @@ object VoiceCalibration {
      * don't count). Some phones' recognition microphone is quiet (no gain), so the bar is low; the voiceprint
      * normalises loudness anyway (fbank mean removal).
      */
-    const val QUIET = 120.0
+    const val QUIET = 20.0
     fun speechLevel(pcm: ShortArray, win: Int = 1600): Double {
         if (pcm.isEmpty()) return 0.0
         val e = (0 until (pcm.size + win - 1) / win).map { w ->
@@ -52,6 +52,24 @@ object VoiceCalibration {
         }.sortedDescending()
         val top = e.take(maxOf(1, e.size / 3))
         return sqrt(top.average())
+    }
+
+    /** Background level: RMS of the quietest third of 100 ms windows. */
+    fun noiseLevel(pcm: ShortArray, win: Int = 1600): Double {
+        if (pcm.isEmpty()) return 0.0
+        val e = (0 until (pcm.size + win - 1) / win).map { w ->
+            val a = w * win; val b = minOf(pcm.size, a + win)
+            (a until b).sumOf { pcm[it].toDouble() * pcm[it] } / (b - a)
+        }.sorted()
+        return sqrt(e.take(maxOf(1, e.size / 3)).average())
+    }
+
+    /** Digital gain so quiet speech reaches a normal level (up to 30×), clipped to 16 bits. */
+    fun louder(pcm: ShortArray, target: Double = 3000.0): ShortArray {
+        val lv = speechLevel(pcm)
+        if (lv < 1 || lv >= target / 1.5) return pcm
+        val g = minOf(30.0, target / lv)
+        return ShortArray(pcm.size) { (pcm[it] * g).toInt().coerceIn(-32767, 32767).toShort() }
     }
 
     /** Each sample's similarity to the average of all the others. */

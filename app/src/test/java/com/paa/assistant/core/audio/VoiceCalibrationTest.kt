@@ -67,8 +67,15 @@ class VoiceCalibrationTest {
         assertNotNull(VoiceCalibration.recordingProblem(ShortArray(64000), 300))  // silence
         val loud = ShortArray(64000) { if (it % 2 == 0) 32767 else -32768 }
         assertNotNull(VoiceCalibration.recordingProblem(loud, 300))  // clipped
-        val speech = ShortArray(64000) { ((it % 100) * 60 - 3000).toShort() }
+        // speech in the middle 2 s, near-silence around it
+        fun said(amp: Int) = ShortArray(64000) { if (it in 16000 until 48000) ((it % 100) * amp / 50 - amp).toShort() else (it % 3 - 1).toShort() }
+        val speech = said(3000)
         assertNull(VoiceCalibration.recordingProblem(speech, 300))
         assertNotNull(VoiceCalibration.recordingProblem(speech, 50))  // too little speech
+        // a quiet phone mic (speech RMS ~50) is fine now: it gets boosted
+        assertNull(VoiceCalibration.recordingProblem(said(90), 300))
+        assertTrue(VoiceCalibration.speechLevel(VoiceCalibration.louder(said(90))) > 1500)
+        // steady noise with nothing louder is not speech
+        assertNotNull(VoiceCalibration.recordingProblem(ShortArray(64000) { ((it % 100) * 60 - 3000).toShort() }, 300))
     }
 }

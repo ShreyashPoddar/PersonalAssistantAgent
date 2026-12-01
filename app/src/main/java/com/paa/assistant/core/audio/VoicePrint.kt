@@ -45,7 +45,8 @@ object VoicePrint {
      * With [ctx], the strong WeSpeaker print ([SpeakerNet], 256 numbers) replaces Vosk's 128 when the model is there,
      * unless [dim] asks for the old kind (an owner enrolled before the upgrade keeps working until re-enrolment).
      */
-    fun of(model: Model, spk: SpeakerModel, pcm: ShortArray, ctx: Context? = null, dim: Int? = null): Pair<FloatArray, Int>? {
+    fun of(model: Model, spk: SpeakerModel, raw: ShortArray, ctx: Context? = null, dim: Int? = null): Pair<FloatArray, Int>? {
+        val pcm = VoiceCalibration.louder(raw)   // this phone's mic is quiet: same boost for enrolment and checks
         val vosk = ofVosk(model, spk, pcm) ?: return null
         if (ctx == null || dim == VOSK_DIM) return vosk
         val strong = SpeakerNet.embed(ctx, pcm) ?: return if (dim == SpeakerNet.DIM) null else vosk
