@@ -1,0 +1,64 @@
+package com.paa.assistant.services
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.app.NotificationCompat
+import com.paa.assistant.core.router.CommandBrain
+import com.paa.assistant.data.models.TaskEntity
+import com.paa.assistant.data.repository.TaskRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * The owner's WhatsApp "Message yourself" chat is PAA's inbox (read from WhatsApp on the laptop, hub --wa): a command
+ * ("kal 5 baje dentist yaad dilana", "Rahul ne kya bola?", "zepto se doodh mangao") is run like one typed into PAA;
+ * anything else (a forwarded message) goes through the chat-task pipeline as if it were sent to the owner.
+ * Replies come as a PAA notification (PAA never types into WhatsApp on the laptop).
+ */
+@Singleton
+class SelfChatInbox @Inject constructor(
+    @ApplicationContext private val ctx: Context,
+    private val repository: TaskRepository,
+    private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
+    private val processor: ChatMessageProcessor,
+) {
+    suspend fun handle(text: String) {
+        val t = text.trim()
+        if (t.isEmpty()) return
+        DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
+        val a = CommandBrain.ask(ctx, t)
+        val reply: String? = when {
+            a == null -> null
+            a.intent == "task_add" && a.title != null -> {
+                repository.createTask(TaskEntity(title = a.title, dueTimestamp = a.whenMs, sourceApp = "WhatsApp (to PAA)"))
+                "Added: ${a.title}" + (a.whenMs?.let { " — " + java.text.SimpleDateFormat("EEE d MMM, h:mm a", java.util.Locale.ENGLISH).format(java.util.Date(it)) } ?: "")
+            }
+            a.intent == "ask_phone" -> phoneAsk.ask(t)
+            a.intent in setOf("shop_buy", "shop_compare") -> CommandBrain.toShop(a)?.let { req ->
+                com.paa.assistant.core.shop.Shopper.start(ctx, req) { msg -> notify(msg) }
+            }
+            a.intent in setOf("task_add", "other", "web_question", "message", "call", "email") && looksForwarded(t) -> null
+            a.intent in setOf("message", "call", "email", "shop_order_cod", "alarm") ->
+                "I can't do that from WhatsApp — say it to PAA on the phone (it needs your confirmation there)."
+            else -> null
+        }
+        if (reply != null) { notify(reply); return }
+        // A forwarded message (or the brain is unreachable): find tasks in it as if it were sent to the owner
+        // (read with the chat's burst a few seconds later; tasks it finds show up as usual)
+        processor.process(ChatMessage(text = t, app = ChatApp.WHATSAPP, outgoing = false,
+            chatName = "Forwarded to PAA", sender = "Forwarded to PAA", isGroup = false))
+    }
+
+    /** Forwarded text reads like someone else's message, not an order to PAA. */
+    private fun looksForwarded(t: String) = t.length > 120 || t.lines().size > 2
+
+    private fun notify(text: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("paa_inbox", "PAA replies", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.notify(7400 + (System.currentTimeMillis() % 50).toInt(), NotificationCompat.Builder(ctx, "paa_inbox")
+            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("PAA")
+            .setContentText(text.take(120)).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
+    }
+}

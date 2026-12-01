@@ -93,7 +93,8 @@ class HubClient(private val pairing: HubPairing) {
     suspend fun pair(device: String): Result<Boolean> = runCatching { call("/pair", JSONObject().put("device", device)).optBoolean("paired") }
 
     /** One WhatsApp Desktop chat-list change the laptop saw (a preview: never the full chat; the laptop never opens chats). */
-    data class LaptopMessage(val seq: Long, val chat: String, val sender: String?, val text: String, val group: Boolean)
+    /** [self]: the owner's own "Message yourself" chat — PAA's WhatsApp inbox. */
+    data class LaptopMessage(val seq: Long, val chat: String, val sender: String?, val text: String, val group: Boolean, val self: Boolean = false)
 
     /** Laptop WhatsApp messages after [after] → (messages, last seq). */
     suspend fun messages(after: Long): Result<Pair<List<LaptopMessage>, Long>> = runCatching {
@@ -101,7 +102,7 @@ class HubClient(private val pairing: HubPairing) {
         val arr = o.getJSONArray("items")
         val items = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
             LaptopMessage(it.getLong("seq"), it.getString("chat"), it.optString("sender").takeIf { s -> s.isNotBlank() && s != "null" },
-                it.getString("text"), it.optBoolean("group"))
+                it.getString("text"), it.optBoolean("group"), it.optBoolean("self"))
         }
         items to o.optLong("last", after)
     }

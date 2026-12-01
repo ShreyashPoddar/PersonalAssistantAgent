@@ -24,6 +24,7 @@ import javax.inject.Inject
 class NotificationListener : NotificationListenerService() {
 
     @Inject lateinit var processor: ChatMessageProcessor
+    @Inject lateinit var selfChat: SelfChatInbox
     @Inject lateinit var callRecordings: CallRecordingProcessor
     @Inject lateinit var executor: com.paa.assistant.core.agent.Executor
     @Inject lateinit var moneyIntake: com.paa.assistant.core.money.MoneyIntake
@@ -82,6 +83,7 @@ class NotificationListener : NotificationListenerService() {
             val (items, last) = com.paa.assistant.core.hub.HubClient(pairing).messages(after).getOrNull() ?: continue
             if (last < after) { after = 0; prefs.edit().putLong("laptop_seq", 0).apply(); continue }  // hub restarted
             for (m in items) {
+                if (m.self) { runCatching { selfChat.handle(m.text) }; continue }   // "Message yourself" = PAA's inbox
                 val msg = ChatMessage(text = m.text, app = ChatApp.WHATSAPP, outgoing = false, chatName = m.chat,
                     sender = if (m.group) m.sender else m.chat, isGroup = m.group)
                 if (!processor.seenRecently(msg)) processor.process(msg)

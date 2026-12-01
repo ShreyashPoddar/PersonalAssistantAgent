@@ -27,6 +27,9 @@ TOP_ROWS = 3        # a chat first seen after seeding only counts if it is near 
 HISTORY = 4         # previews remembered per chat: one that comes back (after typing…, an edit) is not new again
 
 
+SELF_CHAT = re.compile(r"\(\s*you\s*\)\s*$", re.I)   # WhatsApp's "Message yourself" chat: "<Name> (You)"
+
+
 def parse_row(row: str):
     """-> {chat, sender, text, outgoing, group} or None (no time anchor / empty preview)."""
     m = TIME.search(row)
@@ -45,7 +48,8 @@ def parse_row(row: str):
             sender, rest = s.group(1).lstrip("~").strip(), s.group(2).strip()
     if not rest:
         return None
-    return {"chat": chat, "sender": sender, "text": rest, "outgoing": outgoing, "group": sender is not None}
+    return {"chat": chat, "sender": sender, "text": rest, "outgoing": outgoing, "group": sender is not None,
+            "self": bool(SELF_CHAT.search(chat))}
 
 
 class Inbox:
@@ -133,7 +137,8 @@ class Reader:
             if seen is None:
                 seen = self.last[p["chat"]] = deque(maxlen=HISTORY)
             seen.append(p["text"])
-            if (self.seeded and not p["outgoing"] and not PLACEHOLDER.match(p["text"])
+            # the owner's own "Message yourself" chat is PAA's inbox: their messages there are for PAA
+            if (self.seeded and (not p["outgoing"] or p["self"]) and not PLACEHOLDER.match(p["text"])
                     and (not fresh_chat or i < TOP_ROWS)):   # a chat scrolled into view is old, not new
                 self.inbox.add(p)
                 new += 1

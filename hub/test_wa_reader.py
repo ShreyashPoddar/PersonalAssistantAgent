@@ -44,6 +44,15 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual(["notes bhej"], [i["text"] for i in got["items"]])
         self.assertEqual([], box.after(got["last"])["items"])
 
+    def test_message_yourself_chat_is_paas_inbox(self):
+        snaps = [["Owner (You) 1:00 pm old note", "Dev 1:00 pm ok"], ["Owner (You) 1:05 pm You: kal 5 baje dentist yaad dilana", "Dev 1:00 pm ok"]]
+        box = Inbox()
+        r = Reader(box, snapshot=lambda: snaps.pop(0))
+        r.step()
+        self.assertEqual(1, r.step())          # the owner's own message, but in their own chat: for PAA
+        item = box.after(0)["items"][0]
+        self.assertEqual((True, "kal 5 baje dentist yaad dilana"), (item["self"], item["text"]))
+
     def run_snaps(self, snaps):
         box = Inbox()
         r = Reader(box, snapshot=lambda: snaps.pop(0))
