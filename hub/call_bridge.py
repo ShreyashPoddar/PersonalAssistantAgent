@@ -148,27 +148,55 @@ def rms(frame: bytes) -> float:
 
 # ── the call ──
 class _Line:
-    """Blocking read/write on the hands-free devices."""
+    """Read/write on the hands-free devices. Windows exposes them through WDM-KS, which has no blocking API, so both
+    directions run on PortAudio callbacks: input frames go to a queue, output plays from a buffer."""
     def __init__(self, ins: int, outs: int):
+        import queue
         import sounddevice as sd
-        self.i = sd.RawInputStream(device=ins, samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME)
-        self.o = sd.RawOutputStream(device=outs, samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME)
+        self.q: "queue.Queue[bytes]" = queue.Queue(maxsize=500)
+        self.out = bytearray()
+        self.lock = threading.Lock()
+
+        def on_in(data, frames, t, status):
+            try:
+                self.q.put_nowait(bytes(data))
+            except queue.Full:
+                pass
+
+        def on_out(data, frames, t, status):
+            n = len(data)
+            with self.lock:
+                chunk = bytes(self.out[:n]); del self.out[:n]
+            data[:len(chunk)] = chunk
+            if len(chunk) < n:
+                data[len(chunk):] = b"\x00" * (n - len(chunk))
+
+        self.i = sd.RawInputStream(device=ins, samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME, callback=on_in)
+        self.o = sd.RawOutputStream(device=outs, samplerate=RATE, channels=1, dtype="int16", blocksize=FRAME, callback=on_out)
         self.i.start(); self.o.start()
 
     def read(self) -> bytes:
-        data, _ = self.i.read(FRAME)
-        return bytes(data)
+        import queue
+        try:
+            return self.q.get(timeout=0.5)
+        except queue.Empty:
+            return b"\x00\x00" * FRAME      # no audio yet (call not connected): silence
 
     def play(self, pcm: bytes):
-        self.o.write(pcm)
+        with self.lock:
+            self.out += pcm
+        time.sleep(len(pcm) / (2 * RATE) + 0.1)
         # drop what came in while we spoke (our own echo), so it isn't heard as their reply
-        while self.i.read_available >= FRAME:
-            self.i.read(FRAME)
+        while not self.q.empty():
+            try:
+                self.q.get_nowait()
+            except Exception:
+                break
 
     def close(self):
-        for s in (self.i, self.o):
+        for st in (self.i, self.o):
             try:
-                s.stop(); s.close()
+                st.stop(); st.close()
             except Exception:
                 pass
 
@@ -248,10 +276,21 @@ def start(brief: str, owner: str, llm_url: str, language: str = "english") -> st
         line = None
         try:
             _model(lang)   # load before audio starts
-            line = _Line(*dev)
+            # Windows only switches the Bluetooth call audio on once the phone's call is up: keep trying to open it
+            t0, last = time.monotonic(), None
+            while line is None and time.monotonic() - t0 < WAIT_AUDIO_S:
+                try:
+                    line = _Line(*(devices() or dev))
+                except Exception as e:
+                    last = e
+                    time.sleep(1.0)
+            if line is None:
+                raise ConnectionError(f"call audio never reached the laptop ({type(last).__name__})")
             res = run_call(agent, line, stt=lambda pcm: transcribe(pcm, lang), status=lambda s: CALLS[cid].__setitem__("state", s))
         except Exception as e:
-            res = agent.result() | {"outcome": f"The call bridge failed ({type(e).__name__})", "success": False, "done": True}
+            why = ("The call's sound never reached the laptop over Bluetooth, so PAA couldn't talk. Keep the phone connected "
+                   "to the laptop (Bluetooth) and close to it.") if isinstance(e, ConnectionError) else f"The call bridge failed ({type(e).__name__})"
+            res = agent.result() | {"outcome": why, "success": False, "done": True}
         finally:
             if line:
                 line.close()
