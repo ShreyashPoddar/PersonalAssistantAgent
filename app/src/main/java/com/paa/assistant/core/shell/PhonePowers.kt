@@ -7,6 +7,7 @@ import android.provider.Settings
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.android.AdbMdns
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
@@ -135,7 +136,12 @@ object PhonePowers {
      * Everything the tile does: Wireless debugging on → connect → helper running → PAA accessibility on.
      * Returns a short status for the owner.
      */
-    suspend fun bringUp(ctx: Context): String = withContext(Dispatchers.IO) {
+    private val upLock = kotlinx.coroutines.sync.Mutex()
+
+    /** One bring-up at a time (two at once each gave the helper a different secret, and PAA refused the survivor). */
+    suspend fun bringUp(ctx: Context): String = upLock.withLock { bringUpLocked(ctx) }
+
+    private suspend fun bringUpLocked(ctx: Context): String = withContext(Dispatchers.IO) {
         if (!isPaired(ctx)) return@withContext "Set up phone powers once in PAA first (pairing)."
         val cr = ctx.contentResolver
         if (canWriteSecure(ctx)) {
