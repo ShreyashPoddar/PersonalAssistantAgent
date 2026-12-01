@@ -47,7 +47,7 @@ object WhatsAppSender {
         return result
     }
 
-    const val AUTO_REPLY_TEXT = "I'm on a call right now, will call you back soon. (auto-reply)"
+    const val AUTO_REPLY_TEXT = "🤖 I'm on a call right now, will call you back soon. (auto-reply)"
 
     /**
      * Auto-reply while the owner is on a call: once per contact per hour, counted against [DAILY_LIMIT].

@@ -75,7 +75,9 @@ class GuestChat @Inject constructor(
         }
         DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})")
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
-        suspend fun send(reply: String): Boolean {
+        suspend fun send(raw: String): Boolean {
+            // owner's chat with PAA's own number gets plain replies; everyone else: 🤖 (+ the member's name in groups)
+            val reply = if (pkg == PAA_PKG && chat.equals(ownerChat(ctx), ignoreCase = true)) raw else signed(raw, if (sender != chat) sender else null)
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
                 WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → $chat", pkg, counted = false) ||
                 // the chat is open on screen (no notification): type it into that chat
@@ -171,6 +173,15 @@ class GuestChat @Inject constructor(
     }
 
     companion object {
+        /**
+         * Owner's rule (2026-12-02): every automatic reply starts with 🤖; in a group, it first names the person PAA is
+         * answering ("🤖 Ravi, …").
+         */
+        fun signed(text: String, groupMember: String?): String {
+            val t = text.trim().removePrefix("🤖").trim()
+            return "🤖 " + (if (!groupMember.isNullOrBlank()) "${groupMember.trim()}, " else "") + t
+        }
+
         const val PAA_PKG = "com.whatsapp.w4b"
         private const val PREFS = "paa_guest_chat"
         private const val PER_CHAT_DAILY = 40

@@ -147,6 +147,8 @@ class DesktopReader:
 
 def type_reply(chat: str, text: str) -> bool:
     """Paste [text] into WhatsApp's open chat and send; restores the owner's clipboard and window. Checks the chat first."""
+    if not text.lstrip().startswith("🤖"):   # owner's rule: every automatic reply starts with 🤖
+        text = "🤖 " + text.strip()
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(TYPE_PS1)],
                        input=json.dumps({"text": text}).encode("utf-8"), capture_output=True, timeout=30,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
