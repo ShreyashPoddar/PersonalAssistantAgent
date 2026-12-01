@@ -64,7 +64,7 @@ task's commit. "Owner" tasks need the phone owner; "Agent" tasks the AI model do
 
 ## Phase 5 — on-device intelligence (`P5_intelligence.md`)
 - [~] P5-T1 Ship task model to phone — v7b on the phone (private set 46/57, phone eval 14/15 clean, 1.07 GB); v8/v9 training
-- [ ] P5-T2 Learned task gate
+- [~] P5-T2 Learned task gate — train/train_gate.py (hashed n-gram logistic regression on data-v16, 85 KB asset, threshold for 99.5% val recall: synthetic test recall 0.997, 31% of non-task messages skipped) + core/brain/TaskGate.kt (scores match Python, 2 tests). Never judges bursts, chats with open tasks, group follow-ups or mentions; with that rule the private real set keeps 37/37 tasks. OFF by default: owner switch in the 🧠 card
 - [ ] P5-T3 Intent + slots model
 - [ ] P5-T4 Expense classifier model (optional)
 - [ ] P5-T5 Generic screen agent

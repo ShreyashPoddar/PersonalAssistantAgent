@@ -417,6 +417,12 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                             Text("⚙️ Last AI run: ${viewModel.aiStats()} · ${viewModel.memoryMb()} MB used", color = textSecondary, fontSize = 11.sp)
                             // P5-T7: the model over its last 200 runs (numbers only)
                             viewModel.aiBench()?.let { Text("📊 $it", color = textSecondary, fontSize = 11.sp) }
+                            // P5-T2: owner's choice; off by default (a lone "ok", OTP or ad then doesn't wake the AI)
+                            var gateOn by remember { mutableStateOf(viewModel.taskGateOn()) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Skip the AI for messages with no task (saves battery)", color = textSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = gateOn, onCheckedChange = { gateOn = it; viewModel.setTaskGate(it) })
+                            }
                         }
                         TextButton(
                             onClick = { com.paa.assistant.services.CallAudioProbeService.start(context) },

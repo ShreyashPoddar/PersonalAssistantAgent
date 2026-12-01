@@ -59,7 +59,8 @@ class ChatMessageProcessor @Inject constructor(
     private val scheduler: ChatTaskScheduler,
     private val feedbackDao: FeedbackDao,
     private val taskDao: com.paa.assistant.data.db.TaskDao,
-    private val historyDao: com.paa.assistant.data.db.ChatHistoryDao
+    private val historyDao: com.paa.assistant.data.db.ChatHistoryDao,
+    private val agentSettings: com.paa.assistant.core.agent.AgentSettings,
 ) {
     // Messages that arrive close together are read together: a task and its deadline are often
     // split over several messages ("notes bhej dena" … "kal tak" … "5 baje se pehle").
@@ -299,7 +300,17 @@ class ChatMessageProcessor @Inject constructor(
             log("skipped: group message not addressed to you"); return found
         }
 
-        // No keyword pre-filter: it dropped short follow-ups ("kar de", "expire ho jayega") that complete a request
+        // No keyword pre-filter: it dropped short follow-ups ("kar de", "expire ho jayega") that complete a request.
+        // The learned gate (owner's switch, off by default) only judges a lone message: never a burst, a chat with open
+        // tasks, a group follow-up or a mention — those are exactly where short follow-ups live.
+        if (agentSettings.taskGate && !msg.burst && chatTasks.isEmpty() && !followUp && !mentioned && !msg.outgoing) {
+            val gate = com.paa.assistant.core.brain.TaskGate.get(context)
+            if (gate != null && !gate.pass(text, conversation)) {
+                log("skipped: task gate (no task likely)")
+                if (!remembered) remember(msg)
+                return found
+            }
+        }
         onModel?.invoke()
         if (localLlm.isAvailable()) log("🧠 asking local AI…")
         // The owner's past ✓/✗ are NOT shown to the model: a 1B model copied their titles into unrelated chats

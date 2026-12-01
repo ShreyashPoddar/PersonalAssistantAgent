@@ -53,6 +53,10 @@ class MainViewModel @Inject constructor(
 
     fun aiStats(): String = localLlm.lastStats
     fun aiBench(): String? = localLlm.benchSummary()
+    private val agentPrefs get() = repository.context.getSharedPreferences("paa_agent", android.content.Context.MODE_PRIVATE)
+    /** P5-T2 switch (same key as AgentSettings.taskGate). */
+    fun taskGateOn(): Boolean = agentPrefs.getBoolean("task_gate", false)
+    fun setTaskGate(on: Boolean) = agentPrefs.edit().putBoolean("task_gate", on).apply()
 
     // ── VOICE LOCK ENROLMENT ──────────────────────────────────────────────────
 

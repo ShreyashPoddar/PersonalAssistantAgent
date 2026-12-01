@@ -31,5 +31,10 @@ class AgentSettings @Inject constructor(@ApplicationContext private val ctx: Con
         get() = prefs.getLong("order_cap_paise", com.paa.assistant.core.money.PaymentHandoff.DEFAULT_CAP_PAISE)
         set(v) = prefs.edit().putLong("order_cap_paise", v).apply()
 
+    /** P5-T2, owner's choice (off by default): skip the AI for messages the task gate is sure hold no task. */
+    var taskGate: Boolean
+        get() = prefs.getBoolean("task_gate", false)
+        set(v) = prefs.edit().putBoolean("task_gate", v).apply()
+
     fun voiceLockOn(): Boolean = VoicePrint.isOn(ctx)
 }
