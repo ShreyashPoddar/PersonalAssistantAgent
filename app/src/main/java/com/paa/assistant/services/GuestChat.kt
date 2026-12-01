@@ -34,6 +34,10 @@ class GuestChat @Inject constructor(
     private val history = HashMap<String, ArrayDeque<Pair<String, String>>>()
     private val recent = HashMap<String, Long>()
     private val sentTexts = ArrayDeque<String>()
+    private val seenMsgs = ArrayList<Triple<String, String, Long>>()   // (chat, message, when) — normalised
+
+    /** Letters and digits only, lower case: "PA, hi!" / "pa hi" / "PA hi…" compare equal. */
+    private fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
@@ -47,25 +51,24 @@ class GuestChat @Inject constructor(
 
     suspend fun handle(pkg: String, chat: String, sender: String, text: String, action: android.app.Notification.Action? = null) {
         // WhatsApp shows the same message to PAA more than once (notification re-posts): answer it once
-        // Also: at most one answer per chat every 10 s (WhatsApp re-posts the notification when PAA's reply lands, and
-        // the open-chat reader sees the same message), and never react to PAA's own words.
-        val dupKey = "$pkg|$chat|${text.trim()}"
-        val chatKey = "chat|$pkg|${chat.lowercase()}"
+        // The same message reaches PAA more than once (notification re-posts, the open-chat reader, a cut-off preview):
+        // answer it once. Different messages are always answered. Never react to PAA's own words.
         val path = if (action != null) "notif" else "screen"
+        val n = norm(text)
+        val chatN = norm(WhatsAppSender.cleanTitle(chat))
         synchronized(recent) {
             val now = System.currentTimeMillis()
-            recent.entries.removeAll { now - it.value > 10 * 60_000L }
-            val t = text.trim()
+            seenMsgs.removeAll { now - it.third > 10 * 60_000L }
             val why = when {
-                recent.containsKey(dupKey) -> "same message"
-                (recent[chatKey] ?: 0L) > now - 10_000L -> "answered <10 s ago"
-                sentTexts.any { it == t } -> "PAA's own reply"
+                n.isEmpty() -> "empty"
+                sentTexts.any { norm(it) == n } -> "PAA's own reply"
+                seenMsgs.any { (c, m, t) -> c == chatN && (m == n || (now - t < 30_000L && (m.startsWith(n) || n.startsWith(m)))) } -> "same message"
                 else -> null
             }
-            if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${t.hashCode() and 0xfff})"); return }
-            recent[dupKey] = now; recent[chatKey] = now
+            if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${n.hashCode() and 0xfff})"); return }
+            seenMsgs.add(Triple(chatN, n, now))
         }
-        DetectionLog.add("system", "PA reply", "answering ($path, #${text.trim().hashCode() and 0xfff})")
+        DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff})")
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         suspend fun send(reply: String): Boolean {
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
