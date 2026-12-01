@@ -18,3 +18,16 @@ a stopwatch). Tick them in `STATUS.md` when done.
 | 11 | P4-T1 hub | On the laptop: `python hub/server.py` (allow it through Windows Firewall when asked), copy the pairing line → phone Hub card → paste → Pair → Check. (3 min) |
 | 12 | Developer-options reminder | It reminds at most once a day while Developer options are on; switch it off in the Screen reading card while you're developing. |
 | 13 | Voice lock | Enrol "Only my voice" (8 sentences + someone else's 2–3 tries), then "Test a voice" for you and someone else; tell Claude the scores. (10 min) |
+
+### Added 2026-12-01 (built today, installed on the phone)
+
+| # | What | How (≈ time) |
+|---|---|---|
+| 14 | Swiggy vs Zomato | Say "ek paneer butter masala mangwa do" (no app). PAA compares both on the laptop (4–6 min) and adds on the cheaper one. Check the cart in that app; don't pay unless you want it. (6 min) |
+| 15 | Zomato only | "zomato se masala dosa mangao" → added in the laptop's Zomato emulator (2–4 min). Ordering on Zomato isn't built yet (mapped live during a real order). (4 min) |
+| 16 | Zepto in-app | Needs **PAA's accessibility service ON** (it is OFF now). Then "zepto se 1 kg chini mangao" → the phone's Zepto app fills the cart. (3 min) |
+| 17 | Usual lists | After PAA fills a grocery cart: "save this as my usual groceries"; later "order my usual groceries" refills it at today's prices. (2 min) |
+| 18 | Statement import | Share an Axis e-statement PDF to PAA → type its password in PAA's dialog → "Imported N new transactions". It's read on the phone only; the password isn't saved. (2 min) |
+| 19 | Memory | "remember that my bike is in slot B4", "what do you remember about bike", "forget about bike"; memory card → Forget all (two taps). Secrets (passwords) never go to the cloud. (2 min) |
+| 20 | 📊 Model stats | 🧠 card shows median/p90 time, peak MB and battery per 100 messages after a few AI runs. Tell Claude the numbers. (look) |
+| 21 | Decision: task gate (P5-T2) | A small classifier could skip the AI for "ok/meme/ad" messages (saves battery) but may miss short follow-ups like "kar de". Yes/no? |
