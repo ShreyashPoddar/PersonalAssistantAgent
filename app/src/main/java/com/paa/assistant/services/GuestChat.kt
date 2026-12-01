@@ -62,13 +62,18 @@ class GuestChat @Inject constructor(
             val why = when {
                 n.isEmpty() -> "empty"
                 sentTexts.any { norm(it) == n } -> "PAA's own reply"
-                seenMsgs.any { (c, m, t) -> c == chatN && (m == n || (now - t < 30_000L && (m.startsWith(n) || n.startsWith(m)))) } -> "same message"
+                // WhatsApp re-posts the notification after PAA's reply, sometimes under a different title: the same
+                // words within 2 min count as the same message whatever the chat name says
+                seenMsgs.any { (c, m, t) ->
+                    (m == n && (c == chatN || now - t < 120_000L)) ||
+                        (now - t < 30_000L && (m.startsWith(n) || n.startsWith(m)))
+                } -> "same message"
                 else -> null
             }
-            if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${n.hashCode() and 0xfff})"); return }
+            if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})"); return }
             seenMsgs.add(Triple(chatN, n, now))
         }
-        DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff})")
+        DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})")
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         suspend fun send(reply: String): Boolean {
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
