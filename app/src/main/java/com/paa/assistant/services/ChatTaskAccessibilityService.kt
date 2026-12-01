@@ -171,9 +171,11 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val key = "$chat|$text|${stamp.orEmpty()}"
             if (seen.containsKey(key)) continue
             seen[key] = true
-            val mine = isMine(bubble, pkg)
+            val selfChat = isSelfChat(root, pkg, chat)
+            // in "Message yourself" every message is the owner's (PAA's own replies start with 🤖)
+            val mine = selfChat || isMine(bubble, pkg)
             // the owner's "Message yourself" chat is PAA's inbox: what they send there is for PAA; PAA answers in it
-            if (mine && isSelfChat(root, pkg, chat)) {
+            if (selfChat) {
                 // only what's sent while it's open (or in the last 2 minutes), never older history
                 val sentAt = stamp?.let(::parseClockTime)
                 val justSent = !firstLook || (sentAt != null && now - sentAt < 2 * 60_000L)
@@ -249,11 +251,13 @@ class ChatTaskAccessibilityService : AccessibilityService() {
 
     /** WhatsApp's own window (the active window is often the keyboard while typing). */
     fun appRoot(pkg: String): AccessibilityNodeInfo? {
-        runCatching {
+        // WhatsApp can have several windows (chat list, the open chat, pop-ups): prefer the one showing an open chat
+        val roots = runCatching {
             windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
-                .firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg } }
-        }.getOrNull()?.let { return it }
-        return try { rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg } } catch (e: Exception) { null }
+                .mapNotNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg } }
+        }.getOrDefault(emptyList()) + listOfNotNull(try { rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg } } catch (e: Exception) { null })
+        return roots.firstOrNull { r -> r.findAccessibilityNodeInfosByViewId("$pkg:id/conversation_contact_name")?.isNotEmpty() == true }
+            ?: roots.firstOrNull()
     }
 
     private fun real(node: AccessibilityNodeInfo, pkg: String): Boolean {
@@ -338,7 +342,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
                 ?: return "no message box"
             val shown = box.text?.toString().orEmpty()
             val empty = shown.isBlank() || box.isShowingHintText || shown == box.hintText?.toString() ||
-                shown.equals("Message", ignoreCase = true)
+                Regex("^(type a )?message$", RegexOption.IGNORE_CASE).matches(shown.trim())
             if (!empty) return "your message box isn't empty"
             val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
             if (!box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "couldn't fill the box"
