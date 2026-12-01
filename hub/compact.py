@@ -17,20 +17,22 @@ Reply with the note only."""
 
 def _lines(turns: list[dict], who: str) -> str:
     def name(w: str) -> str:
-        return "PA" if w in ("paa", "pa") else ("Owner" if w == "owner" else who)
+        return "PA" if w in ("paa", "pa") else ("Owner" if w == "owner" else ("Member" if who.startswith("the group") else who))
     return "\n".join(f"{name(str(t.get('who') or ''))}: {str(t.get('text') or '')[:500]}" for t in turns[-40:])
 
 
 def compact(llm_url: str, kind: str, name: str, notes: list[str], turns: list[dict], owner: str = "",
             timeout: float = 40) -> str:
-    who = "the owner" if kind == "owner" else (name[:40] or "this person")
+    who = ("the owner" if kind == "owner" else f"the group \"{name[:40]}\"" if kind == "group"
+           else (name[:40] or "this person"))
     parts = []
     if notes:
         parts.append("Earlier notes (oldest first):\n" + "\n".join(f"- {str(n)[:700]}" for n in notes[:6]))
     if turns:
         parts.append("Conversation (oldest first):\n" + _lines(turns, who))
     what = ("Merge everything below into one note." if notes and not turns else
-            "Summarise the conversation below.") + "\n\n" + "\n\n".join(parts)
+            "Summarise the conversation below.") + (
+        " It is a group chat: messages read \"Name: text\"; keep who said or asked what." if kind == "group" else "") + "\n\n" + "\n\n".join(parts)
     body = json.dumps({
         "messages": [{"role": "system", "content": SYSTEM.format(owner=f" {owner[:40]}" if owner else "", what=what, who=who)},
                      {"role": "user", "content": "Write the note."}],

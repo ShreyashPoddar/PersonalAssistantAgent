@@ -149,6 +149,53 @@ object ChatMemory {
         }
     }
 
+    // ── groups ↔ personal chats ──
+    // A group's window is shared by everyone in it. Who is in which group is learned from who writes there (kept 30 days).
+    // Privacy wall: a person's personal window is only ever used for THAT person (when they write in a group), and a
+    // group's window only for its own members — never one member's private chat for another.
+    private const val MEMBERS = "members"
+    private val membersLock = Mutex()
+
+    /** personKey → (group title → last seen). Pure, unit-tested. */
+    fun addMember(map: JSONObject, group: String, person: String, now: Long): JSONObject {
+        val k = person.lowercase().filter { it.isLetterOrDigit() }
+        if (k.isEmpty() || group.isBlank()) return map
+        val g = map.optJSONObject(k) ?: JSONObject().also { map.put(k, it) }
+        g.put(group, now)
+        val cut = now - 30 * DAY
+        map.keys().asSequence().toList().forEach { p ->
+            val o = map.getJSONObject(p)
+            o.keys().asSequence().toList().forEach { if (o.getLong(it) < cut) o.remove(it) }
+            if (o.length() == 0) map.remove(p)
+        }
+        return map
+    }
+    fun groupsIn(map: JSONObject, person: String): List<String> {
+        val o = map.optJSONObject(person.lowercase().filter { it.isLetterOrDigit() }) ?: return emptyList()
+        return o.keys().asSequence().sortedByDescending { o.getLong(it) }.toList()
+    }
+
+    suspend fun noteMember(ctx: Context, group: String, person: String) = membersLock.withLock {
+        val m = runCatching { JSONObject(readText(ctx, MEMBERS) ?: "{}") }.getOrElse { JSONObject() }
+        writeText(ctx, MEMBERS, addMember(m, group, person, System.currentTimeMillis()).toString())
+    }
+    suspend fun groupsOf(ctx: Context, person: String): List<String> = membersLock.withLock {
+        groupsIn(runCatching { JSONObject(readText(ctx, MEMBERS) ?: "{}") }.getOrElse { JSONObject() }, person)
+    }
+
+    /** A window as plain text (notes + its last [lastTurns] messages), read-only — for linking another window in. */
+    suspend fun brief(ctx: Context, id: String, lastTurns: Int): String {
+        if (!file(ctx, id).exists()) return ""
+        return lock(id).withLock {
+            val m = load(ctx, id)
+            prune(m, System.currentTimeMillis())
+            val fmt = java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.ENGLISH)
+            (m.notes.map { "(${fmt.format(java.util.Date(it.at))}) ${it.text}" } +
+                m.turns.takeLast(lastTurns).map { (if (it.who == "paa") "PA" else "They") + ": " + it.text.take(200) })
+                .joinToString("\n").take(1200)
+        }
+    }
+
     // ── storage: app-private, no backup, AES-GCM with a Keystore key ──
     private fun file(ctx: Context, id: String): File {
         val h = MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }.take(32)
@@ -179,22 +226,27 @@ object ChatMemory {
         return m
     }
 
-    private fun load(ctx: Context, id: String): Mem = runCatching {
+    private fun readText(ctx: Context, id: String): String? = runCatching {
         val f = file(ctx, id)
-        if (!f.exists()) return Mem()
+        if (!f.exists()) return null
         val blob = f.readBytes()
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, blob, 0, 12)) }
-        fromJson(String(c.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8))
-    }.getOrElse { Mem() }
+        String(c.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8)
+    }.getOrNull()
 
-    private fun save(ctx: Context, id: String, m: Mem) {
+    private fun writeText(ctx: Context, id: String, text: String?) {
         runCatching {
             val f = file(ctx, id)
-            if (m.notes.isEmpty() && m.turns.isEmpty()) { f.delete(); return }
+            if (text == null) { f.delete(); return }
             val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
             val tmp = File(f.parentFile, f.name + ".tmp")
-            tmp.writeBytes(c.iv + c.doFinal(toJson(m).toByteArray(Charsets.UTF_8)))
+            tmp.writeBytes(c.iv + c.doFinal(text.toByteArray(Charsets.UTF_8)))
             tmp.renameTo(f)
         }
     }
+
+    private fun load(ctx: Context, id: String): Mem = readText(ctx, id)?.let { runCatching { fromJson(it) }.getOrNull() } ?: Mem()
+
+    private fun save(ctx: Context, id: String, m: Mem) =
+        writeText(ctx, id, if (m.notes.isEmpty() && m.turns.isEmpty()) null else toJson(m))
 }

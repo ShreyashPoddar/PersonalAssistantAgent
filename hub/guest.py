@@ -49,7 +49,8 @@ LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the lapto
 
 
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
-          status: str | None = None, continuing: bool = False) -> dict:
+          status: str | None = None, continuing: bool = False, private_notes: str = "", group_notes: str = "",
+          group: str = "") -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
@@ -58,9 +59,21 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     notes, recent = compact.split_history(history)
     sys_text = SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
                              status=(status or "unknown — say you'll let him know")[:80])
+    if group:
+        sys_text += (f"\n\nThis is the WhatsApp group \"{group[:40]}\"; {guest[:40] or 'a member'} wrote the new message and "
+                     "everyone in the group will read your reply. Address them by name.")
     if notes:
-        sys_text += ("\n\nWhat you remember from earlier chats with them (oldest first; don't repeat answers they "
-                     "already got unless asked):\n" + notes)
+        where = "this group" if group else "them"
+        sys_text += (f"\n\nWhat you remember from earlier chats with {where} (oldest first; don't repeat answers already "
+                     "given unless asked):\n" + notes)
+    if private_notes and group:
+        sys_text += (f"\n\nYour earlier PRIVATE 1:1 chats with {guest[:40] or 'this member'} (only to understand them). The "
+                     "whole group reads your reply: never repeat or hint at anything from these private chats unless "
+                     f"{guest[:40] or 'they'} clearly asks about it themselves, and even then only what they need:\n"
+                     + private_notes[:1200])
+    if group_notes and not group:
+        sys_text += ("\n\nRecent talk in WhatsApp groups they are in (shared with them already; use only if relevant):\n"
+                     + group_notes[:1500])
     msgs = [{"role": "system", "content": sys_text}]
     for h in recent:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})

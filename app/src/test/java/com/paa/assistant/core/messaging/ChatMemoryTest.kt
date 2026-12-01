@@ -62,4 +62,19 @@ class ChatMemoryTest {
         assertEquals("summary", h.getJSONObject(0).getString("who"))
         assertEquals("them", h.getJSONObject(1).getString("who"))
     }
+
+    @Test fun groupsAreLearnedPerPersonAndExpire() {
+        val m = org.json.JSONObject()
+        ChatMemory.addMember(m, "Class Group", "Member A", now - 40 * day)
+        ChatMemory.addMember(m, "Trip Group", "Member A", now - 1000)
+        ChatMemory.addMember(m, "Class Group", "Member B", now)
+        assertEquals(listOf("Trip Group"), ChatMemory.groupsIn(m, "member a"))   // 40-day-old membership dropped
+        assertEquals(listOf("Class Group"), ChatMemory.groupsIn(m, "Member B"))
+        assertTrue(ChatMemory.groupsIn(m, "Member C").isEmpty())
+    }
+
+    @Test fun groupAndPersonWindowsNeverShareAKey() {
+        assertFalse(ChatMemory.id("g", "Friends") == ChatMemory.id("grp", "Friends"))
+        assertEquals(ChatMemory.id("g", "Member A"), ChatMemory.id("g", "member a"))
+    }
 }

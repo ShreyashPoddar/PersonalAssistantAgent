@@ -62,8 +62,10 @@ class GuestChat @Inject constructor(
         // the owner took over: PA's conversation with them is over → shrink it into their context window now
         bg.launch {
             val s = HubSettings(ctx)
-            com.paa.assistant.core.messaging.ChatMemory.end(ctx, com.paa.assistant.core.messaging.ChatMemory.id("g", chat),
-                s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }, "guest", WhatsAppSender.cleanTitle(chat))
+            val h = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
+            val title = WhatsAppSender.cleanTitle(chat)
+            com.paa.assistant.core.messaging.ChatMemory.end(ctx, com.paa.assistant.core.messaging.ChatMemory.id("g", title), h, "guest", title)
+            com.paa.assistant.core.messaging.ChatMemory.end(ctx, com.paa.assistant.core.messaging.ChatMemory.id("grp", title), h, "group", title)
         }
     }
 
@@ -99,7 +101,8 @@ class GuestChat @Inject constructor(
             seenMsgs.add(Triple(chatN, n, now))
         }
         // their context window remembers what PA already answered — also after the app restarted
-        val memId = com.paa.assistant.core.messaging.ChatMemory.id("g", WhatsAppSender.cleanTitle(chat))
+        // separate keys: a group never shares a window with a person who happens to have the same name
+        val memId = com.paa.assistant.core.messaging.ChatMemory.id(if (sender != chat) "grp" else "g", WhatsAppSender.cleanTitle(chat))
         if (com.paa.assistant.core.messaging.ChatMemory.seen(ctx, memId, text.replace(TRIGGER, "").trim().ifEmpty { text },
                 30 * 60_000L, setOf("paa"))) {
             DetectionLog.add("system", "PA reply", "skipped duplicate (already answered, $path)"); return
@@ -130,15 +133,33 @@ class GuestChat @Inject constructor(
         val s = HubSettings(ctx)
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
         val mem = com.paa.assistant.core.messaging.ChatMemory
-        val hist = mem.history(ctx, memId, hub, "guest", sender)   // notes from earlier chats + recent messages
+        val isGroup = sender != chat
+        val groupTitle = WhatsAppSender.cleanTitle(chat)
+        // group: one shared window for everyone in it; 1:1: that person's own window
+        val hist = mem.history(ctx, memId, hub, if (isGroup) "group" else "guest", if (isGroup) groupTitle else sender)
+        // Linked windows — privacy wall: only the person who is writing, never another member's private chat
+        val privateNotes: String
+        val groupNotes: String
+        if (isGroup) {
+            mem.noteMember(ctx, groupTitle, sender)
+            privateNotes = mem.brief(ctx, mem.id("g", sender), 4)          // the writer's own 1:1 chat with PA
+            groupNotes = ""
+        } else {
+            privateNotes = ""
+            groupNotes = mem.groupsOf(ctx, sender).take(3).mapNotNull { g ->   // groups they're in (shared with them anyway)
+                mem.brief(ctx, mem.id("grp", g), 0).takeIf { it.isNotBlank() }?.let { "[$g]\n$it" }
+            }.joinToString("\n").take(1500)
+        }
         val said = if (sender != chat) "$sender: ${q.take(400)}" else q.take(400)
         // other people only ever get a busy/free category, never details (OwnerContext.status)
         val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
         val continuing = inConversation(chat)
-        val g = hub?.guest(ownerName, sender, q, hist, status, continuing)?.getOrNull()
+        val g = hub?.guest(ownerName, sender, q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null)?.getOrNull()
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
         if (!g.forPa) { DetectionLog.add("system", "PA reply", "PA only mentioned in passing — no reply"); return }
-        mem.add(ctx, memId, "them", said, hub, "guest", sender)
+        val kind = if (isGroup) "group" else "guest"
+        val wname = if (isGroup) groupTitle else sender
+        mem.add(ctx, memId, "them", said, hub, kind, wname)
         val (reply, note) = g.reply to g.forOwner
         // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits
         if (g.wantsCall && hub != null) {
@@ -151,11 +172,11 @@ class GuestChat @Inject constructor(
         }
         if (send(reply)) {
             countReply(chat); if (sender == chat) converse(chat)
-            mem.add(ctx, memId, "paa", reply, hub, "guest", sender)
+            mem.add(ctx, memId, "paa", (if (isGroup) "(to $sender) " else "") + reply, hub, kind, wname)
             // quiet for 20 min = the conversation ended: shrink it then (also done the next time they write)
             bg.launch {
                 kotlinx.coroutines.delay(mem.END_GAP_MS + 60_000L)
-                if (!inConversation(chat)) mem.history(ctx, memId, HubSettings(ctx).let { x -> x.pairing?.takeIf { x.enabled }?.let { HubClient(it) } }, "guest", sender)
+                if (!inConversation(chat)) mem.history(ctx, memId, HubSettings(ctx).let { x -> x.pairing?.takeIf { x.enabled }?.let { HubClient(it) } }, kind, wname)
             }
         }
         if (note != null) {

@@ -180,9 +180,11 @@ class HubClient(private val pairing: HubPairing) {
     data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean, val forPa: Boolean = true)
 
     suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null,
-                      continuing: Boolean = false): Result<GuestReply> = runCatching {
+                      continuing: Boolean = false, privateNotes: String = "", groupNotes: String = "",
+                      group: String? = null): Result<GuestReply> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history)
-            .put("status", status ?: "").put("continuing", continuing), readTimeoutMs = 45_000)
+            .put("status", status ?: "").put("continuing", continuing).put("private_notes", privateNotes)
+            .put("group_notes", groupNotes).put("group", group ?: ""), readTimeoutMs = 45_000)
         GuestReply(o.optString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"),
             o.optBoolean("for_pa", true))
     }
