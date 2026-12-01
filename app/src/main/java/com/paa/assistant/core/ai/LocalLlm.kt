@@ -563,6 +563,24 @@ Message (sent): "I already submitted it lol"
     }
 
     /** Greedy decoding: the engine's default session samples (temperature 0.8), which breaks the JSON. */
+    /** P5-T7: this run's time, the app's memory and the battery level, kept (numbers only) for the 🧠 card. */
+    private fun recordBench(ms: Long) = runCatching {
+        val am = context.getSystemService(android.app.ActivityManager::class.java)
+        val pss = am.getProcessMemoryInfo(intArrayOf(android.os.Process.myPid()))[0].totalPss / 1024
+        val bm = context.getSystemService(android.os.BatteryManager::class.java)
+        val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { !bm.isCharging && it in 0..100 }
+        val prefs = context.getSharedPreferences("model_bench", Context.MODE_PRIVATE)
+        val runs = (prefs.getString("runs", "") ?: "").split(";").filter { it.isNotBlank() }.takeLast(ModelBench.KEEP - 1) +
+            ModelBench.encode(ModelBench.Run(System.currentTimeMillis(), ms, pss, pct))
+        prefs.edit().putString("runs", runs.joinToString(";")).apply()
+    }
+
+    /** "120 runs · median 18.2s · p90 31.0s · peak 1450 MB · ~3.1% battery/100 msgs", or null before the first run. */
+    fun benchSummary(): String? = ModelBench.summarize(
+        (context.getSharedPreferences("model_bench", Context.MODE_PRIVATE).getString("runs", "") ?: "")
+            .split(";").mapNotNull { ModelBench.decode(it) }
+    )?.text()
+
     /** Timing of the last model run, for the 🧠 card ("prompt 1480 tokens · 52 s"). */
     @Volatile var lastStats: String = "-"
         private set
@@ -599,6 +617,7 @@ Message (sent): "I already submitted it lol"
         } finally {
             lastStats = "prompt $tokens tokens${if (cached != null) " (prefix cached)" else ""} · ${(System.currentTimeMillis() - start) / 1000} s"
             Log.i(tag, "Local AI: $lastStats")
+            recordBench(System.currentTimeMillis() - start)
             // Closing while native generation still runs can crash: wait (bounded) for it to stop
             withContext(NonCancellable) {
                 withTimeoutOrNull(15_000) { while (future?.isDone == false) delay(100) }

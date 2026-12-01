@@ -69,7 +69,7 @@ task's commit. "Owner" tasks need the phone owner; "Agent" tasks the AI model do
 - [ ] P5-T4 Expense classifier model (optional)
 - [ ] P5-T5 Generic screen agent
 - [~] P5-T6 Personal memory — PersonalMemory (verified on the phone 2026-12-01 via DEBUG_INJECT --es command: remember, recall, forget; remember / yaad rakhna, what do you remember, forget X, keyword retrieval); facts handled on the phone (no cloud round trip); cloud questions get only relevant facts and never secrets; locked/hands-free recall hides secrets; "Forget all" (two taps) really deletes; 3 tests. Phone check pending
-- [ ] P5-T7 Shadow testing + benchmark
+- [~] P5-T7 Shadow testing + benchmark — benchmark done: ModelBench keeps the last 200 runs (time, app PSS, battery level; numbers only) and the 🧠 card shows median/p90 time, peak MB, battery per 100 msgs (1 test). Shadow mode not built: the phone can hold only one 4-bit model, so candidates are compared on the laptop (private real set, hourly runner) instead
 - [ ] P5-T8 Efficiency passes
 - [ ] Phase 5 exit check
 

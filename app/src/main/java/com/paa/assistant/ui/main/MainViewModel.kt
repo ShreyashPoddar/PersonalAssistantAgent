@@ -51,6 +51,7 @@ class MainViewModel @Inject constructor(
     val aiResponse: StateFlow<String?> = _aiResponse.asStateFlow()
 
     fun aiStats(): String = localLlm.lastStats
+    fun aiBench(): String? = localLlm.benchSummary()
 
     // ── VOICE LOCK ENROLMENT ──────────────────────────────────────────────────
 

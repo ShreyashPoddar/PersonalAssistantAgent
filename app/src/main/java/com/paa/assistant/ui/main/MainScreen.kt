@@ -415,6 +415,8 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                             }
                             // Speed of the last on-device AI run (prompt size and time), to measure improvements
                             Text("⚙️ Last AI run: ${viewModel.aiStats()} · ${viewModel.memoryMb()} MB used", color = textSecondary, fontSize = 11.sp)
+                            // P5-T7: the model over its last 200 runs (numbers only)
+                            viewModel.aiBench()?.let { Text("📊 $it", color = textSecondary, fontSize = 11.sp) }
                         }
                         TextButton(
                             onClick = { com.paa.assistant.services.CallAudioProbeService.start(context) },
