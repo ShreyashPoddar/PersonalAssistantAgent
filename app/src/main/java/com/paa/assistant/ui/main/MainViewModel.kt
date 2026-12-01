@@ -390,7 +390,8 @@ class MainViewModel @Inject constructor(
             return
         }
         // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
-        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null) {
+        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null ||
+            com.paa.assistant.core.skills.GuestCalls.parseRedirect(trimmed) != null) {
             viewModelScope.launch {
                 _aiResponse.value = com.paa.assistant.core.skills.CallCommands.handle(repository.context, trimmed) { a ->
                     executor.submit(a, com.paa.assistant.core.agent.CommandSource.OWNER_UI) } ?: return@launch

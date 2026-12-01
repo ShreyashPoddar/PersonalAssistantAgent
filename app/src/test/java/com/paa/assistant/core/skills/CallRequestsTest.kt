@@ -51,4 +51,10 @@ class CallRequestsTest {
         assertEquals(false, CallRequests.parseAllowAll("stop AI calls to everyone"))
         assertNull(CallRequests.parseAllowAll("allow AI calls to Rahul"))
     }
+
+    @Test fun `call-back redirects`() {
+        assertEquals("Asha Work" to "Asha Home", GuestCalls.parseRedirect("when Asha Work asks to call, call Asha Home"))
+        assertEquals("Ravi" to "Ravi 2", GuestCalls.parseRedirect("If Ravi says call me, call Ravi 2 instead."))
+        assertNull(GuestCalls.parseRedirect("call Ravi"))
+    }
 }

@@ -156,6 +156,13 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
             return
         }
+        // --es redirect_cmd "when X asks to call, call Y": the owner's call-back redirect (names stay on the phone)
+        intent.getStringExtra("redirect_cmd")?.let { cmd ->
+            val r = com.paa.assistant.core.skills.GuestCalls.parseRedirect(cmd)
+            if (r != null) com.paa.assistant.core.skills.GuestCalls.setRedirect(context, r.first, r.second)
+            java.io.File(context.filesDir, "powers.txt").writeText(if (r != null) "redirect set" else "redirect not understood")
+            return
+        }
         // --ez powers_up true: what the "PAA powers" tile does → files/powers.txt
         if (intent.getBooleanExtra("powers_up", false)) {
             CoroutineScope(Dispatchers.IO).launch {

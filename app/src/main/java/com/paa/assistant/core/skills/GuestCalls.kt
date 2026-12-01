@@ -34,7 +34,13 @@ object GuestCalls {
         if (onCall(ctx, am) || PhoneCallAgent.active) return "the phone is busy on a call"
         val contact = CallRequests.findContact(ctx, chat)
         if (contact == null || !contact.first.equals(chat, ignoreCase = true)) return "I can only call saved contacts"
-        val (name, number) = contact
+        // Owner's per-person rule: call this person back on another saved contact (e.g. their other number)
+        val target = redirect(ctx, chat)?.let { alt ->
+            CallRequests.findContact(ctx, alt)?.takeIf { it.first.equals(alt, ignoreCase = true) }
+                ?: return "their other number isn't saved"
+        } ?: contact
+        val name = contact.first
+        val number = target.second
         val p = ctx.getSharedPreferences("paa_guest_calls", Context.MODE_PRIVATE)
         val day = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
         val personKey = "n_${day}_${CallRequests.key(name).hashCode()}"
@@ -54,6 +60,20 @@ object GuestCalls {
             notify(ctx, "📞 PAA called $name (they asked)", o.text)
         }
         return null
+    }
+
+    // ── owner's call-back redirects ("when X asks, call Y"): kept on the phone only ──
+    private fun redirects(ctx: Context) = ctx.getSharedPreferences("paa_guest_calls", Context.MODE_PRIVATE)
+    fun redirect(ctx: Context, who: String): String? = redirects(ctx).getString("to_" + CallRequests.key(who), null)
+    fun setRedirect(ctx: Context, who: String, to: String?) = redirects(ctx).edit().apply {
+        if (to.isNullOrBlank()) remove("to_" + CallRequests.key(who)) else putString("to_" + CallRequests.key(who), to.trim())
+    }.apply()
+
+    /** "when Ahana asks to call, call Alo" / "if Ravi says call me, call Ravi Office" → (who, to). */
+    fun parseRedirect(text: String): Pair<String, String>? {
+        val m = Regex("^(?:when|if) (.{2,40}?) (?:asks?|says?|messages?|wants?)(?: (?:me|you|pa|paa))?(?: to)? (?:to )?call(?: (?:me|her|him|them))?,? (?:then )?call (.{2,40}?)(?: instead)?$",
+            RegexOption.IGNORE_CASE).matchEntire(text.trim().trimEnd('.', '!')) ?: return null
+        return m.groupValues[1].trim() to m.groupValues[2].trim()
     }
 
     /** A real call in progress (the phone's call system), not just the audio mode some app may hold. */
