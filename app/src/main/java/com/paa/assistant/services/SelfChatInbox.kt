@@ -39,10 +39,14 @@ class SelfChatInbox @Inject constructor(
             recent[key] = now
         }
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
-        com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->
+        val a = CommandBrain.ask(ctx, t)
+        if (a == null) com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->   // laptop unreachable: phone rule
             respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
         }
-        val a = CommandBrain.ask(ctx, t)
+        if (a != null && a.intent in setOf("ring_me", "remember", "forget", "recall", "ai_calls_allow")) {
+            com.paa.assistant.core.router.BrainExtras.handle(ctx, a, repository) {
+                com.paa.assistant.core.agent.ActionResult(false, "That needs your confirmation on the phone.") }?.let { respond(it); return }
+        }
         val reply: String? = when {
             a == null -> null
             a.intent == "task_add" && a.title != null -> {

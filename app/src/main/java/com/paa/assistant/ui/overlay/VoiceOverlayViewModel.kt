@@ -272,12 +272,13 @@ class VoiceOverlayViewModel @Inject constructor(
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
         // "call me at 7 and remind me to study": PAA rings the owner at that time
-        com.paa.assistant.core.skills.RingMe.parse(input)?.let { rest ->
+        if (skipBrain || localOnly) com.paa.assistant.core.skills.RingMe.parse(input)?.let { rest ->
             viewModelScope.launch { deliverResponse(com.paa.assistant.core.skills.RingMe.schedule(repository.context, repository, rest)) }
             return
         }
         // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
-        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(input) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(input) != null ||
+        // AI calls / allow list via phone rules only when the laptop's AI didn't handle it (redirects stay rule-based)
+        if ((skipBrain || localOnly) && (com.paa.assistant.core.skills.CallRequests.parseAiCall(input) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(input) != null) ||
             com.paa.assistant.core.skills.GuestCalls.parseRedirect(input) != null) {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             viewModelScope.launch {
@@ -287,7 +288,7 @@ class VoiceOverlayViewModel @Inject constructor(
             return
         }
         // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
-        if (com.paa.assistant.core.brain.PersonalMemory.parse(input) != null) {
+        if ((skipBrain || localOnly) && com.paa.assistant.core.brain.PersonalMemory.parse(input) != null) {
             val reveal = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified
             viewModelScope.launch { repository.memoryCommand(input, reveal)?.let { deliverResponse(it) } }
             return
@@ -517,6 +518,9 @@ class VoiceOverlayViewModel @Inject constructor(
     }
 
     private suspend fun runBrain(a: com.paa.assistant.core.router.CommandBrain.Act, raw: String): Boolean {
+        // AI calls, call-me, memory, allow list: understood by the laptop's AI first (owner's rule)
+        com.paa.assistant.core.router.BrainExtras.handle(repository.context, a, repository) { x ->
+            executor.submit(x, com.paa.assistant.core.agent.CommandSource.OWNER_VOICE) }?.let { deliverResponse(it); return true }
         val B = com.paa.assistant.core.router.CommandBrain
         val ctx = repository.context
         val say: (String) -> kotlin.Unit = { msg -> viewModelScope.launch { deliverResponse(msg) } }

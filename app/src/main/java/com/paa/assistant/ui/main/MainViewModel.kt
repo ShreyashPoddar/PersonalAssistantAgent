@@ -393,12 +393,13 @@ class MainViewModel @Inject constructor(
             return
         }
         // "call me at 7 and remind me to study": PAA rings the owner at that time
-        com.paa.assistant.core.skills.RingMe.parse(trimmed)?.let { rest ->
+        if (skipBrain) com.paa.assistant.core.skills.RingMe.parse(trimmed)?.let { rest ->
             viewModelScope.launch { _aiResponse.value = com.paa.assistant.core.skills.RingMe.schedule(repository.context, repository, rest) }
             return
         }
         // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
-        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null ||
+        // AI calls / allow list via phone rules only when the laptop's AI didn't handle it (redirects stay rule-based)
+        if (skipBrain && (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null) ||
             com.paa.assistant.core.skills.GuestCalls.parseRedirect(trimmed) != null) {
             viewModelScope.launch {
                 _aiResponse.value = com.paa.assistant.core.skills.CallCommands.handle(repository.context, trimmed) { a ->
@@ -407,7 +408,7 @@ class MainViewModel @Inject constructor(
             return
         }
         // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
-        if (com.paa.assistant.core.brain.PersonalMemory.parse(trimmed) != null) {
+        if (skipBrain && com.paa.assistant.core.brain.PersonalMemory.parse(trimmed) != null) {
             viewModelScope.launch { repository.memoryCommand(trimmed)?.let { _aiResponse.value = it } }
             return
         }
@@ -519,6 +520,9 @@ class MainViewModel @Inject constructor(
 
     /** Runs a brain action with this screen's handlers; false = let the rules handle the command. */
     private suspend fun runBrain(a: com.paa.assistant.core.router.CommandBrain.Act, raw: String): Boolean {
+        // AI calls, call-me, memory, allow list: understood by the laptop's AI first (owner's rule)
+        com.paa.assistant.core.router.BrainExtras.handle(repository.context, a, repository) { x ->
+            executor.submit(x, com.paa.assistant.core.agent.CommandSource.OWNER_UI) }?.let { _aiResponse.value = it; return true }
         val B = com.paa.assistant.core.router.CommandBrain
         val ctx = repository.context
         B.toLocal(a, raw)?.let { _aiResponse.value = executeLocally(it); return true }

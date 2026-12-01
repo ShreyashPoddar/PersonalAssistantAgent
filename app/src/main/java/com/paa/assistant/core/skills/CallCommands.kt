@@ -21,6 +21,12 @@ object CallCommands {
             return if (on) "Okay: PAA may make AI calls to $who (each one still needs your fingerprint)." else "Okay: no AI calls to $who."
         }
         val ai = CallRequests.parseAiCall(text) ?: return null
+        return aiCall(ctx, ai.who, ai.brief, submit)
+    }
+
+    /** An AI call to [who] with [brief] (from the laptop's AI or the phone's rules). */
+    suspend fun aiCall(ctx: Context, whoIn: String, briefIn: String, submit: suspend (Action) -> ActionResult): String {
+        val ai = CallRequests.AiCall(whoIn.trim().removePrefix("my ").trim(), briefIn.trim())
         if (!CallRequests.mayAiCall(ctx, ai.who))
             return "${ai.who} isn't on your AI-call list yet. Say \"allow AI calls to ${ai.who}\" first, or give me the number."
         val (name, number) = CallRequests.findContact(ctx, ai.who)

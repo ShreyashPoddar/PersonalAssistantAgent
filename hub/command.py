@@ -13,7 +13,7 @@ import urllib.request
 
 INTENTS = ["task_add", "task_complete", "task_delete", "tasks_delete_all", "tasks_complete_all", "tasks_list",
            "shop_buy", "shop_compare", "shop_add_compared", "shop_order_cod", "alarm", "message", "call", "email",
-           "web_question", "ask_phone", "other"]
+           "web_question", "ask_phone", "ai_call", "ring_me", "remember", "forget", "recall", "ai_calls_allow", "other"]
 APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "food", "all", "none"]
 
 SCHEMA = {
@@ -43,7 +43,8 @@ Return ONE action as JSON. Fill fields that don't apply with null ([] for items,
 intents:
 - task_add: remember / remind / add a to-do ("kal 5 baje doctor appointment yaad dilana", "add buy milk to my tasks"). title = short English task; when = date/time if said.
 - task_complete: one task is done ("doodh wala kaam ho gaya", "mark the report as done"). title = which task.
-- task_delete: remove ONE task ("delete the dentist task").
+- task_delete: remove/cancel ONE task or reminder ("delete the dentist task", "cancel my call mom reminder" — a reminder
+  ABOUT calling is a task, not a call).
 - tasks_delete_all: remove/clear ALL tasks ("remove all tasks", "saare tasks hata do", "clear my list"). scope = "chat" if only the ones from chats/WhatsApp, "today" if only today's, else "all".
 - tasks_complete_all: mark all done ("sab kaam ho gaye").
 - tasks_list: what's pending / today's agenda ("aaj kya kya karna hai", "show my tasks"). when = the day asked about, if any.
@@ -61,10 +62,23 @@ intents:
   them; turn instructions into the message itself ("wish him happy birthday" → "Happy birthday Rahul! 🎉", "ask if
   she's coming tonight" → "Are you coming tonight?", "usse pucho kal free hai kya" → "Kal free ho kya?"; "tell her I'll call her later" → "I'll call you later").
   Address the person directly (him/her/use → you/aap/tum). Never add facts.
-- call: call someone. contact.
+- call: a normal phone call that the OWNER will talk on himself ("call Rahul", "papa ko phone lagao"). contact.
+- ai_call: PAA (an AI) should phone someone and talk FOR the owner — the command says what to tell/ask/do on the call
+  ("call Rahul and tell him I'm late", "call the shop and ask if they're open", "Stuti di ko call karke bolo main aa
+  raha hoon", "call di and introduce yourself"). contact = who; body = what PAA should say/ask/do, in the owner's words.
+- ring_me: PAA should call/ring the OWNER himself at a time ("call me at 7 and remind me to study", "wake me up at 6
+  by calling", "mujhe 9 baje call karke yaad dilana", "mujhe kal subah 6 baje call karke uthana"). when = the time;
+  title = what to remind him of (or "Wake up").
+- remember: store a personal fact about the owner, not a to-do ("remember that my wifi password is …", "yaad rakhna
+  mera roll number 42 hai", "remember my bike number is …"). body = the fact, as told.
+- forget: delete a stored fact ("forget my wifi password"). body = which fact.
+- recall: what PAA remembers about something the owner told it ("what do you remember about my bike", "mera roll
+  number kya hai?"). body = the topic.
+- ai_calls_allow: allow/stop AI calls to someone or everyone ("allow AI calls to Rahul", "stop AI calls to everyone").
+  contact = name or "everyone"; body = "allow" or "stop".
 - email: write an email. contact (address or name), body.
 - web_question: general knowledge, news, weather, facts, explanations.
-- other: anything else (app settings, chit-chat, unclear).
+- other: anything else (app settings, chit-chat with PAA, unclear).
 Shopping items: query = product as an Indian grocery app names it, in English (doodh -> milk, chini -> sugar, lal mirch powder -> red chilli powder, haldi -> turmeric powder, pyaz -> onion, aloo -> potato, anda -> eggs, dahi -> curd, makhan -> butter, safed matar -> white peas, kabuli chana -> kabuli chana); leave out words like "wherever it's cheapest". amount+unit = pack size (aadha kilo = 500 g, pav kilo = 250 g, 1 litre = 1000 ml, 6 ande = 6 pc); brand only if named; count = number of packs (do = 2).
 Times: resolve against Now (given) into "YYYY-MM-DD HH:MM" (24 h); "kal" = tomorrow unless clearly past; "subah" morning, "shaam" evening, "raat" night."""
 
@@ -85,6 +99,14 @@ EXAMPLES = [
      {"intent": "web_question"}),
     ("Now: Monday 2026-11-30 18:00\nCommand: Rahul ne trip ke baare mein kya bola tha?",
      {"intent": "ask_phone"}),
+    ("Now: Monday 2026-11-30 18:00\nCommand: call Stuti di and ask if she's coming for dinner",
+     {"intent": "ai_call", "contact": "Stuti di", "body": "ask if she's coming for dinner"}),
+    ("Now: Monday 2026-11-30 18:00\nCommand: call me at 7 and remind me to study",
+     {"intent": "ring_me", "title": "Study", "when": "2026-11-30 19:00"}),
+    ("Now: Monday 2026-11-30 18:00\nCommand: remember that my locker code is 4412",
+     {"intent": "remember", "body": "my locker code is 4412"}),
+    ("Now: Monday 2026-11-30 18:00\nCommand: call papa",
+     {"intent": "call", "contact": "papa"}),
 ]
 
 
