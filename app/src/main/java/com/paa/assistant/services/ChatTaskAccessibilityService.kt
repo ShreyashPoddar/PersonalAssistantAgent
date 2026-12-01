@@ -29,6 +29,7 @@ import javax.inject.Inject
 class ChatTaskAccessibilityService : AccessibilityService() {
 
     @Inject lateinit var processor: ChatMessageProcessor
+    @Inject lateinit var guestChat: GuestChat
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -180,6 +181,12 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             }
 
             val sender = if (isGroup) findText(bubble, "$pkg:id/name_in_group_tv") else chat
+            // "PA …" in the chat the owner has open (WhatsApp posts no notification then): PAA answers here
+            if (guestChat.wants(pkg, isGroup, text)) {
+                val who = sender ?: chat
+                scope.launch(Dispatchers.IO) { runCatching { guestChat.handle(pkg, chat, who, text) } }
+                if (guestChat.isPaaOnly(pkg)) continue
+            }
             val msg = ChatMessage(text, ChatApp.WHATSAPP, outgoing = false, chatName = chat, sender = sender, isGroup = isGroup, recentMessages = context)
             scope.launch { processor.process(msg) }
         }
@@ -244,6 +251,29 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         @Volatile private var running: ChatTaskAccessibilityService? = null
 
         fun isRunning() = running != null
+
+        /**
+         * Type [text] into the chat that is open on screen and send it — only when WhatsApp itself is in front, the
+         * open chat is [chat], and the owner's message box is empty (never touches their draft). Main thread.
+         */
+        fun replyInOpenChat(pkg: String, chat: String, text: String): Boolean {
+            val svc = running ?: return false
+            val root = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: return false
+            if (root.packageName?.toString() != pkg) return false
+            val open = svc.findText(root, "$pkg:id/conversation_contact_name") ?: return false
+            if (!open.equals(chat, ignoreCase = true)) return false
+            val box = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")?.firstOrNull() ?: return false
+            if (!box.text.isNullOrBlank() && box.text.toString() != box.hintText?.toString()) return false
+            val args = android.os.Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+            }
+            if (!box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
+            // the Send button appears once there is text: look again
+            val fresh = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: root
+            val send = SEND_IDS.firstNotNullOfOrNull { fresh.findAccessibilityNodeInfosByViewId("$pkg:id/$it")?.firstOrNull() }
+                ?: return false
+            return send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
 
         /**
          * P3-T2 screen flows driven through this service, one at a time on a background thread. Refuses flows for

@@ -11,6 +11,7 @@ import com.paa.assistant.data.models.TaskEntity
 import com.paa.assistant.data.repository.TaskRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +33,7 @@ class GuestChat @Inject constructor(
 ) {
     private val history = HashMap<String, ArrayDeque<Pair<String, String>>>()
     private val recent = HashMap<String, Long>()
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
@@ -52,15 +54,19 @@ class GuestChat @Inject constructor(
             recent[dupKey] = now
         }
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
-        fun send(reply: String): Boolean {
+        suspend fun send(reply: String): Boolean {
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
-                WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → $chat", pkg, counted = false)
+                WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → $chat", pkg, counted = false) ||
+                // the chat is open on screen (no notification): type it into that chat
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    ChatTaskAccessibilityService.replyInOpenChat(pkg, chat, reply)
+                }
             DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
             return ok
         }
         val owner = ownerChat(ctx)
         if (pkg == PAA_PKG && owner.isNotBlank() && chat.equals(owner, ignoreCase = true)) {
-            selfChat.handle(text) { reply -> send(reply) }
+            selfChat.handle(text) { reply -> bg.launch { send(reply) } }
             return
         }
         if (!underDailyLimit(chat)) return
