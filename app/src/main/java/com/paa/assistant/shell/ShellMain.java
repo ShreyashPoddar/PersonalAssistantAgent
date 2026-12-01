@@ -1,0 +1,169 @@
+package com.paa.assistant.shell;
+
+import android.content.AttributionSource;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioRecord;
+import android.media.AudioTrack;
+import android.os.Binder;
+import android.os.Bundle;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.Parcel;
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Method;
+
+/**
+ * PAA's "phone powers" helper. PAA starts it through its own wireless-adb connection (like Shizuku, but built in), so
+ * it runs as the adb shell user (uid 2000), which Android lets use phone-call audio (CALL_AUDIO_INTERCEPTION) — no root.
+ *
+ * It hands PAA a Binder (in a broadcast to PAA only; Android stamps the sender as the shell) and serves only calls
+ * whose uid is PAA's. It can only do these things:
+ *   PING              → version + audio mode
+ *   MUTE on/off       → the phone's microphone (so the room isn't heard during an AI call)
+ *   TAP source        → a pipe streaming the call's audio (8 kHz 16-bit mono PCM): 3 = other person, 2 = owner, 4 = both
+ *   SPEAK             → a pipe whose PCM is played into the call (the other person hears it)
+ *   HELLO binder      → PAA says it has the handle (stop re-sending until PAA's process dies)
+ * Nothing is stored; audio only passes through.
+ */
+public final class ShellMain {
+    static final int VERSION = 2;
+    static final int RATE = 8000;
+    static final String ACTION = "com.paa.assistant.POWERS_BINDER";
+    public static final int PING = 1, MUTE = 2, TAP = 3, SPEAK = 4, HELLO = 9;
+
+    static final class ShellContext extends ContextWrapper {
+        ShellContext(Context base) { super(base); }
+        @Override public String getPackageName() { return "com.android.shell"; }
+        @Override public String getOpPackageName() { return "com.android.shell"; }
+        @Override public AttributionSource getAttributionSource() {
+            return new AttributionSource.Builder(2000).setPackageName("com.android.shell").build();
+        }
+        @Override public Context getApplicationContext() { return this; }
+    }
+
+    static Context sys, ctx;
+    static AudioManager am;
+    static int allowedUid;
+    static String token;
+    static volatile boolean appHasBinder = false;
+
+    public static void main(String[] args) throws Exception {
+        allowedUid = Integer.parseInt(args[0]);
+        token = args.length > 1 ? args[1] : "";
+        Looper.prepareMainLooper();
+        Class<?> at = Class.forName("android.app.ActivityThread");
+        Object thread = at.getMethod("systemMain").invoke(null);
+        sys = (Context) at.getMethod("getSystemContext").invoke(thread);
+        ctx = new ShellContext(sys);
+        am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        final Powers powers = new Powers();
+        // Hand the Binder to PAA; repeat until PAA says it has it (and again whenever PAA's process restarts)
+        new Thread(() -> {
+            while (true) {
+                if (!appHasBinder) sendBinder(powers);
+                try { Thread.sleep(appHasBinder ? 60_000 : 3_000); } catch (InterruptedException e) { return; }
+            }
+        }).start();
+        Looper.loop();
+    }
+
+    static void sendBinder(IBinder b) {
+        try {
+            Bundle extras = new Bundle();
+            extras.putBinder("binder", b);
+            extras.putString("token", token);   // the secret PAA started us with: proves the Binder is ours
+            Intent i = new Intent(ACTION).setComponent(new ComponentName("com.paa.assistant",
+                    "com.paa.assistant.core.shell.PowersBinderReceiver")).putExtras(extras)
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | 0x01000000 /* FLAG_RECEIVER_INCLUDE_BACKGROUND */);
+            ctx.sendBroadcast(i);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    static final class Powers extends Binder {
+        @Override
+        protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws RemoteException {
+            if (Binder.getCallingUid() != allowedUid) return false;
+            try {
+                switch (code) {
+                    case PING:
+                        reply.writeInt(VERSION); reply.writeInt(am.getMode()); return true;
+                    case MUTE:
+                        am.setMicrophoneMute(data.readInt() == 1); reply.writeInt(1); return true;
+                    case TAP: {
+                        int src = data.readInt();
+                        ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
+                        new Thread(() -> tap(src, p[1])).start();
+                        reply.writeInt(1); p[0].writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                        return true;
+                    }
+                    case SPEAK: {
+                        ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
+                        new Thread(() -> speak(p[0])).start();
+                        reply.writeInt(1); p[1].writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                        return true;
+                    }
+                    case HELLO: {
+                        IBinder app = data.readStrongBinder();
+                        appHasBinder = true;
+                        if (app != null) app.linkToDeath(() -> appHasBinder = false, 0);
+                        reply.writeInt(1); return true;
+                    }
+                }
+            } catch (Throwable t) {
+                reply.writeInt(0);
+                return true;
+            }
+            return super.onTransact(code, data, reply, flags);
+        }
+    }
+
+    static void tap(int source, ParcelFileDescriptor w) {
+        AudioRecord r = null;
+        try (FileOutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(w)) {
+            AudioFormat fmt = new AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
+            r = new AudioRecord.Builder().setContext(ctx).setAudioSource(source).setAudioFormat(fmt)
+                    .setBufferSizeInBytes(RATE * 2).build();
+            if (r.getState() != AudioRecord.STATE_INITIALIZED) return;
+            byte[] buf = new byte[320];   // 20 ms
+            r.startRecording();
+            while (true) {
+                int n = r.read(buf, 0, buf.length);
+                if (n < 0) break;
+                out.write(buf, 0, n);     // fails once PAA closes its end
+            }
+        } catch (IOException ignored) {
+        } finally {
+            if (r != null) { try { r.stop(); } catch (Throwable ignored) {} r.release(); }
+        }
+    }
+
+    static void speak(ParcelFileDescriptor rd) {
+        AudioTrack t = null;
+        try (FileInputStream in = new ParcelFileDescriptor.AutoCloseInputStream(rd)) {
+            AudioFormat fmt = new AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
+            Method m = AudioManager.class.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat.class);
+            t = (AudioTrack) m.invoke(am, fmt);
+            byte[] buf = new byte[1600];
+            t.play();
+            int n;
+            while ((n = in.read(buf)) > 0) t.write(buf, 0, n);
+            Thread.sleep(300);
+        } catch (Throwable ignored) {
+        } finally {
+            if (t != null) { try { t.stop(); } catch (Throwable ignored) {} t.release(); }
+        }
+    }
+}

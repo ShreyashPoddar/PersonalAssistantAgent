@@ -168,7 +168,11 @@ dependencies {
     // Reading Kaggle's .tar.gz model downloads reliably
     implementation("org.apache.commons:commons-compress:1.28.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")   // voice lock: WeSpeaker speaker model on the phone   // bank statement PDFs: text + password, on the phone only
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")   // voice lock: WeSpeaker speaker model on the phone
+    // Phone powers (call audio via the shell user, no root): built-in wireless-adb client — GPL-3.0+/Apache-2.0
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
 
     // SQLCipher encrypted Room database
     implementation(libs.sqlcipher.android)

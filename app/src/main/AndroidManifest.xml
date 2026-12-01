@@ -18,6 +18,9 @@
     <!-- Ask-my-phone: "who called me yesterday" (owner grants it; read on the phone only) -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <!-- Granted by PAA itself over its own adb pairing (owner's one-time setup): lets the "PAA powers" tile turn
+         Wireless debugging and PAA's accessibility on after a restart. Never granted otherwise. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- CallSkill: place a call directly (else it opens the dialer) -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- SOS (P1-T9): location SMS to the owner's chosen contacts -->
@@ -151,6 +154,23 @@
                 <action android:name="android.speech.RecognitionService" />
             </intent-filter>
         </service>
+
+        <!-- ====== PAA POWERS (built-in Shizuku: call audio via the adb shell user) ====== -->
+        <service
+            android:name=".services.PowersTileService"
+            android:exported="true"
+            android:label="PAA powers"
+            android:icon="@drawable/ic_mic"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".core.shell.PowersSetup$PairCodeReceiver" android:exported="false" />
+        <!-- The helper (adb shell user) hands over its Binder here; a secret token proves it's PAA's own helper -->
+        <receiver android:name=".core.shell.PowersBinderReceiver" android:exported="true">
+            <intent-filter><action android:name="com.paa.assistant.POWERS_BINDER" /></intent-filter>
+        </receiver>
 
         <!-- ====== QUICK SETTINGS TILE ====== -->
         <service

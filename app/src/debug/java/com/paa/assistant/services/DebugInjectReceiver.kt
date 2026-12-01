@@ -150,6 +150,19 @@ class DebugInjectReceiver : BroadcastReceiver() {
             }
             return
         }
+        // --ez powers_ping true: can PAA reach its shell helper? → files/powers.txt
+        if (intent.getBooleanExtra("powers_ping", false)) {
+            CoroutineScope(Dispatchers.IO).launch {
+                // --es powers_token X (debug): accept a helper started by hand from the laptop with this secret
+                intent.getStringExtra("powers_token")?.let {
+                    context.getSharedPreferences("paa_powers", android.content.Context.MODE_PRIVATE).edit().putString("token", it).commit()
+                }
+                var ok = false
+                repeat(20) { if (!ok) { ok = com.paa.assistant.core.shell.PhonePowers.helperAlive(context); if (!ok) Thread.sleep(500) } }
+                java.io.File(context.filesDir, "powers.txt").writeText("helper=$ok paired=${com.paa.assistant.core.shell.PhonePowers.isPaired(context)}")
+            }
+            return
+        }
         // --ez call_probe true: arm the call-audio test (same as the 📞 button; open PAA first so it may use the mic)
         if (intent.getBooleanExtra("call_probe", false)) { CallAudioProbeService.start(context); return }
         // --ez mic_test true: loudness of each microphone source (phone's speaker says a sentence) → files/mic_test.json
