@@ -204,6 +204,26 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
         },
         bottomBar = {
           Column {
+            // ── PAA'S REPLY: right above the typing bar, so it's always in view (it used to sit at the top of the
+            //    list, off-screen whenever the page was scrolled) ──
+            if (aiResponse != null || isProcessing) {
+                Surface(color = Color(0xFF26184C), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+                        Text("🤖", fontSize = 18.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(
+                            modifier = Modifier.weight(1f).heightIn(max = 220.dp)
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                        ) {
+                            Text("PAA", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(if (isProcessing && aiResponse == null) "Thinking…" else aiResponse ?: "", color = textPrimary, fontSize = 14.sp)
+                        }
+                        if (aiResponse != null) IconButton(onClick = { viewModel.clearAiResponse() }, modifier = Modifier.size(24.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = textSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
             // ── TEXT INPUT PROMPT BAR ─────────────────────────────────────────
             Surface(
                 color = surfaceColor,
@@ -299,35 +319,6 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             item { SosCard(surfaceColor, textPrimary, textSecondary) }
             }
 
-            // ── AI RESPONSE BANNER ────────────────────────────────────────────
-            if (aiResponse != null) {
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color(0xFF26184C),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Text("🤖", fontSize = 20.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("PAA Assistant", color = accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Spacer(Modifier.height(2.dp))
-                                Text(aiResponse ?: "", color = textPrimary, fontSize = 14.sp)
-                            }
-                            IconButton(
-                                onClick = { viewModel.clearAiResponse() },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = "Dismiss", tint = textSecondary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
 
             if (tab == 1) {
             // ── ON-DEVICE AI SETUP ────────────────────────────────────────────
