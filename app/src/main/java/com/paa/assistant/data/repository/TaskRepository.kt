@@ -223,6 +223,35 @@ class TaskRepository @Inject constructor(
     suspend fun getRecentFacts(limit: Int = 20): List<String> =
         memoryDao.getRecentFacts(limit).map { it.factContent }
 
+    private suspend fun facts() = memoryDao.allFacts().map { com.paa.assistant.core.brain.PersonalMemory.Fact(it.id, it.keyTopic, it.factContent) }
+
+    /** Facts to send with a cloud question: relevant first, never secrets (P5-T6). */
+    suspend fun factsForCloud(query: String, k: Int = 8): List<String> =
+        com.paa.assistant.core.brain.PersonalMemory.forCloud(facts(), query, k)
+
+    /** "Forget all" in the memory card: really deletes every fact. */
+    suspend fun deleteAllFacts() = memoryDao.deleteAllFacts()
+
+    /** "remember that …" / "what do you remember about …" / "forget …", handled on the phone; null = not one. */
+    suspend fun memoryCommand(text: String, revealSecrets: Boolean = true): String? {
+        val pm = com.paa.assistant.core.brain.PersonalMemory
+        return when (val c = pm.parse(text) ?: return null) {
+            is com.paa.assistant.core.brain.PersonalMemory.Command.Remember -> {
+                saveFact(c.topic, c.content)
+                "Okay, I'll remember that." + if (c.topic == "Secrets") " It stays on this phone and is never sent to the cloud." else ""
+            }
+            is com.paa.assistant.core.brain.PersonalMemory.Command.Recall ->   // secrets aren't read out to whoever is near a locked phone
+                pm.recallText(if (revealSecrets) facts() else pm.cloudSafe(facts()), c.about)
+            is com.paa.assistant.core.brain.PersonalMemory.Command.Forget -> {
+                val f = pm.relevant(facts(), c.about, 1).firstOrNull() ?: return "I don't remember anything about ${c.about}."
+                memoryDao.deleteFact(f.id)
+                "Forgotten: ${f.content}"
+            }
+            com.paa.assistant.core.brain.PersonalMemory.Command.ForgetAll ->
+                "To forget everything, tap \"Forget all\" in the memory card — I ask there so it can't happen by mistake."
+        }
+    }
+
     fun observeAllFacts(): Flow<List<MemoryFactEntity>> = memoryDao.observeAllFacts()
 
     fun observeAllFiles(): Flow<List<com.paa.assistant.data.models.FileIndexEntity>> =

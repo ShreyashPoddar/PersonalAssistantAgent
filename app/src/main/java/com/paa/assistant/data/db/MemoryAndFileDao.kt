@@ -16,6 +16,12 @@ interface MemoryDao {
     @Query("DELETE FROM memory_facts WHERE id = :id")
     suspend fun deleteFact(id: Long)
 
+    @Query("DELETE FROM memory_facts")
+    suspend fun deleteAllFacts()
+
+    @Query("SELECT * FROM memory_facts ORDER BY lastReferencedAt DESC")
+    suspend fun allFacts(): List<MemoryFactEntity>
+
     @Query("SELECT * FROM memory_facts ORDER BY lastReferencedAt DESC")
     fun observeAllFacts(): Flow<List<MemoryFactEntity>>
 

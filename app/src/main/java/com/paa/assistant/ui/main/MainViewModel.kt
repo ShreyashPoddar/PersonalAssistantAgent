@@ -291,6 +291,11 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    /** "Forget all" (after the owner confirmed in the memory card): every fact is deleted for real. */
+    fun deleteAllFacts() {
+        viewModelScope.launch { repository.deleteAllFacts() }
+    }
+
     fun deleteFact(factId: Long) {
         viewModelScope.launch {
             repository.deleteFact(factId)
@@ -375,6 +380,11 @@ class MainViewModel @Inject constructor(
             _aiResponse.value = it
             return
         }
+        // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
+        if (com.paa.assistant.core.brain.PersonalMemory.parse(trimmed) != null) {
+            viewModelScope.launch { repository.memoryCommand(trimmed)?.let { _aiResponse.value = it } }
+            return
+        }
         // The command brain (laptop model) reads it first; what it can't run goes through the rules below
         if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(trimmed)) {
             viewModelScope.launch {
@@ -417,7 +427,7 @@ class MainViewModel @Inject constructor(
                         _aiResponse.value = response
                     }
                     is ExecutionRoute.CloudEscalation -> {
-                        val memoryFacts = repository.getRecentFacts(10)
+                        val memoryFacts = repository.factsForCloud(trimmed)
                         // Chat-derived tasks never leave the device
                         val upcomingTasks = PrivacyGuard.cloudSafe(repository.getUpcomingTasks(5))
                         val taskContext = if (upcomingTasks.isNotEmpty()) {

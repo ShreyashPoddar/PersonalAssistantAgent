@@ -158,7 +158,7 @@ class VoiceOverlayViewModel @Inject constructor(
                 val bytes = storageManager.readFileBytes(uri)
                 if (bytes != null) {
                     val prompt = "Analyze this shared file from WhatsApp ($filename). Summarize key details and extract any actionable tasks, deadlines, or dates."
-                    val memoryFacts = repository.getRecentFacts(10)
+                    val memoryFacts = repository.factsForCloud(filename)
                     val response = geminiClient.sendFileQuery(prompt, bytes, mime, memoryFacts)
                     response.toolCall?.let { executeGeminiToolCall(it) }
                     deliverResponse(response.spokenText)
@@ -270,6 +270,12 @@ class VoiceOverlayViewModel @Inject constructor(
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
+        // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
+        if (com.paa.assistant.core.brain.PersonalMemory.parse(input) != null) {
+            val reveal = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified
+            viewModelScope.launch { repository.memoryCommand(input, reveal)?.let { deliverResponse(it) } }
+            return
+        }
         // The command brain (laptop model) reads it first; what it can't run goes through the rules below
         if (!localOnly && !skipBrain && !com.paa.assistant.core.shop.Shopper.hasPending() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(input)) {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
@@ -428,7 +434,7 @@ class VoiceOverlayViewModel @Inject constructor(
                 }
                 is ExecutionRoute.CloudEscalation -> {
                     Log.i(tag, "Cloud escalation: ${route.reason}")
-                    val memoryFacts = repository.getRecentFacts(10)
+                    val memoryFacts = repository.factsForCloud(input)
                     // Chat-derived tasks never leave the device
                     val upcomingTasks = PrivacyGuard.cloudSafe(repository.getUpcomingTasks(5))
                     val taskSummary = if (upcomingTasks.isNotEmpty()) {

@@ -1048,7 +1048,8 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
             },
             onDeleteFact = { factId ->
                 viewModel.deleteFact(factId)
-            }
+            },
+            onForgetAll = { viewModel.deleteAllFacts() }
         )
     }
 
@@ -1382,9 +1383,11 @@ private fun MemoryGraphDialog(
     onDismiss: () -> Unit,
     memoryFacts: List<MemoryFactEntity>,
     onAddFact: (String, String) -> Unit,
-    onDeleteFact: (Long) -> Unit
+    onDeleteFact: (Long) -> Unit,
+    onForgetAll: () -> Unit = {}
 ) {
     var newTopic by remember { mutableStateOf("") }
+    var confirmForget by remember { mutableStateOf(false) }
     var newContent by remember { mutableStateOf("") }
 
     AlertDialog(
@@ -1473,6 +1476,14 @@ private fun MemoryGraphDialog(
                         modifier = Modifier.padding(vertical = 12.dp)
                     )
                 } else {
+                    // Forget all: a second tap confirms, then every fact is deleted (not hidden)
+                    TextButton(
+                        onClick = { if (confirmForget) { onForgetAll(); confirmForget = false } else confirmForget = true },
+                        modifier = Modifier.align(Alignment.End)
+                    ) {
+                        Text(if (confirmForget) "Tap again to delete all ${memoryFacts.size} facts" else "Forget all",
+                            color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
                     memoryFacts.forEach { fact ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
