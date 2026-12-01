@@ -234,6 +234,9 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     import shop
                     for it in act["items"]:
                         it["query"] = shop.clean_query(it["query"])
+                    if act.get("app") in ("zomato", "food"):   # boot the Zomato emulator while the phone sends /shop
+                        import zomato
+                        zomato.prewarm()
                 return self._send(200, act)
             if self.path == "/shop/parse":   # {text} → shopping request understood by the laptop model (any phrasing/Hindi)
                 if not llm:
@@ -250,6 +253,9 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
                 if r and r["app"] == "none":
                     r["app"] = "all"        # buying with no shop named: the cheapest of all grocery shops
+                if r and r["app"] in ("zomato", "food"):
+                    import zomato
+                    zomato.prewarm()
                 return self._send(200, {"shopping": bool(r), **(r or {})})
             if self.path in ("/shop/order/preview", "/shop/order") and jobs is not None:
                 # {app} → what ordering would place; {app, total} → place it with cash on delivery (the phone sends this

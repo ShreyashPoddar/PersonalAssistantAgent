@@ -612,4 +612,11 @@ def _add_locked(z: Zomato, items: list[dict], rest: str, picked: dict, choices: 
             "picked": picked, "added": added, "choices": choices, "final": final}
 
 
+def prewarm() -> None:
+    """Start booting the emulator in the background (a Zomato / food request was just understood; the /shop call
+    follows a few seconds later). No-op when it's already up; the idle timer shuts it down if nothing comes."""
+    if not ZOMATO.emu.online():
+        threading.Thread(target=ZOMATO.emu.start, daemon=True, name="zomato-prewarm").start()
+
+
 ZOMATO = Zomato()
