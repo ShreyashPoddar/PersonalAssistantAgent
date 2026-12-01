@@ -546,6 +546,8 @@ def main():
         threading.Thread(target=Reader(inbox).run_forever, daemon=True).start()                          # WhatsApp Desktop (old app)
         threading.Thread(target=Reader(inbox, snapshot=wa_feed.main).run_forever, daemon=True).start()     # WhatsApp Web in Chrome
         threading.Thread(target=Reader(inbox, every=60, snapshot=wa_feed.archived).run_forever, daemon=True).start()  # its Archived list
+        import wa_desktop
+        wa_desktop.start(inbox, a.llm)   # new WhatsApp Desktop app: screen reading of the open chat (+ PA-reply fallback)
         print("WhatsApp reader on (chat list previews only — Desktop app and WhatsApp Web in Chrome; never opens a chat)")
     jobs = None
     if a.shop:

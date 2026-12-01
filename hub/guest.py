@@ -37,7 +37,14 @@ Reply as JSON: {{"reply": ..., "for_owner": ..., "wants_call": ...}}"""
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
 
 
+LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the laptop's WhatsApp reader uses it)
+
+
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40) -> dict:
+    global LAST_OWNER
+    if owner and owner != "the owner":
+        LAST_OWNER = owner
+    owner = owner or LAST_OWNER
     msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone")}]
     for h in (history or [])[-8:]:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})

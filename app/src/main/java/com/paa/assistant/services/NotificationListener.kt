@@ -85,6 +85,10 @@ class NotificationListener : NotificationListenerService() {
             if (last < after) { after = 0; prefs.edit().putLong("laptop_seq", 0).apply(); continue }  // hub restarted
             for (m in items) {
                 if (m.self) { runCatching { selfChat.handle(m.text) }; continue }   // "Message yourself" = PAA's inbox
+                // "PA …" seen on the laptop (e.g. a chat open in WhatsApp Desktop, where the phone gets no notification):
+                // the phone answers if it can (its notification); otherwise the laptop types PAA's reply as a fallback
+                if (guestChat.wants("com.whatsapp", m.group, m.text))
+                    scope.launch { runCatching { guestChat.handle("com.whatsapp", m.chat, if (m.group) m.sender ?: m.chat else m.chat, m.text) } }
                 val msg = ChatMessage(text = m.text, app = ChatApp.WHATSAPP, outgoing = false, chatName = m.chat,
                     sender = if (m.group) m.sender else m.chat, isGroup = m.group)
                 if (!processor.seenRecently(msg)) processor.process(msg)

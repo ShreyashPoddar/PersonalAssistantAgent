@@ -69,7 +69,15 @@ object PhoneCallAgent {
                 tts.close(); return@withContext Outcome("The call didn't start.", false)
             }
             PhonePowers.mute(true)
+            // Sound for the owner: only in earbuds/headphones; otherwise the phone stays (practically) silent
+            val earbuds = hasEarbuds(am)
+            val voiceTo = if (earbuds) PhonePowers.To.BOTH else PhonePowers.To.CALL
+            val oldVol = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
+            if (!earbuds) runCatching {
+                am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL), 0)
+            }
             val audio = PhonePowers.tap(3) ?: run {
+                if (!earbuds) runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, oldVol, 0) }
                 PhonePowers.mute(false); tts.close()
                 return@withContext Outcome("PAA powers aren't on, so PAA couldn't talk on the call. Tap the PAA powers tile.", false)
             }
@@ -78,7 +86,7 @@ object PhoneCallAgent {
                 // 1) wait for them to answer and say something ("hello?")
                 val greeting = line.utterance(WAIT_ANSWER_MS)
                 if (greeting == null || am.mode != AudioManager.MODE_IN_CALL) return@withContext Outcome("Nobody answered.", false)
-                speak(tts, opening)
+                speak(tts, opening, voiceTo)
                 line.drain()
                 // 2) conversation
                 val t0 = System.currentTimeMillis()
@@ -89,7 +97,7 @@ object PhoneCallAgent {
                     if (heard.isBlank()) continue
                     val r = hub.agentHear(id, heard).getOrNull() ?: break
                     result = r
-                    r.optString("say").takeIf { it.isNotBlank() }?.let { speak(tts, it); line.drain() }
+                    r.optString("say").takeIf { it.isNotBlank() }?.let { speak(tts, it, voiceTo); line.drain() }
                     if (r.optBoolean("done")) break
                 }
                 val outcome = result?.optString("outcome")?.takeIf { it.isNotBlank() && it != "null" }
@@ -97,11 +105,19 @@ object PhoneCallAgent {
                 Outcome(outcome, result?.optBoolean("success") == true)
             } finally {
                 runCatching { audio.close() }
+                if (!earbuds) runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, oldVol, 0) }
                 PhonePowers.mute(false)
                 tts.close()
                 hangUp(ctx)
             }
         }
+
+    /** Earbuds / headphones (Bluetooth, wired or USB) connected right now. */
+    fun hasEarbuds(am: AudioManager): Boolean = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+        it.type in setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET)
+    }
 
     @Suppress("DEPRECATION")
     private fun hangUp(ctx: Context) {
