@@ -272,7 +272,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
                     tr = [t for t in (b.get("transcript") or []) if isinstance(t, dict)][-60:]
                     return self._send(200, call_assist.assist(llm, str(b.get("owner") or ""), str(b.get("command") or ""), tr,
-                                                              str(b.get("now") or time.strftime("%A %Y-%m-%d %H:%M"))))
+                                                              str(b.get("now") or time.strftime("%A %Y-%m-%d %H:%M")),
+                                                              asker="other" if b.get("asker") == "other" else "owner"))
                 except ValueError:
                     return self._send(400, {"error": "bad json"})
                 except Exception as e:

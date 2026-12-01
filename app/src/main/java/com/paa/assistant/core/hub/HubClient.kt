@@ -160,8 +160,9 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** "Oyee PA" during the owner's own call: the recent transcript + request → {say, task?}. Owner's laptop only. */
-    suspend fun callAssist(command: String, transcript: org.json.JSONArray, owner: String, now: String): Result<JSONObject> = runCatching {
-        call("/call/assist", JSONObject().put("command", command).put("transcript", transcript).put("owner", owner).put("now", now),
+    suspend fun callAssist(command: String, transcript: org.json.JSONArray, owner: String, now: String, asker: String = "owner"): Result<JSONObject> = runCatching {
+        call("/call/assist", JSONObject().put("command", command).put("transcript", transcript).put("owner", owner).put("now", now)
+            .put("asker", asker),
             readTimeoutMs = 45_000)
     }
 
