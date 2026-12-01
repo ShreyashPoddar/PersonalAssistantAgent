@@ -179,7 +179,12 @@ class DebugInjectReceiver : BroadcastReceiver() {
                     val up = ShortArray(n8 * 2) { i -> p8[minOf(i / 2, n8 - 1)] }
                     val boosted = com.paa.assistant.core.audio.VoiceCalibration.louder(up)
                     val heard = com.paa.assistant.core.audio.OnDeviceStt.transcribe(context, boosted, "en-IN")
-                    "said: $sentence | heard: $heard"
+                    // live (streaming) version: 20 ms chunks at real speed, like a call
+                    val sess = com.paa.assistant.core.audio.OnDeviceStt.start(context, "en-IN")
+                    var i = 0
+                    while (sess != null && i < up.size) { val e = minOf(up.size, i + 320); sess.write(up.copyOfRange(i, e).let { com.paa.assistant.core.audio.VoiceCalibration.louder(it) }); i = e; kotlinx.coroutines.delay(20) }
+                    val t1 = System.currentTimeMillis(); val live = sess?.finish(); val after = System.currentTimeMillis() - t1
+                    "live: $live (ready ${after} ms after speech ended) | said: $sentence | heard: $heard | err=${com.paa.assistant.core.audio.OnDeviceStt.lastError} | ${com.paa.assistant.core.audio.OnDeviceStt.lastMs} ms for ${up.size / 16} ms of audio"
                 }.getOrElse { "stt_test error: ${it.javaClass.simpleName}: ${it.message}" }
                 java.io.File(context.filesDir, "powers.txt").writeText(r)
             }

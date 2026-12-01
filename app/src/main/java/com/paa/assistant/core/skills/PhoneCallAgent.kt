@@ -31,7 +31,7 @@ import kotlin.math.sqrt
 object PhoneCallAgent {
     private const val RATE = 8000
     private const val FRAME = 320                  // 20 ms of 16-bit PCM
-    private const val SILENCE_END_MS = 900
+    private const val SILENCE_END_MS = 700
     private const val QUIET_HANGUP_MS = 25_000L
     private const val MAX_CALL_MS = 5 * 60_000
     private const val WAIT_ANSWER_MS = 60_000L
@@ -93,8 +93,24 @@ object PhoneCallAgent {
                 val t0 = System.currentTimeMillis()
                 var result: JSONObject? = null
                 while (System.currentTimeMillis() - t0 < MAX_CALL_MS && inCall(am)) {
-                    val pcm = line.utterance(QUIET_HANGUP_MS) ?: break
-                    val heard = hear(ctx, model, pcm, hindi)
+                    var session: com.paa.assistant.core.audio.OnDeviceStt.Session? = null
+                    val gain = com.paa.assistant.core.audio.RoomGain()
+                    fun feed(f: ByteArray) {
+                        val up = upsample(f); gain.apply(up, up.size); session?.write(up)
+                    }
+                    val pcm = line.utterance(QUIET_HANGUP_MS,
+                        onStart = { leadIn ->
+                            session = kotlinx.coroutines.runBlocking {
+                                com.paa.assistant.core.audio.OnDeviceStt.start(ctx, if (hindi) "hi-IN" else "en-IN")
+                            }
+                            leadIn.forEach { feed(it) }
+                        },
+                        onFrame = { feed(it) })
+                    if (pcm == null) { session?.cancel(); break }
+                    val streamed = session?.finish()
+                    val heard = streamed ?: hear(ctx, model, pcm, hindi)
+                    if (streamed != null) com.paa.assistant.services.DetectionLog.add("system", "AI call",
+                        "turn: ${streamed.split(' ').size} words heard (live, android)")
                     if (heard.isBlank()) continue
                     val r = hub.agentHear(id, heard).getOrNull() ?: break
                     result = r
@@ -191,26 +207,36 @@ object PhoneCallAgent {
         /** Skip what's buffered (e.g. while PAA was speaking). */
         fun drain() { while (inp.available() >= FRAME) read() }
 
-        /** Next stretch of speech, or null if nothing within [waitMs]. */
-        fun utterance(waitMs: Long): ByteArray? {
+        /**
+         * Next stretch of speech, or null if nothing within [waitMs]. [onStart] fires at the first word (with ~0.3 s of
+         * lead-in), then [onFrame] for every frame while they talk, so speech-to-text can run as they speak.
+         * Sensitive to soft voices: anything clearly above the line's own background counts.
+         */
+        fun utterance(waitMs: Long, onStart: (List<ByteArray>) -> Unit = {}, onFrame: (ByteArray) -> Unit = {}): ByteArray? {
             val buf = java.io.ByteArrayOutputStream()
+            val lead = ArrayDeque<ByteArray>()
             val start = System.currentTimeMillis()
             var talking = false; var lastVoice = 0L
             while (true) {
-                val f = read() ?: return null
+                val f = read()?.copyOf() ?: return null
                 val lv = rms(f)
                 levels.addLast(lv); if (levels.size > 500) levels.removeFirst()
                 val now = System.currentTimeMillis()
-                val voiced = lv > maxOf(3 * floor(), 250.0)
-                if (voiced) { talking = true; lastVoice = now; buf.write(f) }
-                else if (talking) {
-                    buf.write(f)
+                val voiced = lv > maxOf(2.2 * floor(), 90.0)
+                if (voiced) {
+                    if (!talking) { talking = true; lead.forEach { buf.write(it) }; onStart(lead.toList()) }
+                    lastVoice = now; buf.write(f); onFrame(f)
+                } else if (talking) {
+                    buf.write(f); onFrame(f)
                     if (now - lastVoice >= SILENCE_END_MS) {
                         val u = buf.toByteArray()
-                        if (u.size > RATE * 2 * 3 / 10) return u     // ≥ 0.3 s: real speech, not a click
+                        if (u.size > RATE * 2 * 3 / 10) return u     // >= 0.3 s: real speech, not a click
                         buf.reset(); talking = false
                     }
-                } else if (now - start > waitMs) return null
+                } else {
+                    lead.addLast(f); if (lead.size > 15) lead.removeFirst()
+                    if (now - start > waitMs) return null
+                }
             }
         }
     }
