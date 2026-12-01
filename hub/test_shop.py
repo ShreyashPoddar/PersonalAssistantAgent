@@ -312,7 +312,7 @@ class FoodBestTest(unittest.TestCase):
     def test_cheaper_food_total_wins_and_only_it_is_added(self):
         calls = []
         reads = {"swiggy": self.dry("swiggy", "A", 300, 60), "zomato": self.dry("zomato", "B", 280, 70)}   # 660 vs 630
-        r = shop.food_best(reads, False, lambda a, o: calls.append(a) or {**o, "status": "added", "added": {}, "final": None})
+        r = shop.food_best(reads, False, lambda a, o: calls.append(a) or {**o, "status": "added", "added": {}, "final": None}, fees={})
         self.assertEqual(("zomato", ["zomato"], {"swiggy": 660, "zomato": 630}), (r["winner"], calls, r["costs"]))
         t = shop.say_food_best(r)
         self.assertTrue(t.startswith("Food only: Zomato ₹630 (B) vs Swiggy ₹660 (A)."), t)
@@ -321,13 +321,28 @@ class FoodBestTest(unittest.TestCase):
     def test_dry_adds_nothing_and_one_app_missing(self):
         reads = {"swiggy": self.dry("swiggy", "A", 300, 60),
                  "zomato": {"status": "nomatch", "app": "zomato", "items": self.ITEMS, "found": {}, "restaurants": 0}}
-        r = shop.food_best(reads, True, lambda a, o: self.fail("added in a dry run"))
+        r = shop.food_best(reads, True, lambda a, o: self.fail("added in a dry run"), fees={})
         self.assertEqual("swiggy", r["winner"])
         self.assertTrue(shop.say_food_best(r).startswith("Only Swiggy had it. [test] would add"))
 
+    def test_known_fees_can_flip_the_winner(self):
+        reads = {"swiggy": self.dry("swiggy", "A", 300, 60), "zomato": self.dry("zomato", "B", 280, 70)}   # 660 vs 630
+        fees = {"food:swiggy": {"fees": [20, 25, 30]}, "food:zomato": {"fees": [70]}}                    # 685 vs 700
+        r = shop.food_best(reads, True, None, fees=fees)
+        self.assertEqual(("swiggy", {"swiggy": 685, "zomato": 700}), (r["winner"], r["costs"]))
+        self.assertTrue(shop.say_food_best(r).startswith("About, with usual fees: Swiggy ₹685"))
+
+    def test_bill_fees_are_learned(self):
+        import tempfile, pathlib
+        p = pathlib.Path(tempfile.mkdtemp()) / "fees.json"
+        out = {**self.dry("zomato", "B", 280, 70), "status": "added", "final": {"total": 680.5}}   # food 630
+        shop.note_food_bill(out, p)
+        shop.note_food_bill({**out, "final": {"total": 99999}}, p)   # misread: ignored
+        self.assertEqual(50.5, shop.food_fee("zomato", json.loads(p.read_text())))
+
     def test_neither_has_it(self):
         no = {"status": "nomatch", "items": self.ITEMS, "found": {}, "restaurants": 0}
-        r = shop.food_best({"swiggy": {**no, "app": "swiggy"}, "zomato": {**no, "app": "zomato"}}, False, None)
+        r = shop.food_best({"swiggy": {**no, "app": "swiggy"}, "zomato": {**no, "app": "zomato"}}, False, None, fees={})
         self.assertIsNone(r["winner"])
         self.assertIn("Neither Swiggy nor Zomato", shop.say_food_best(r))
 

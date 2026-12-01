@@ -706,16 +706,47 @@ def food_cost(out: dict) -> float | None:
     return sum(o["price"] * out["items"][i].get("count", 1) for i, o in out["picked"].items())
 
 
-def food_best(reads: dict, dry: bool, add) -> dict:
+def note_food_bill(out: dict, path: Path = None) -> None:
+    """After dishes were added and the bill read: remember that app's fees (bill − food) for later comparisons."""
+    f, picked = out.get("final"), out.get("picked")
+    if out.get("status") != "added" or not f or not f.get("total") or not picked:
+        return
+    food = sum(o["price"] * out["items"][i].get("count", 1) for i, o in picked.items())
+    fee = round(f["total"] - food, 2)
+    if not 0 <= fee <= max(150.0, food):   # a misread bill (or another restaurant's dishes in the cart)
+        return
+    path = path or FEES_FILE
+    try:
+        all_ = json.loads(path.read_text())
+    except (OSError, ValueError):
+        all_ = {}
+    k = "food:" + out["app"]
+    all_[k] = {"fees": (all_.get(k, {}).get("fees", []) + [fee])[-5:], "learned": time.strftime("%Y-%m-%d")}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(all_, indent=1))
+
+
+def food_fee(app: str, fees: dict | None = None) -> float | None:
+    """Typical fees on a food app (median of its last bills); None until one bill was seen."""
+    v = sorted(((fees if fees is not None else load_fees()).get("food:" + app) or {}).get("fees", []))
+    return v[len(v) // 2] if v else None
+
+
+def food_best(reads: dict, dry: bool, add, fees: dict | None = None) -> dict:
     """Swiggy against Zomato. reads: {app: dry food() result}; add(app, out) adds a winner's picked dishes.
-    The cheaper food total wins (fees aren't known before the cart, so they aren't compared)."""
+    The lower food total wins; when both apps' fees are known from earlier bills, food + typical fees is compared."""
     costs = {a: c for a, c in ((a, food_cost(o)) for a, o in reads.items()) if c is not None}
+    fee = {a: food_fee(a, fees) for a in costs}
+    with_fees = len(costs) > 1 and all(v is not None for v in fee.values())
+    if with_fees:
+        costs = {a: round(c + fee[a], 2) for a, c in costs.items()}
     if not costs:
         first = next(iter(reads.values()))
         return {"status": first.get("status", "nomatch"), "app": "food", "reads": reads, "costs": {}, "winner": None, "out": first}
     win = min(costs, key=lambda a: (costs[a], a != "swiggy"))   # a tie goes to Swiggy (faster to add)
     out = reads[win] if dry else add(win, reads[win])
-    return {"status": out["status"], "app": "food", "reads": reads, "costs": costs, "winner": win, "out": out}
+    return {"status": out["status"], "app": "food", "reads": reads, "costs": costs, "winner": win, "out": out,
+            "with_fees": with_fees}
 
 
 def as_price_answer(text: str, compare) -> str:
@@ -733,7 +764,7 @@ def say_food_best(r: dict) -> str:
             return f"Neither Swiggy nor Zomato has an open restaurant with {what} — I added nothing."
         return " ".join(say_food({"picked": {}, **o}) for o in reads if o.get("status") != "nomatch")
     cmp = " vs ".join(f"{APPS[a][0]} {_rs(c)} ({r['reads'][a]['restaurant']})" for a, c in sorted(r["costs"].items(), key=lambda x: x[1]))
-    head = f"Food only: {cmp}. " if len(r["costs"]) > 1 else f"Only {APPS[r['winner']][0]} had it. "
+    head = f"{'About, with usual fees' if r.get('with_fees') else 'Food only'}: {cmp}. " if len(r["costs"]) > 1 else f"Only {APPS[r['winner']][0]} had it. "
     return head + say_food(r["out"])
 
 
