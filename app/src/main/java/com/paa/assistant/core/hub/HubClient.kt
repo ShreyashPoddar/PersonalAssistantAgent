@@ -148,6 +148,12 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
+    /** PA chatting with its owner (anything that isn't a command), with the owner's "Me" context. */
+    suspend fun ownerChat(owner: String, text: String, about: String, history: org.json.JSONArray): Result<String> = runCatching {
+        call("/owner_chat", JSONObject().put("owner", owner).put("text", text).put("about", about).put("history", history),
+            readTimeoutMs = 45_000).getString("reply")
+    }
+
     /** Index of the existing task that's the same work as [title] (laptop AI), or -1. */
     suspend fun sameTask(title: String, due: String?, existing: List<Pair<String, String?>>): Result<Int> = runCatching {
         val arr = org.json.JSONArray().apply { existing.forEach { (t, d) -> put(JSONObject().put("title", t).put("due", d ?: "")) } }

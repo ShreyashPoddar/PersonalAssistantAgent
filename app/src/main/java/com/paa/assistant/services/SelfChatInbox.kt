@@ -25,6 +25,7 @@ class SelfChatInbox @Inject constructor(
     private val processor: ChatMessageProcessor,
 ) {
     private val recent = HashMap<String, Long>()
+    private val chat = ArrayDeque<Pair<String, String>>()   // last few turns of this conversation (memory only)
 
     suspend fun handle(text: String, respond: (String) -> Unit = ::notify) {
         val t = text.trim()
@@ -58,6 +59,18 @@ class SelfChatInbox @Inject constructor(
             else -> null
         }
         if (reply != null) { respond(reply); return }
+        // Not a command and not a forwarded message: just talk — the laptop's AI answers as PA, knowing the owner
+        if (!looksForwarded(t)) {
+            val s = com.paa.assistant.core.hub.HubSettings(ctx)
+            val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }
+            val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
+            val about = runCatching { com.paa.assistant.core.brain.OwnerContext.build(ctx, repository) }.getOrDefault("")
+            val hist = org.json.JSONArray().apply { synchronized(chat) { chat.forEach { (w, x) -> put(org.json.JSONObject().put("who", w).put("text", x)) } } }
+            val said = hub?.ownerChat(owner, t, about, hist)?.getOrNull()
+                ?: "I'm here, but I can't reach your laptop's AI right now to answer that."
+            synchronized(chat) { chat.addLast("owner" to t.take(300)); chat.addLast("pa" to said.take(300)); while (chat.size > 8) chat.removeFirst() }
+            respond(said); return
+        }
         // A forwarded message (or the brain is unreachable): find tasks in it as if it were sent to the owner
         // (read with the chat's burst a few seconds later; tasks it finds show up as usual)
         processor.process(ChatMessage(text = t, app = ChatApp.WHATSAPP, outgoing = false,
