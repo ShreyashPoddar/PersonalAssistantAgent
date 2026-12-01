@@ -96,7 +96,7 @@ public class CallTap {
             t.stop(); t.release();
         } catch (Throwable t) { System.out.println("uplinkInjection: " + rootCause(t)); }
         if (args.length > 0 && args[0].equals("redirect")) {
-            am.setMode(AudioManager.MODE_IN_CALL);
+            am.setMode(AudioManager.MODE_NORMAL);   // withdraw (claiming IN_CALL left the phone stuck "in a call")
             System.out.println("restored mode " + am.getMode());
         }
     }

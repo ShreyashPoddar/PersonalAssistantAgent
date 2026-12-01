@@ -104,8 +104,9 @@ public final class ShellMain {
                         am.setMicrophoneMute(data.readInt() == 1); reply.writeInt(1); return true;
                     case SILENT: {
                         boolean on = data.readInt() == 1;
-                        if (on) am.setMode(5 /* MODE_CALL_REDIRECT */);
-                        else if (am.getMode() == 5) am.setMode(AudioManager.MODE_IN_CALL);
+                        // off = withdraw our request (NORMAL): the phone app's own call mode takes over again. Never claim
+                        // MODE_IN_CALL ourselves — that would hold the phone "in a call" after it ends.
+                        am.setMode(on ? 5 /* MODE_CALL_REDIRECT */ : AudioManager.MODE_NORMAL);
                         reply.writeInt(am.getMode()); return true;
                     }
                     case TAP: {

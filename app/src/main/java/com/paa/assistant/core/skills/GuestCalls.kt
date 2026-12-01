@@ -31,7 +31,7 @@ object GuestCalls {
     suspend fun request(ctx: Context, hub: HubClient, chat: String, sender: String, owner: String): String? {
         if (!PhonePowers.helperAlive(ctx)) return "PAA's phone powers are off"
         val am = ctx.getSystemService(AudioManager::class.java)
-        if (am.mode != AudioManager.MODE_NORMAL || PhoneCallAgent.active) return "the phone is busy on a call"
+        if (onCall(ctx, am) || PhoneCallAgent.active) return "the phone is busy on a call"
         val contact = CallRequests.findContact(ctx, chat)
         if (contact == null || !contact.first.equals(chat, ignoreCase = true)) return "I can only call saved contacts"
         val (name, number) = contact
@@ -55,6 +55,11 @@ object GuestCalls {
         }
         return null
     }
+
+    /** A real call in progress (the phone's call system), not just the audio mode some app may hold. */
+    private fun onCall(ctx: Context, am: AudioManager): Boolean = runCatching {
+        ctx.getSystemService(android.telecom.TelecomManager::class.java).isInCall
+    }.getOrElse { am.mode == AudioManager.MODE_IN_CALL }
 
     private fun notify(ctx: Context, title: String, text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
