@@ -150,6 +150,14 @@ class DebugInjectReceiver : BroadcastReceiver() {
             }
             return
         }
+        // --ez powers_up true: what the "PAA powers" tile does → files/powers.txt
+        if (intent.getBooleanExtra("powers_up", false)) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val st = com.paa.assistant.core.shell.PhonePowers.bringUp(context.applicationContext)
+                java.io.File(context.filesDir, "powers.txt").writeText("up: $st | wss=${com.paa.assistant.core.shell.PhonePowers.canWriteSecure(context)}")
+            }
+            return
+        }
         // --ez powers_ping true: can PAA reach its shell helper? → files/powers.txt
         if (intent.getBooleanExtra("powers_ping", false)) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -159,7 +167,7 @@ class DebugInjectReceiver : BroadcastReceiver() {
                 }
                 var ok = false
                 repeat(20) { if (!ok) { ok = com.paa.assistant.core.shell.PhonePowers.helperAlive(context); if (!ok) Thread.sleep(500) } }
-                java.io.File(context.filesDir, "powers.txt").writeText("helper=$ok paired=${com.paa.assistant.core.shell.PhonePowers.isPaired(context)} ${com.paa.assistant.core.shell.PhonePowers.keyCheck(context)}")
+                java.io.File(context.filesDir, "powers.txt").writeText("helper=$ok paired=${com.paa.assistant.core.shell.PhonePowers.isPaired(context)} ${com.paa.assistant.core.shell.PhonePowers.keyCheck(context)} | ${com.paa.assistant.core.shell.PhonePowers.connectCheck(context)}")
             }
             return
         }

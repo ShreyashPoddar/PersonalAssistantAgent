@@ -76,6 +76,10 @@ object PhonePowers {
     /** Debug/self-check: can PAA make (or load) its adb key and certificate? */
     fun keyCheck(ctx: Context): String = runCatching { adb(ctx); "key ok" }.getOrElse { "key error: ${it.javaClass.simpleName}: ${it.message}" }
 
+    /** Debug/self-check: try reaching Wireless debugging with the current pairing. */
+    fun connectCheck(ctx: Context): String = runCatching { connect(ctx); "connect ok: " + shell(ctx, "id -u").trim() }
+        .getOrElse { android.util.Log.e("PAA_Powers", "connect check", it); "connect error: ${it.javaClass.simpleName}: ${it.message}" }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("paa_powers", Context.MODE_PRIVATE)
     fun isPaired(ctx: Context) = prefs(ctx).getBoolean("paired", false)
     fun canWriteSecure(ctx: Context) =
@@ -93,12 +97,14 @@ object PhonePowers {
     /** One-time: pair with the code Wireless debugging shows. Then grant PAA the right to switch the two settings. */
     suspend fun pair(ctx: Context, port: Int, code: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            check(adb(ctx).pair("127.0.0.1", port, code.trim())) { "pairing refused" }
+            try {
+                check(adb(ctx).pair("127.0.0.1", port, code.trim())) { "pairing refused" }
+            } catch (e: Throwable) {
+                android.util.Log.e("PAA_Powers", "pair failed on port $port", e)
+                throw IllegalStateException("pairing: ${e.javaClass.simpleName}: ${e.message?.take(80)}", e)
+            }
             prefs(ctx).edit().putBoolean("paired", true).apply()
-            connect(ctx)
-            // Lets the tile turn Wireless debugging and PAA's accessibility on by itself after a restart
-            shell(ctx, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
-            Unit
+            Unit   // connecting (right after pairing it can take a few seconds) is bringUp's job, with retries
         }
     }
 
@@ -109,11 +115,19 @@ object PhonePowers {
     }
 
     /** Runs one shell command (as the shell user) and returns its output. */
-    fun shell(ctx: Context, cmd: String): String {
+    fun shell(ctx: Context, cmd: String, service: String = "shell:"): String {
         connect(ctx)
-        adb(ctx).openStream("shell:$cmd").use { s ->
+        adb(ctx).openStream("$service$cmd").use { s ->
             val inp = s.openInputStream()
-            return inp.readBytes().toString(Charsets.UTF_8)
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(4096)
+            while (true) {
+                // libadb signals the end of a command as "Stream closed" rather than -1
+                val n = try { inp.read(buf) } catch (e: java.io.IOException) { if (s.isClosed) -1 else throw e }
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+            return out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -132,10 +146,13 @@ object PhonePowers {
         repeat(6) {
             try {
                 connect(ctx)
+                // Lets the tile turn Wireless debugging and PAA's accessibility on by itself after a restart
+                if (!canWriteSecure(ctx)) shell(ctx, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
                 if (!helperAlive(ctx)) startHelper(ctx)
                 enableAccessibility(ctx)
                 return@withContext if (helperAlive(ctx)) "PAA powers on ✓" else "Connected, but the helper didn't start."
             } catch (e: Throwable) {
+                android.util.Log.e("PAA_Powers", "bringUp attempt failed", e)
                 lastError = e
                 runCatching { adb?.disconnect() }
                 Thread.sleep(2_500)
@@ -149,8 +166,10 @@ object PhonePowers {
         val uid = android.os.Process.myUid()
         val token = java.util.UUID.randomUUID().toString().replace("-", "")
         prefs(ctx).edit().putString("token", token).commit()
-        shell(ctx, "pkill -f com.paa.assistant.shell.ShellMain; " +
-            "CLASSPATH=$apk setsid app_process /system/bin com.paa.assistant.shell.ShellMain $uid $token > /dev/null 2>&1 < /dev/null &")
+        shell(ctx, "pkill -f 'com.paa.assistant.shell.[S]hellMain'")   // separate command: it must never match the starter
+        // nohup + a double fork: the helper must survive the adb command ending (it was killed with SIGHUP)
+        shell(ctx, "(CLASSPATH=$apk nohup setsid app_process /system/bin com.paa.assistant.shell.ShellMain $uid $token " +
+            "> /data/local/tmp/paa_powers.log 2>&1 < /dev/null &) &")
         repeat(40) { if (helperAlive(ctx)) return; Thread.sleep(250) }
     }
 

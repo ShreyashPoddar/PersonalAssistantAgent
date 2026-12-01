@@ -47,7 +47,7 @@ object PowersSetup {
                     val status = PhonePowers.bringUp(ctx)
                     notify(ctx, "PAA powers set up ✓", "$status\nAfter a restart, tap the \"PAA powers\" tile (or open PAA on Wi‑Fi).", false)
                 },
-                onFailure = { notify(ctx, "Pairing failed", "Check the code and reply again (${it.javaClass.simpleName}).", true) }
+                onFailure = { notify(ctx, "Pairing failed", "${it.message ?: it.javaClass.simpleName}\nKeep the pairing-code box open and reply with the code again.", true) }
             )
         }
     }

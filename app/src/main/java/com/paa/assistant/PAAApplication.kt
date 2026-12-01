@@ -39,6 +39,12 @@ class PAAApplication : Application(), Configuration.Provider {
             runCatching { auditDao.deleteOlderThan(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000) }
             runCatching { com.paa.assistant.core.agent.AutoReplyRules.sync(contactRuleDao, com.paa.assistant.core.profile.UserProfile.autoReplyContacts) }
             runCatching { taskRepository.backfillOrigins() }
+            // Phone powers after a restart: Wireless debugging → PAA's helper → accessibility (the tile does the same)
+            runCatching {
+                val ctx = this@PAAApplication
+                if (com.paa.assistant.core.shell.PhonePowers.isPaired(ctx) && !com.paa.assistant.core.shell.PhonePowers.helperAlive(ctx))
+                    com.paa.assistant.core.shell.PhonePowers.bringUp(ctx)
+            }
         }
         // Re-apply current alarm rules (e.g. the 7 AM–7 PM ringing window) to all pending tasks
         WorkManager.getInstance(this).enqueueUniqueWork(
