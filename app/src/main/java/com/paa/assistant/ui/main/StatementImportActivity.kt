@@ -29,7 +29,10 @@ class StatementImportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        uri = intent.data ?: return finish()
+        // a statement the laptop fetched from Gmail is kept in this app's own files (name only in the intent)
+        uri = intent.data ?: intent.getStringExtra("local_pdf")?.let { n ->
+            android.net.Uri.fromFile(java.io.File(java.io.File(filesDir, "statements"), java.io.File(n).name))
+        } ?: return finish()
         sharedText = intent.getStringExtra("shared_text")
         open(com.paa.assistant.core.money.SecretStore.get(this, com.paa.assistant.workers.StatementAutoImportWorker.PASSWORD))
     }

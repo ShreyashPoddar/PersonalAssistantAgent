@@ -136,6 +136,17 @@ class HubClient(private val pairing: HubPairing) {
             o.optString("status") in setOf("added", "already"), o.optString("status") == "phone")
     }
 
+    /** Bank statement PDFs the laptop fetched from the owner's Gmail: ids (newest last). */
+    suspend fun statements(): Result<List<String>> = runCatching {
+        val a = call("/statements").getJSONArray("items")
+        (0 until a.length()).map { a.getJSONObject(it).getString("id") }
+    }
+
+    /** One statement PDF's bytes (still password-protected). */
+    suspend fun statement(id: String): Result<ByteArray> = runCatching {
+        android.util.Base64.decode(call("/statements/" + java.net.URLEncoder.encode(id, "UTF-8"), readTimeoutMs = 60_000).getString("pdf"), android.util.Base64.DEFAULT)
+    }
+
     /** Ask-my-phone step 1: the laptop model's search plan for [question] (keywords in every script, sources, days). */
     suspend fun askPlan(question: String, now: String): Result<JSONObject> = runCatching {
         call("/ask/plan", JSONObject().put("question", question).put("now", now), readTimeoutMs = 40_000)

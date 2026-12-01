@@ -171,6 +171,15 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                         "extract": bool(llm), "whatsapp": inbox is not None,
                                         "shop": bool(jobs and jobs.extension_alive()),
                                         "whatsapp_web": __import__("wa_reader").WEB_STATE if inbox is not None else "off"})
+            if self.path == "/statements":   # bank statement PDFs fetched from the owner's Gmail (still password-protected)
+                import gmail_statements
+                return self._send(200, {"ready": gmail_statements.ready(), "items": gmail_statements.listing()})
+            if self.path.startswith("/statements/"):   # one PDF, base64 (the phone opens it with its own saved password)
+                import gmail_statements, base64, urllib.parse
+                data = gmail_statements.read(urllib.parse.unquote(self.path[len("/statements/"):]))
+                if data is None:
+                    return self._send(404, {"error": "no such statement"})
+                return self._send(200, {"pdf": base64.b64encode(data).decode()})
             if self.path.startswith("/messages"):   # laptop WhatsApp previews the phone hasn't collected yet
                 if inbox is None:
                     return self._send(503, {"error": "no WhatsApp reader on this hub"})
@@ -479,6 +488,8 @@ def main():
     srv = ThreadingHTTPServer((bind, a.port), make_handler(token, time.time(), a.llm, a.llm_prompt, inbox=inbox, jobs=jobs))
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"hub listening on https://{payload['host']}:{a.port}", flush=True)
+    import gmail_statements
+    gmail_statements.background()   # no-op until the owner ran `python hub/gmail_statements.py setup`
     srv.serve_forever()
 
 

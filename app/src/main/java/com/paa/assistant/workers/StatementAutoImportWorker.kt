@@ -66,14 +66,40 @@ class StatementAutoImportWorker @AssistedInject constructor(
                 is StatementPdf.Read.Failed -> seen += id
             }
         }
+        // From the owner's Gmail, via the laptop (hub/gmail_statements.py), when set up there
+        val s = com.paa.assistant.core.hub.HubSettings(ctx)
+        s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }?.let { hub ->
+            for (id in hub.statements().getOrDefault(emptyList())) {
+                val key = "hub|$id"
+                if (key in seen) continue
+                val bytes = hub.statement(id).getOrNull() ?: continue
+                val dir = java.io.File(ctx.filesDir, "statements").apply { mkdirs() }
+                val f = java.io.File(dir, "s.pdf").apply { writeBytes(bytes) }
+                try {
+                    when (val r = StatementPdf.read(ctx, Uri.fromFile(f), password)) {
+                        is StatementPdf.Read.Text -> if (StatementPdf.looksLikeStatement(r.lines))
+                            imported += money.importStatement(r.lines, StatementPdf.bankOf(r.lines)).first
+                        StatementPdf.Read.NeedsPassword, StatementPdf.Read.WrongPassword -> {
+                            // keep a copy the password dialog can open
+                            val keep = java.io.File(dir, "pending.pdf"); f.copyTo(keep, overwrite = true)
+                            askPassword(null, keep.name)
+                        }
+                        is StatementPdf.Read.Failed -> {}
+                    }
+                } finally { f.delete() }
+                seen += key
+            }
+        }
         prefs.edit().putStringSet(SEEN, seen.toList().takeLast(400).toSet()).apply()
         if (imported > 0) notify(1, "Bank statement imported", "$imported new transactions added to Money.", null)
         return Result.success()
     }
 
-    private fun askPassword(uri: Uri) = notify(2, "New bank statement", "Tap to type its password once; PAA keeps it encrypted on this phone.",
+    /** [uri]: a file in the watched folder; [localName]: a copy in this app's files/statements (from the laptop). */
+    private fun askPassword(uri: Uri?, localName: String? = null) = notify(2, "New bank statement", "Tap to type its password once; PAA keeps it encrypted on this phone.",
         PendingIntent.getActivity(ctx, 7, Intent(ctx, com.paa.assistant.ui.main.StatementImportActivity::class.java)
-            .setData(uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+            .apply { if (uri != null) data = uri; localName?.let { putExtra("local_pdf", it) } }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
 
     private fun notify(id: Int, title: String, text: String, tap: PendingIntent?) {
