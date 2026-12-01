@@ -165,7 +165,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         val allTexts = bubbles.mapNotNull { it.text?.toString()?.trim() }
         for (node in if (firstLook) bubbles else bubbles.takeLast(8)) {
             val text = node.text?.toString()?.trim() ?: continue
-            val bubble = node.parent?.parent ?: node.parent ?: continue
+            val bubble = rowOf(node) ?: continue
             val stamp = findText(bubble, "$pkg:id/date")
             // the time is part of the key: the same words sent again later are a new message
             val key = "$chat|$text|${stamp.orEmpty()}"
@@ -173,7 +173,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             seen[key] = true
             val selfChat = isSelfChat(root, pkg, chat)
             // in "Message yourself" every message is the owner's (PAA's own replies start with 🤖)
-            val mine = selfChat || isMine(bubble, pkg)
+            val mine = selfChat || isMine(bubble, pkg, node)
             // the owner's "Message yourself" chat is PAA's inbox: what they send there is for PAA; PAA answers in it
             if (selfChat) {
                 // only what's sent while it's open (or in the last 2 minutes), never older history
@@ -210,8 +210,8 @@ class ChatTaskAccessibilityService : AccessibilityService() {
                 if (GuestChat.MENTION.containsMatchIn(text) && !text.startsWith("🤖")) {
                     val recent = bubbles.mapNotNull { b ->
                         val bt = b.text?.toString()?.trim() ?: return@mapNotNull null
-                        val bb = b.parent?.parent ?: b.parent ?: return@mapNotNull null
-                        isMine(bb, pkg) to bt
+                        val bb = rowOf(b) ?: return@mapNotNull null
+                        isMine(bb, pkg, b) to bt
                     }
                     scope.launch(Dispatchers.IO) { runCatching { guestChat.ownerSaid(pkg, chat, text, recent) } }
                 }
@@ -237,16 +237,30 @@ class ChatTaskAccessibilityService : AccessibilityService() {
      * The owner's own bubble: WhatsApp's tick marker, or — newer versions don't expose it — a bubble that sits on the
      * right side of the screen (theirs hug the left edge).
      */
-    private fun isMine(bubble: AccessibilityNodeInfo, pkg: String): Boolean {
-        if (bubble.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true) return true
-        val r = android.graphics.Rect().also { bubble.getBoundsInScreen(it) }
+    private fun isMine(row: AccessibilityNodeInfo, pkg: String, textNode: AccessibilityNodeInfo? = null): Boolean {
+        // measured on the owner's phone: their own rows carry the tick icon (id/status); others' don't
+        if (row.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true) return true
+        // and their text starts right of the middle-ish (others' start at the left edge, ~5% of the width)
+        val r = android.graphics.Rect().also { (textNode ?: row).getBoundsInScreen(it) }
         val w = resources.displayMetrics.widthPixels
-        return r.width() in 1 until (w * 0.9).toInt() && r.left > w * 0.18 && r.right > w * 0.85
+        return textNode != null && r.left > w * 0.12 && r.right > w * 0.85
+    }
+
+    /** The message's own row (conversation_row_*), measured: message_text → its parent row; never the whole list. */
+    private fun rowOf(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var n: AccessibilityNodeInfo? = node.parent
+        repeat(3) {
+            val id = n?.viewIdResourceName.orEmpty()
+            if (id.contains("conversation_row") || id.endsWith("main_layout")) return n
+            n = n?.parent
+        }
+        return node.parent
     }
 
     /** WhatsApp's "Message yourself" chat: "<Name> (You)" in the header, or "Message yourself" under it. */
     private fun isSelfChat(root: AccessibilityNodeInfo, pkg: String, chat: String): Boolean =
         SELF_CHAT.containsMatchIn(chat) || chat.equals("You", ignoreCase = true) ||
+            com.paa.assistant.core.messaging.SelfIdentity.isSelf(this, chat) ||
             findText(root, "$pkg:id/conversation_contact_status")?.contains("message yourself", ignoreCase = true) == true
 
     /** WhatsApp's own window (the active window is often the keyboard while typing). */
@@ -358,6 +372,20 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val why = typeInOpenChat(pkg, chat, text) ?: return true
             DetectionLog.add("system", "PA reply", "open chat: couldn't type ($why)")
             return false
+        }
+
+        /** Debug dry run of [typeInOpenChat]: every lookup, nothing typed or sent. */
+        fun typeCheck(pkg: String): String {
+            val svc = running ?: return "accessibility off"
+            val roots = runCatching { svc.windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { it.root } }.getOrDefault(emptyList())
+            val root = svc.appRoot(pkg) ?: return "app windows=${roots.size} pkgs=${roots.map { it.packageName }} → no WhatsApp root"
+            val open = svc.findText(root, "$pkg:id/conversation_contact_name")
+            val box = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")?.firstOrNull()
+            val shown = box?.text?.toString().orEmpty()
+            return "app windows=${roots.size}, header=${open != null} (len ${open?.length ?: 0}), box=${box != null}, " +
+                "boxTextLen=${shown.length} hint=${box?.isShowingHintText} hintText=${box?.hintText?.length} placeholderMatch=" +
+                Regex("^(type a )?message$", RegexOption.IGNORE_CASE).matches(shown.trim())
         }
 
         /** null = sent; otherwise which step failed (logged, no message text). */

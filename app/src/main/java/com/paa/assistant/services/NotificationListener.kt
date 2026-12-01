@@ -84,6 +84,7 @@ class NotificationListener : NotificationListenerService() {
             val (items, last) = com.paa.assistant.core.hub.HubClient(pairing).messages(after).getOrNull() ?: continue
             if (last < after) { after = 0; prefs.edit().putLong("laptop_seq", 0).apply(); continue }  // hub restarted
             for (m in items) {
+                com.paa.assistant.core.messaging.SelfIdentity.learn(this@NotificationListener, m.chat)
                 if (m.self) {   // "Message yourself" = PAA's inbox; answered in that chat on the laptop, else as a notification
                     val hub = com.paa.assistant.core.hub.HubClient(pairing)
                     scope.launch {
@@ -155,6 +156,7 @@ class NotificationListener : NotificationListenerService() {
         val conversationTitle = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString()
         val isGroup = extras.getBoolean(Notification.EXTRA_IS_GROUP_CONVERSATION, false) || conversationTitle != null
         val chatName = cleanChatName(conversationTitle ?: title)
+        com.paa.assistant.core.messaging.SelfIdentity.learn(this, conversationTitle ?: title)
         val key = "${sbn.packageName}|${chatName ?: sbn.key}"
 
         // The owner's own replies (from the notification or another device) are in the list too

@@ -156,6 +156,13 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
             return
         }
+        // --ez wa_typecheck true: dry run of PAA typing into the open chat (nothing typed) → files/powers.txt
+        if (intent.getBooleanExtra("wa_typecheck", false)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                java.io.File(context.filesDir, "powers.txt").writeText(ChatTaskAccessibilityService.typeCheck("com.whatsapp"))
+            }
+            return
+        }
         // --ez wa_tree true: WhatsApp's screen structure (no text) → files/wa_tree.txt
         if (intent.getBooleanExtra("wa_tree", false)) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
