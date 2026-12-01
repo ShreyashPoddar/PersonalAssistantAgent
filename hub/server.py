@@ -214,6 +214,23 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                        b.get("steps") if isinstance(b.get("steps"), list) else None)   # never order=True here
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
+            if self.path in ("/call/start", "/call/simulate"):   # P4-T3 AI call: {brief, owner, number?, replies?}
+                import voice_agent
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                brief = str(b.get("brief") or "").strip()
+                if not brief:
+                    return self._send(400, {"error": "brief needed"})
+                if self.path == "/call/start":   # needs the Bluetooth hands-free bridge (P4-T2), not set up yet
+                    return self._send(503, {"error": "bridge", "text": "AI calls need the laptop's Bluetooth call bridge, which isn't set up yet. Nothing was dialled."})
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                replies = [str(x)[:300] for x in (b.get("replies") or [])][:15]
+                r = voice_agent.simulate(brief, replies, str(b.get("owner") or "the owner"), voice_agent.llama_llm(llm))
+                return self._send(200, r)
             if self.path == "/command":   # {text, now} → one action understood by the laptop model (any phrasing/Hindi)
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})
