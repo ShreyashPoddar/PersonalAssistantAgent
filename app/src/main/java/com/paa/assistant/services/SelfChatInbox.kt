@@ -26,8 +26,9 @@ class SelfChatInbox @Inject constructor(
 ) {
     private val recent = HashMap<String, Long>()
 
-    suspend fun handle(text: String, respond: (String) -> Unit = ::notify) {
-        val t = text.trim()
+    /** [needMention]: the owner's "Message yourself" chat — PA answers there only when he mentions PA (owner's rule). */
+    suspend fun handle(text: String, needMention: Boolean = false, respond: (String) -> Unit = ::notify) {
+        var t = text.trim()
         if (t.isEmpty() || t.startsWith("🤖")) return
         // the phone's open chat and the laptop's WhatsApp both see it: handle it once
         val key = t.lowercase().filter { it.isLetterOrDigit() }
@@ -36,6 +37,15 @@ class SelfChatInbox @Inject constructor(
             recent.entries.removeAll { now - it.value > 5 * 60_000L }
             if (recent.containsKey(key)) return
             recent[key] = now
+        }
+        if (needMention) {
+            if (!GuestChat.MENTION.containsMatchIn(t)) {
+                // not for PA: no answer; a forwarded message is still read for tasks, silently
+                if (looksForwarded(t)) processor.process(ChatMessage(text = t, app = ChatApp.WHATSAPP, outgoing = false,
+                    chatName = "Forwarded to PAA", sender = "Forwarded to PAA", isGroup = false))
+                return
+            }
+            t = GuestChat.TRIGGER.replace(t, "").trim().ifEmpty { t }
         }
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
         val a = CommandBrain.ask(ctx, t)

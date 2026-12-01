@@ -89,7 +89,7 @@ class NotificationListener : NotificationListenerService() {
                     val hub = com.paa.assistant.core.hub.HubClient(pairing)
                     scope.launch {
                         runCatching {
-                            selfChat.handle(m.text) { reply ->
+                            selfChat.handle(m.text, needMention = true) { reply ->
                                 scope.launch {
                                     // answer where the owner is: the chat open on the phone, else WhatsApp Desktop, else a notification
                                     val onPhone = com.paa.assistant.core.messaging.SelfIdentity.name(this@NotificationListener)?.let { n ->

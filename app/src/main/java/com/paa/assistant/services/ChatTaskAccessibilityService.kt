@@ -185,7 +185,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
                 if (justSent && !text.trimStart().startsWith("🤖")) {
                     scope.launch(Dispatchers.IO) {
                         runCatching {
-                            selfChatInbox.handle(text) { reply ->
+                            selfChatInbox.handle(text, needMention = true) { reply ->
                                 scope.launch {
                                     if (!replyInOpenChat(pkg, chat, "🤖 " + reply.trim())) selfChatInbox.notifyOwner(reply)
                                 }
