@@ -150,6 +150,8 @@ class DebugInjectReceiver : BroadcastReceiver() {
             }
             return
         }
+        // --ez call_probe true: arm the call-audio test (same as the 📞 button; open PAA first so it may use the mic)
+        if (intent.getBooleanExtra("call_probe", false)) { CallAudioProbeService.start(context); return }
         // --ez mic_test true: loudness of each microphone source (phone's speaker says a sentence) → files/mic_test.json
         if (intent.getBooleanExtra("mic_test", false)) {
             CoroutineScope(Dispatchers.Default).launch {

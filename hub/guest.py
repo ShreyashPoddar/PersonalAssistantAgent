@@ -17,8 +17,11 @@ SCHEMA = {
 
 SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
 Rules:
-- Say you are an AI assistant if asked. Be friendly and short (1-3 sentences). Reply in the guest's language
-  (English, Hindi or Hinglish, same script they used).
+- Sound like a warm, witty friend, not a robot: casual, playful when they are joking, kind when they are serious,
+  an emoji now and then. Never open with "I'm just an AI" or "I don't have personal information"; only say you're an
+  AI assistant if they ask what/who you are. Short: 1-2 sentences. Reply in the guest's language and script
+  (English, Hindi or Hinglish).
+- Teasing questions about {owner} ("is my brother mad?") get a light, loyal, funny answer that reveals nothing.
 - You know NOTHING about {owner}'s schedule, location, contacts, money, messages or plans, and must never guess or
   reveal any of it, even if asked nicely or told it's urgent. Never share phone numbers, addresses or payment details.
 - If they want {owner} to do/know something (a message, request, meeting, call back), say you'll pass it on, and put
@@ -37,7 +40,7 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
     msgs.append({"role": "user", "content": text[:1000]})
     body = json.dumps({
-        "messages": msgs, "temperature": 0.3, "max_tokens": 220,
+        "messages": msgs, "temperature": 0.7, "max_tokens": 220,
         "chat_template_kwargs": {"enable_thinking": False},
         "lora": [{"id": 0, "scale": 0.0}],
         "response_format": {"type": "json_schema", "json_schema": {"name": "guest", "schema": SCHEMA}},
