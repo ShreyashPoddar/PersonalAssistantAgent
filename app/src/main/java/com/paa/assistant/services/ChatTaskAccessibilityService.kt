@@ -147,7 +147,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         }
         lastScan = now
 
-        val root = try { rootInActiveWindow } catch (e: Exception) { null } ?: return
+        val root = appRoot(pkg) ?: return
         // Left the chat: coming back must count as opening it again (messages that came meanwhile are new)
         val chat = findText(root, "$pkg:id/conversation_contact_name") ?: run { if (root.packageName == pkg) openChat = null; return }
         // Hidden, password, tiny or other-app nodes never reach PAA (P1-T11)
@@ -170,7 +170,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val key = "$chat|$text|${stamp.orEmpty()}"
             if (seen.containsKey(key)) continue
             seen[key] = true
-            val mine = bubble.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true
+            val mine = isMine(bubble, pkg)
             val forPa = !mine && guestChat.wants(pkg, isGroup, text)
             // Only messages that just arrived (or that came while the chat was closed). A bubble that appears while
             // the chat is already open is new even if its time can't be read.
@@ -181,11 +181,11 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val context = allTexts.takeWhile { it != text }.takeLast(4)
             if (mine) {
                 // "PA, summarize this for her": the owner asking PA inside this chat (the laptop tells talk-about-PA apart)
-                if (GuestChat.TRIGGER.containsMatchIn(text) && !text.startsWith("🤖")) {
+                if (GuestChat.MENTION.containsMatchIn(text) && !text.startsWith("🤖")) {
                     val recent = bubbles.mapNotNull { b ->
                         val bt = b.text?.toString()?.trim() ?: return@mapNotNull null
-                        val bb = b.parent?.parent ?: b.parent
-                        (bb?.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true) to bt
+                        val bb = b.parent?.parent ?: b.parent ?: return@mapNotNull null
+                        isMine(bb, pkg) to bt
                     }
                     scope.launch(Dispatchers.IO) { runCatching { guestChat.ownerSaid(pkg, chat, text, recent) } }
                 }
@@ -205,6 +205,26 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val msg = ChatMessage(text, ChatApp.WHATSAPP, outgoing = false, chatName = chat, sender = sender, isGroup = isGroup, recentMessages = context)
             scope.launch { processor.process(msg) }
         }
+    }
+
+    /**
+     * The owner's own bubble: WhatsApp's tick marker, or — newer versions don't expose it — a bubble that sits on the
+     * right side of the screen (theirs hug the left edge).
+     */
+    private fun isMine(bubble: AccessibilityNodeInfo, pkg: String): Boolean {
+        if (bubble.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true) return true
+        val r = android.graphics.Rect().also { bubble.getBoundsInScreen(it) }
+        val w = resources.displayMetrics.widthPixels
+        return r.width() in 1 until (w * 0.9).toInt() && r.left > w * 0.18 && r.right > w * 0.85
+    }
+
+    /** WhatsApp's own window (the active window is often the keyboard while typing). */
+    fun appRoot(pkg: String): AccessibilityNodeInfo? {
+        runCatching {
+            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+                .firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg } }
+        }.getOrNull()?.let { return it }
+        return try { rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg } } catch (e: Exception) { null }
     }
 
     private fun real(node: AccessibilityNodeInfo, pkg: String): Boolean {
@@ -280,8 +300,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         /** null = sent; otherwise which step failed (logged, no message text). */
         private fun typeInOpenChat(pkg: String, chat: String, text: String): String? {
             val svc = running ?: return "accessibility off"
-            val root = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: return "no window"
-            if (root.packageName?.toString() != pkg) return "WhatsApp not in front"
+            val root = svc.appRoot(pkg) ?: return "WhatsApp not on screen"
             val open = svc.findText(root, "$pkg:id/conversation_contact_name") ?: return "no chat open"
             val a = open.lowercase().filter { it.isLetterOrDigit() }; val b = chat.lowercase().filter { it.isLetterOrDigit() }
             if (a.isEmpty() || !(a == b || a.contains(b) || b.contains(a))) return "a different chat is open"
@@ -295,7 +314,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
             if (!box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "couldn't fill the box"
             Thread.sleep(250)   // the Send button appears once there's text
-            val fresh = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: root
+            val fresh = svc.appRoot(pkg) ?: root
             val send = SEND_IDS.firstNotNullOfOrNull { fresh.findAccessibilityNodeInfosByViewId("$pkg:id/$it")?.firstOrNull() }
                 ?: findFirst(fresh) { n -> n.isClickable && n.contentDescription?.toString()?.equals("Send", ignoreCase = true) == true }
                 ?: return "no send button"

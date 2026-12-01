@@ -153,12 +153,13 @@ class HubClient(private val pairing: HubPairing) {
         if (o.optBoolean("addressed")) o.optString("message").takeIf { it.isNotBlank() && it != "null" } else null
     }
 
-    data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean)
+    data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean, val forPa: Boolean = true)
 
     suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null): Result<GuestReply> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history)
             .put("status", status ?: ""), readTimeoutMs = 45_000)
-        GuestReply(o.getString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"))
+        GuestReply(o.optString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"),
+            o.optBoolean("for_pa", true))
     }
 
     /** The laptop works out what the owner wants from an AI call: {goal, summary, language, ok, problem}. */

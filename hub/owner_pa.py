@@ -18,12 +18,16 @@ Recent messages in this chat (oldest first; "Me" = {owner}):
 
 {owner}'s new message: "{text}"
 
-1) addressed = true ONLY if {owner} is directly asking/telling PA to do something right now in this chat
-   (e.g. "PA, summarize this for her", "PA batao isko kal ka plan", "PA explain this to him", "@PA translate that").
-   addressed = false if {owner} is talking ABOUT PA to the other person (what PA can do, that PA exists, praising or
-   joking about PA, "PA will remind me"), or the message isn't really for PA.
+1) addressed = true if {owner} is telling PA to do or say something now in this chat — any request to PA, e.g.
+   "PA, summarize this for her", "PA, introduce yourself to Ahana", "PA say hi to him", "PA batao isko kal ka plan",
+   "PA explain this to him", "@PA translate that", "PA, tell her what you can do".
+   addressed = false only when {owner} is talking ABOUT PA to the other person, not to PA: describing it ("PA can
+   summarize chats", "my PA is an AI"), praising or joking about it, or "PA will remind me later".
+   A message that starts with "PA," followed by a request or command is addressed.
 2) If addressed: message = what PA posts in this chat to do it, addressed to the people in the chat, using ONLY the
-   chat messages above (no other facts about {owner}). Short and clear, same language/script the chat uses. If the
+   chat messages above (no other facts about {owner}). To introduce yourself: you are PA, {owner}'s AI assistant;
+   people can message "PA, …" to ask you things, leave a message for {owner}, or ask you to call them.
+   No emoji unless it genuinely helps. Short and clear, same language/script the chat uses. If the
    request can't be done from these messages, say so in one short line. If not addressed: message = null.
 Reply as JSON."""
 

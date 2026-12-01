@@ -42,7 +42,7 @@ class GuestChat @Inject constructor(
 
     fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
-        pkg == "com.whatsapp" && trigger(ctx) && TRIGGER.containsMatchIn(text) -> true
+        pkg == "com.whatsapp" && trigger(ctx) && MENTION.containsMatchIn(text) -> true   // PA anywhere; the laptop decides
         else -> false
     }
 
@@ -105,6 +105,7 @@ class GuestChat @Inject constructor(
         val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
         val g = hub?.guest(ownerName, sender, q, hist, status)?.getOrNull()
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
+        if (!g.forPa) { DetectionLog.add("system", "PA reply", "PA only mentioned in passing — no reply"); return }
         val (reply, note) = g.reply to g.forOwner
         // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits
         if (g.wantsCall && hub != null) {
@@ -129,7 +130,7 @@ class GuestChat @Inject constructor(
      * (not just talk about PA), PA posts its answer in that chat — made only from the chat's own recent messages.
      */
     suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>) {
-        if (!TRIGGER.containsMatchIn(text)) return
+        if (!MENTION.containsMatchIn(text)) return
         val key = "owner|$pkg|${chat.lowercase()}|${text.lowercase().filter { it.isLetterOrDigit() }}"
         synchronized(recentOwner) {
             val now = System.currentTimeMillis()
@@ -186,6 +187,8 @@ class GuestChat @Inject constructor(
         private const val PREFS = "paa_guest_chat"
         private const val PER_CHAT_DAILY = 40
         /** "PA, …", "@PA …", "oyee PA …", "PAA: …" at the start of a message. */
+        /** "PA" anywhere in a message (whole word, or @PA); whether it's really for PA is the laptop's call. */
+        val MENTION = Regex("(?:^|[^\\p{L}\\p{N}@])@?(?:pa|paa)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
         val TRIGGER = Regex("^\\s*(?:@|oye+ |oyee |hey )?paa?\\b[\\s,:!.-]*", RegexOption.IGNORE_CASE)
 
         fun trigger(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("trigger", false)

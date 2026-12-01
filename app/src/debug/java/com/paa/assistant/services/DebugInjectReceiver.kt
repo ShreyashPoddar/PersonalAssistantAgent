@@ -156,6 +156,56 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
             return
         }
+        // --ez stt_test true: phone TTS says a known sentence → 8 kHz (call quality) → on-device STT → files/powers.txt
+        if (intent.getBooleanExtra("stt_test", false)) {
+            CoroutineScope(Dispatchers.Default).launch {
+                val r = runCatching {
+                    val sentence = "Yes we are open till eleven tonight, you can come at nine"
+                    val ready = kotlinx.coroutines.CompletableDeferred<android.speech.tts.TextToSpeech>()
+                    var t: android.speech.tts.TextToSpeech? = null
+                    t = android.speech.tts.TextToSpeech(context) { ready.complete(t!!) }
+                    val tts = ready.await(); tts.language = java.util.Locale("en", "IN")
+                    val f = java.io.File(context.cacheDir, "stt_test.wav"); val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                        override fun onStart(id: String?) {}; override fun onDone(id: String?) { done.complete(Unit) }
+                        @Deprecated("") override fun onError(id: String?) { done.complete(Unit) } })
+                    tts.synthesizeToFile(sentence, null, f, "x"); done.await(); tts.shutdown()
+                    val b = java.nio.ByteBuffer.wrap(f.readBytes()).order(java.nio.ByteOrder.LITTLE_ENDIAN); f.delete()
+                    val rate = b.getInt(24); var p = 12; var pcm = ShortArray(0)
+                    while (p + 8 <= b.limit()) { val id = String(ByteArray(4) { b.get(p + it) }); val len = b.getInt(p + 4)
+                        if (id == "data") { pcm = ShortArray(minOf(len, b.limit() - p - 8) / 2) { b.getShort(p + 8 + 2 * it) }; break }; p += 8 + len + (len and 1) }
+                    val n8 = (pcm.size.toLong() * 8000 / rate).toInt()
+                    val p8 = ShortArray(n8) { (pcm[(it.toLong() * rate / 8000).toInt()] / 4).toShort() }      // call quality + quiet (silent mode)
+                    val up = ShortArray(n8 * 2) { i -> p8[minOf(i / 2, n8 - 1)] }
+                    val boosted = com.paa.assistant.core.audio.VoiceCalibration.louder(up)
+                    val heard = com.paa.assistant.core.audio.OnDeviceStt.transcribe(context, boosted, "en-IN")
+                    "said: $sentence | heard: $heard"
+                }.getOrElse { "stt_test error: ${it.javaClass.simpleName}: ${it.message}" }
+                java.io.File(context.filesDir, "powers.txt").writeText(r)
+            }
+            return
+        }
+        // --ez stt_check true: is Android's on-device speech recognition available (languages)? → files/powers.txt
+        if (intent.getBooleanExtra("stt_check", false)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                val avail = runCatching { android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrElse { false }
+                val any = android.speech.SpeechRecognizer.isRecognitionAvailable(context)
+                val r = StringBuilder("ondevice=$avail any=$any")
+                if (avail) runCatching {
+                    val sr = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                    sr.checkRecognitionSupport(android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH),
+                        context.mainExecutor, object : android.speech.RecognitionSupportCallback {
+                            override fun onSupportResult(s: android.speech.RecognitionSupport) {
+                                java.io.File(context.filesDir, "powers.txt").writeText("$r installed=${s.installedOnDeviceLanguages} supported=${s.supportedOnDeviceLanguages.take(12)}")
+                                sr.destroy()
+                            }
+                            override fun onError(e: Int) { java.io.File(context.filesDir, "powers.txt").writeText("$r supportError=$e"); sr.destroy() }
+                        })
+                }.onFailure { java.io.File(context.filesDir, "powers.txt").writeText("$r err=${it.javaClass.simpleName}") }
+                else java.io.File(context.filesDir, "powers.txt").writeText(r.toString())
+            }
+            return
+        }
         // --ez me_check true: does the owner's "Me" context build? → files/powers.txt (sizes + status only, no content)
         if (intent.getBooleanExtra("me_check", false)) {
             CoroutineScope(Dispatchers.IO).launch {

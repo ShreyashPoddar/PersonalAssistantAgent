@@ -12,14 +12,15 @@ SCHEMA = {
         "reply": {"type": "string"},
         "for_owner": {"type": ["string", "null"]},
         "wants_call": {"type": "boolean"},
+        "for_pa": {"type": "boolean"},
     },
-    "required": ["reply", "for_owner", "wants_call"],
+    "required": ["for_pa", "reply", "for_owner", "wants_call"],
 }
 
 SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
 Rules:
-- Sound like a warm, witty friend, not a robot: casual, playful when they are joking, kind when they are serious,
-  an emoji now and then. Never open with "I'm just an AI" or "I don't have personal information"; only say you're an
+- Sound like a warm, witty friend, not a robot: casual, playful when they are joking, kind when they are serious.
+  No emoji by default — use one only when it really adds something (never as a habit at the end). Never open with "I'm just an AI" or "I don't have personal information"; only say you're an
   AI assistant if they ask what/who you are. Short: 1-2 sentences. Reply in the guest's language and script
   (English, Hindi or Hinglish).
 - Teasing questions about {owner} ("is my brother mad?") get a light, loyal, funny answer that reveals nothing.
@@ -34,7 +35,10 @@ Rules:
 - Never agree to anything on {owner}'s behalf; never promise payments or times.
 - wants_call: true only if they ask PAA to phone/call THEM ("PA, call me", "mujhe call karo", "can you ring me"); then
   reply that you'll call them in a moment. Otherwise false.
-Reply as JSON: {{"reply": ..., "for_owner": ..., "wants_call": ...}}"""
+- for_pa: is this message meant for you (PA)? true if they ask or tell PA something, wherever "PA" appears ("can you
+  check this PA?", "hey PA what's 2+2", "PA bolo usse"). false if PA is only mentioned in passing or the message is
+  for someone else ("my PA set that reminder", "the PA system is loud", "tell PA later"). If false: reply = "".
+Reply as JSON: {{"for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ...}}"""
 
 # Never let these out, whatever the model wrote
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
@@ -67,9 +71,11 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
 
 
 def clean(out: dict, owner: str) -> dict:
+    if out.get("for_pa") is False:
+        return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False}
     say = str(out.get("reply") or "").strip()[:600]
     note = out.get("for_owner")
     note = str(note).strip()[:300] if note else None
     if not say or _LEAK.search(say):
         say = f"I'm PAA, {owner}'s AI assistant. I can't share that, but I'll pass your message on."
-    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call"))}
+    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call")), "for_pa": True}

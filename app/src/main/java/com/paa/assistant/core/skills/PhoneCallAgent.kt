@@ -94,7 +94,7 @@ object PhoneCallAgent {
                 var result: JSONObject? = null
                 while (System.currentTimeMillis() - t0 < MAX_CALL_MS && inCall(am)) {
                     val pcm = line.utterance(QUIET_HANGUP_MS) ?: break
-                    val heard = transcribe(model, pcm)
+                    val heard = hear(ctx, model, pcm, hindi)
                     if (heard.isBlank()) continue
                     val r = hub.agentHear(id, heard).getOrNull() ?: break
                     result = r
@@ -132,6 +132,27 @@ object PhoneCallAgent {
         val out = PhonePowers.speak(to) ?: return
         out.use { it.write(pcm) }
         delay(pcm.size * 1000L / (2 * RATE) + 200)   // let it finish before listening again
+    }
+
+    /**
+     * The other person's sentence → text: boosted to a normal level (silent mode makes it quieter), then Android's
+     * on-device recognizer (much better on phone audio), else Vosk. Logs only counts (words, level, engine).
+     */
+    private suspend fun hear(ctx: Context, model: Model, pcm8k: ByteArray, hindi: Boolean): String {
+        val up = com.paa.assistant.core.audio.VoiceCalibration.louder(upsample(pcm8k))
+        val level = com.paa.assistant.core.audio.VoiceCalibration.speechLevel(upsample(pcm8k)).toInt()
+        var engine = "android"
+        val text = com.paa.assistant.core.audio.OnDeviceStt.transcribe(ctx, up, if (hindi) "hi-IN" else "en-IN")
+            ?: run { engine = "vosk"; transcribeVosk(model, up) }
+        com.paa.assistant.services.DetectionLog.add("system", "AI call", "turn: ${text.split(Regex("\\s+")).count { it.isNotBlank() }} words heard (level $level, $engine)")
+        return text
+    }
+
+    private fun transcribeVosk(model: Model, up: ShortArray): String {
+        Recognizer(model, VoskEngine.SAMPLE_RATE).use { r ->
+            r.acceptWaveForm(up, up.size)
+            return JSONObject(r.finalResult).optString("text").trim()
+        }
     }
 
     private fun transcribe(model: Model, pcm8k: ByteArray): String {

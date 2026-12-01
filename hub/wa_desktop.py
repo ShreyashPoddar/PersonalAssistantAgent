@@ -24,6 +24,8 @@ EVERY = 3.0
 REPLY_WAIT = 25.0
 TIME = re.compile(r"\s*\d{1,2}[:.]\d{2}\s*(?:[ap]\.?\s?m\.?)?\s*[✓✔√/]*\s*$", re.I)
 PA = re.compile(r"^\s*(?:@|oye+ |oyee |hey )?paa?\b[\s,:!.-]*", re.I)
+# "PA" anywhere in the message (the laptop's AI then decides whether it's really meant for PA)
+MENTION = re.compile(r"(?:^|[^\w@])@?(?:pa|paa)(?!\w)", re.I)
 PLACEHOLDER = re.compile(r"^\s*type a message", re.I)
 NOISE = re.compile(r"^(?:today|yesterday|\d{1,2}/\d{1,2}/\d{2,4}|online|typing…?|typing\.\.\.|last seen.*|click here.*)$", re.I)
 
@@ -121,12 +123,12 @@ class DesktopReader:
         self.seen[chat] = (before + [t for t, _ in new])[-60:]
         for t, mine in new:
             if mine:
-                if PA.match(t):   # the owner wrote "PA, …" here: PA acts in this chat if it was really asked to
+                if MENTION.search(t):   # the owner mentioned PA; wrote "PA, …" here: PA acts in this chat if it was really asked to
                     self._owner_pa(chat, t, msgs)
                 continue
             self.inbox.add({"chat": chat, "sender": None, "text": t, "outgoing": False, "group": False, "self": False,
                             "src": "desktop"})
-            if PA.match(t):
+            if MENTION.search(t):
                 self.pending.append({"chat": chat, "text": t, "at": time.time()})
         self._fallback(v)
 
