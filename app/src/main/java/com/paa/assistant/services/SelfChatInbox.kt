@@ -28,6 +28,9 @@ class SelfChatInbox @Inject constructor(
         val t = text.trim()
         if (t.isEmpty()) return
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
+        com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->
+            respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
+        }
         val a = CommandBrain.ask(ctx, t)
         val reply: String? = when {
             a == null -> null

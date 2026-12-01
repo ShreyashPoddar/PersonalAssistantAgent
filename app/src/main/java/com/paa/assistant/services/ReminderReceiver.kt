@@ -41,8 +41,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 val task = AppDatabase.getInstance(context).taskDao().getById(taskId)
                 if (task != null && task.status == "PENDING") {
                     // "Call me" tasks ring like a phone call at the deadline (inside the ringing window)
+                    // "Call me" tasks ring like a phone call at that time — the owner asked for it, so the alarm-hours
+                    // window doesn't apply
                     val called = kind != ReminderScheduler.KIND_EARLY && PaaCallService.TAG_CALL_ME in task.tags &&
-                        ReminderScheduler.isRingTime() && PaaCallService.ring(context, taskId, task.title)
+                        PaaCallService.ring(context, taskId, task.title)
                     val registerUrl = if ("#hackathon" in task.tags) com.paa.assistant.core.hackathon.RegisterActivity.linkOf(task.sourceMessage) else null
                     if (!called) ReminderNotifier.showReminder(context, taskId, task.title.ifBlank { title }, kind, due, registerUrl)
                 }

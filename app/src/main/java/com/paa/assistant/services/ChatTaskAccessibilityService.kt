@@ -321,6 +321,36 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         fun isRunning() = running != null
 
         /**
+         * Debug: WhatsApp's screen STRUCTURE (windows, view ids, classes, bounds, text LENGTH only — never text) so
+         * reading/typing can be fixed against the real layout. Returns null if the service isn't running.
+         */
+        fun structure(pkg: String): String? {
+            val svc = running ?: return null
+            val sb = StringBuilder()
+            val ws = runCatching { svc.windows }.getOrDefault(emptyList())
+            sb.append("windows=${ws.size} active=${runCatching { svc.rootInActiveWindow?.packageName }.getOrNull()}\n")
+            ws.forEach { w ->
+                val r = w.root
+                sb.append("W type=${w.type} pkg=${r?.packageName} layer=${w.layer} focused=${w.isFocused}\n")
+                if (r?.packageName?.toString() == pkg) dump(r, 0, sb)
+            }
+            return sb.toString()
+        }
+
+        private fun dump(n: AccessibilityNodeInfo, depth: Int, sb: StringBuilder) {
+            if (depth > 30 || sb.length > 60_000) return
+            val b = android.graphics.Rect().also { n.getBoundsInScreen(it) }
+            val id = n.viewIdResourceName?.substringAfter(":id/") ?: "-"
+            val cls = n.className?.toString()?.substringAfterLast('.') ?: "-"
+            val t = n.text?.length ?: 0
+            val cd = n.contentDescription?.toString()?.let { if (n.isClickable) it.take(20) else "len${it.length}" } ?: ""
+            if (id != "-" || t > 0 || n.isEditable || n.isClickable)
+                sb.append("  ".repeat(depth.coerceAtMost(12))).append("$cls id=$id [${b.left},${b.top},${b.right},${b.bottom}] text=$t")
+                    .append(if (n.isEditable) " EDIT" else "").append(if (n.isClickable) " click cd=$cd" else "").append('\n')
+            for (i in 0 until n.childCount) n.getChild(i)?.let { dump(it, depth + 1, sb) }
+        }
+
+        /**
          * Type [text] into the chat that is open on screen and send it — only when WhatsApp itself is in front, the
          * open chat is [chat], and the owner's message box is empty (never touches their draft). Main thread.
          */

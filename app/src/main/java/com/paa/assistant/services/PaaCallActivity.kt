@@ -97,11 +97,34 @@ class PaaCallActivity : ComponentActivity() {
         }
     }
 
+    private var turns = 0
+
     private fun act(call: PaaCallService.PaaConnection, said: String) {
         val s = said.lowercase()
         val repo = dagger.hilt.android.EntryPointAccessors.fromApplication(applicationContext, RepositoryEntryPoint::class.java).repository()
+        // anything that isn't done / snooze / call-again / bye is a normal request to PAA, answered out loud
+        val ending = s.isBlank() || Regex("\\b(done|ho gaya|ho gya|kar diya|finished|complete|snooze|later|baad me|min|minute|ghante|hour|call me (again )?(at|by)|baje|bye|that's all|thats all|bas|ok thanks|thank you|nothing)\\b").containsMatchIn(s)
+        if (!ending && turns < 6) {
+            turns++
+            lifecycleScope.launch {
+                status.value = "💭 $said"
+                val inbox = dagger.hilt.android.EntryPointAccessors.fromApplication(applicationContext, InboxEntryPoint::class.java).inbox()
+                val answer = kotlinx.coroutines.CompletableDeferred<String>()
+                launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { inbox.handle(said) { answer.complete(it) } } }
+                val reply = kotlinx.coroutines.withTimeoutOrNull(20_000) { answer.await() } ?: "Okay, noted."
+                status.value = reply
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onError(id: String?) { runOnUiThread { listen(call) } }
+                    override fun onDone(id: String?) { runOnUiThread { listen(call) } }
+                })
+                tts?.speak("$reply Anything else?", TextToSpeech.QUEUE_FLUSH, null, "more")
+            }
+            return
+        }
         lifecycleScope.launch {
             val reply = when {
+                Regex("\\b(bye|that's all|thats all|bas|ok thanks|thank you|nothing)\\b").containsMatchIn(s) -> "Okay, bye!"
                 Regex("\\b(done|ho gaya|ho gya|kar diya|finished|complete)").containsMatchIn(s) -> {
                     repo.completeTask(call.taskId); "Great, marked done."
                 }
@@ -145,4 +168,10 @@ class PaaCallActivity : ComponentActivity() {
         fun intent(context: Context, answer: Boolean) =
             Intent(context, PaaCallActivity::class.java).putExtra(EXTRA_ANSWER, answer).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+}
+
+@dagger.hilt.EntryPoint
+@dagger.hilt.InstallIn(dagger.hilt.components.SingletonComponent::class)
+interface InboxEntryPoint {
+    fun inbox(): SelfChatInbox
 }

@@ -156,6 +156,13 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
             return
         }
+        // --ez wa_tree true: WhatsApp's screen structure (no text) → files/wa_tree.txt
+        if (intent.getBooleanExtra("wa_tree", false)) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                java.io.File(context.filesDir, "wa_tree.txt").writeText(ChatTaskAccessibilityService.structure("com.whatsapp") ?: "service not running")
+            }
+            return
+        }
         // --ez stt_test true: phone TTS says a known sentence → 8 kHz (call quality) → on-device STT → files/powers.txt
         if (intent.getBooleanExtra("stt_test", false)) {
             CoroutineScope(Dispatchers.Default).launch {

@@ -271,6 +271,11 @@ class VoiceOverlayViewModel @Inject constructor(
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
+        // "call me at 7 and remind me to study": PAA rings the owner at that time
+        com.paa.assistant.core.skills.RingMe.parse(input)?.let { rest ->
+            viewModelScope.launch { deliverResponse(com.paa.assistant.core.skills.RingMe.schedule(repository.context, repository, rest)) }
+            return
+        }
         // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
         if (com.paa.assistant.core.skills.CallRequests.parseAiCall(input) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(input) != null ||
             com.paa.assistant.core.skills.GuestCalls.parseRedirect(input) != null) {

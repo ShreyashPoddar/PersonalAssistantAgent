@@ -392,6 +392,11 @@ class MainViewModel @Inject constructor(
             _aiResponse.value = it
             return
         }
+        // "call me at 7 and remind me to study": PAA rings the owner at that time
+        com.paa.assistant.core.skills.RingMe.parse(trimmed)?.let { rest ->
+            viewModelScope.launch { _aiResponse.value = com.paa.assistant.core.skills.RingMe.schedule(repository.context, repository, rest) }
+            return
+        }
         // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
         if (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null ||
             com.paa.assistant.core.skills.GuestCalls.parseRedirect(trimmed) != null) {
