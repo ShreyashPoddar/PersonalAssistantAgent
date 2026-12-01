@@ -263,6 +263,34 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist))
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path in ("/call/agent/start", "/call/agent/hear"):   # the phone carries the call (phone powers); the laptop thinks
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import voice_agent, uuid as _uuid
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                agents = getattr(self.server, "phone_agents", None)
+                if agents is None:
+                    agents = self.server.phone_agents = {}
+                if self.path == "/call/agent/start":
+                    brief = str(b.get("brief") or "").strip()
+                    if not brief:
+                        return self._send(400, {"error": "brief needed"})
+                    a = voice_agent.VoiceAgent(brief, str(b.get("owner") or "the owner")[:40], voice_agent.llama_llm(llm),
+                                               str(b.get("language") or "english"))
+                    cid = _uuid.uuid4().hex[:12]
+                    for k in sorted(agents, key=lambda k: agents[k][1])[:-5]:
+                        agents.pop(k, None)
+                    agents[cid] = (a, time.time())
+                    return self._send(200, {"id": cid, "say": a.opening()})
+                a = (agents.get(str(b.get("id") or "")) or (None,))[0]
+                if a is None:
+                    return self._send(404, {"error": "no such call"})
+                say = a.hear(str(b.get("text") or "")[:500])
+                return self._send(200, {"say": say} | a.result())
             if self.path == "/call/plan":   # {request, contact, owner} → {goal, summary, language, ok, problem}
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

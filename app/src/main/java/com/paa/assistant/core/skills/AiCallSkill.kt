@@ -42,6 +42,14 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
             ?: return ActionResult(false, "AI calls run on the laptop, which isn't paired. Nothing was dialled.")
         val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
+        // Phone powers on: the phone carries the call itself — silent, from anywhere (the laptop only thinks)
+        if (com.paa.assistant.core.shell.PhonePowers.helperAlive(ctx)) {
+            scope.launch {
+                val o = PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language)
+                notify("AI call to ${action.contactName} " + if (o.success) "✓" else "", o.text)
+            }
+            return ActionResult(true, "Calling ${action.contactName} — PAA will talk silently (your mic is muted). I'll tell you what was agreed.")
+        }
         val started = hub.callStart(action.number, action.contactName, action.brief, owner, action.language)
         val (id, msg) = started.getOrElse {
             return ActionResult(false, "The laptop isn't ready for AI calls: keep Bluetooth on and this phone connected to the " +
