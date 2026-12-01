@@ -171,6 +171,10 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                         "extract": bool(llm), "whatsapp": inbox is not None,
                                         "shop": bool(jobs and jobs.extension_alive()),
                                         "whatsapp_web": __import__("wa_reader").WEB_STATE if inbox is not None else "off"})
+            if self.path.startswith("/call/") and len(self.path) == len("/call/") + 12:   # an AI call's state/result
+                import call_bridge
+                st = call_bridge.status(self.path[len("/call/"):])
+                return self._send(200, st) if st else self._send(404, {"error": "no such call"})
             if self.path == "/statements":   # bank statement PDFs fetched from the owner's Gmail (still password-protected)
                 import gmail_statements
                 return self._send(200, {"ready": gmail_statements.ready(), "items": gmail_statements.listing()})
@@ -252,10 +256,17 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 brief = str(b.get("brief") or "").strip()
                 if not brief:
                     return self._send(400, {"error": "brief needed"})
-                if self.path == "/call/start":   # needs the Bluetooth hands-free bridge (P4-T2), not set up yet
-                    return self._send(503, {"error": "bridge", "text": "AI calls need the laptop's Bluetooth call bridge, which isn't set up yet. Nothing was dialled."})
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})
+                if self.path == "/call/start":   # P4-T2 bridge: the laptop is the phone's Bluetooth hands-free device
+                    import call_bridge
+                    if call_bridge.devices() is None:
+                        return self._send(503, {"error": "bridge", "text": "The laptop can't reach this phone's call audio: turn on "
+                                                "Bluetooth on both and keep the phone connected to the laptop. Nothing was dialled."})
+                    if call_bridge.busy():
+                        return self._send(409, {"error": "busy", "text": "An AI call is already running."})
+                    cid = call_bridge.start(brief, str(b.get("owner") or "the owner")[:40], llm)
+                    return self._send(200, {"id": cid, "text": "Calling now — I'll tell you what was agreed."})
                 replies = [str(x)[:300] for x in (b.get("replies") or [])][:15]
                 r = voice_agent.simulate(brief, replies, str(b.get("owner") or "the owner"), voice_agent.llama_llm(llm))
                 return self._send(200, r)

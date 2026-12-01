@@ -138,11 +138,15 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** P4-T3/T6: ask the laptop's AI agent to make a call with [brief]. The hub answers why not when it can't. */
-    suspend fun callStart(number: String, contact: String, brief: String, owner: String): Result<String> = runCatching {
+    /** Prepares the laptop's call bridge; (call id, message). A 503 means the bridge can't reach the phone's call audio. */
+    suspend fun callStart(number: String, contact: String, brief: String, owner: String): Result<Pair<String, String>> = runCatching {
         val o = call("/call/start", JSONObject().put("number", number).put("contact", contact).put("brief", brief).put("owner", owner),
             readTimeoutMs = 30_000)
-        o.optString("text").ifBlank { "The AI call has started — I'll tell you what was agreed." }
+        o.getString("id") to o.optString("text")
     }
+
+    /** An AI call's state ("waiting", "talking", "done") and, when done, its result {outcome, success, transcript}. */
+    suspend fun callStatus(id: String): Result<JSONObject> = runCatching { call("/call/$id") }
 
     /** Bank statement PDFs the laptop fetched from the owner's Gmail: ids (newest last). */
     suspend fun statements(): Result<List<String>> = runCatching {
