@@ -30,6 +30,7 @@ class PhoneAskRunner @Inject constructor(
     private val tasks: com.paa.assistant.data.db.TaskDao,
     private val money: com.paa.assistant.data.db.MoneyDao,
     private val memory: com.paa.assistant.data.db.MemoryDao,
+    private val repo: com.paa.assistant.data.repository.TaskRepository,
 ) {
     private val fmt = SimpleDateFormat("EEE d MMM h:mm a", Locale.ENGLISH)
     private fun nowText() = SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date())
@@ -51,6 +52,10 @@ class PhoneAskRunner @Inject constructor(
         val arr = org.json.JSONArray()
         found.forEach { d ->
             arr.put(org.json.JSONObject().put("src", d.src).put("when", fmt.format(Date(d.at))).put("title", d.title).put("text", d.text.take(600)))
+        }
+        // the owner's "Me" context (profile, remembered facts, next 24 h, right now) — owner's own laptop only
+        runCatching { OwnerContext.build(ctx, repo) }.getOrNull()?.let {
+            arr.put(org.json.JSONObject().put("src", "me").put("when", fmt.format(Date(now))).put("title", "about the owner").put("text", it))
         }
         hub.askAnswer(question, nowText(), arr).getOrElse { PhoneAsk.offlineAnswer(question, found) { t -> fmt.format(Date(t)) } }
     }

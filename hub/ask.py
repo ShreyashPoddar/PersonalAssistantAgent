@@ -90,8 +90,10 @@ def plan(llm_url: str, question: str, now: str, timeout: float = 30) -> dict:
 
 def format_snippets(snippets: list[dict], budget: int = 9000) -> str:
     lines, used = [], 0
-    for s in snippets:
-        line = f"[{str(s.get('src', ''))[:10]} · {str(s.get('when', ''))[:20]} · {str(s.get('title', ''))[:40]}] {str(s.get('text', ''))[:600]}"
+    # the owner's "Me" context (profile, remembered facts, schedule) goes first and whole
+    for s in sorted(snippets, key=lambda s: s.get("src") != "me"):
+        cap = 3600 if s.get("src") == "me" else 600
+        line = f"[{str(s.get('src', ''))[:10]} · {str(s.get('when', ''))[:20]} · {str(s.get('title', ''))[:40]}] {str(s.get('text', ''))[:cap]}"
         if used + len(line) > budget:
             break
         lines.append(line)

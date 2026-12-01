@@ -99,7 +99,9 @@ class GuestChat @Inject constructor(
         val hist = org.json.JSONArray().apply { past.forEach { put(org.json.JSONObject().put("who", it.first).put("text", it.second)) } }
         val s = HubSettings(ctx)
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
-        val g = hub?.guest(ownerName, sender, q, hist)?.getOrNull()
+        // other people only ever get a busy/free category, never details (OwnerContext.status)
+        val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
+        val g = hub?.guest(ownerName, sender, q, hist, status)?.getOrNull()
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
         val (reply, note) = g.reply to g.forOwner
         // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits

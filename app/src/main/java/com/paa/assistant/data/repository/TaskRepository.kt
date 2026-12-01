@@ -239,6 +239,15 @@ class TaskRepository @Inject constructor(
     suspend fun factsForCloud(query: String, k: Int = 8): List<String> =
         com.paa.assistant.core.brain.PersonalMemory.forCloud(facts(), query, k)
 
+    /** Every remembered fact except secrets — for the owner's own "Me" context (OwnerContext). */
+    suspend fun safeFactTexts(): List<String> =
+        com.paa.assistant.core.brain.PersonalMemory.cloudSafe(facts()).map { "${it.topic}: ${it.content}" }
+
+    /** Pending tasks due in [from, to]: (title, due, important) — for OwnerContext (schedule / busy status). */
+    suspend fun upcomingForContext(from: Long, to: Long): List<Triple<String, Long?, Boolean>> =
+        taskDao.getAllPending().filter { t -> t.dueTimestamp?.let { it in from..to } == true }
+            .sortedBy { it.dueTimestamp }.map { Triple(it.title, it.dueTimestamp, it.priority >= 2) }
+
     /** "Forget all" in the memory card: really deletes every fact. */
     suspend fun deleteAllFacts() = memoryDao.deleteAllFacts()
 

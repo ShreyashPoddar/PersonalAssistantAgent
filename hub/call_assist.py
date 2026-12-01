@@ -29,21 +29,26 @@ otherwise task = null. Never invent details that aren't in the transcript; if un
 Reply in the language {owner} used (English / Hindi / Hinglish; Hindi in Devanagari). Reply as JSON."""
 
 
-ASK_OWNER = "{owner} is the one asking you now."
+ASK_OWNER = "{owner} is the one asking you now.
+{about}"
 ASK_OTHER = ("The OTHER person on the call is asking you now, not {owner}. Help them politely, but never share anything about "
-             "{owner} beyond what was said on this call (no plans, location, contacts, money). If they want {owner} to "
+             "{owner} beyond what was said on this call (no plans, location, contacts, money); about {owner}'s availability "
+             "you may only say: {status}. If they want {owner} to "
              "do or know something, say you'll note it for {owner} and return it as task (title written for {owner}, "
              "e.g. \"Call Ravi back about the file\").")
 
 
 def assist(llm_url: str, owner: str, command: str, transcript: list[dict], now: str, timeout: float = 40,
-           asker: str = "owner") -> dict:
+           asker: str = "owner", about: str = "", status: str | None = None) -> dict:
     lines = "\n".join(f"{'Owner' if t.get('who') == 'owner' else 'Other'}: {str(t.get('text', ''))[:300]}"
                       for t in transcript[-40:]) or "(nothing yet)"
     body = json.dumps({
         "messages": [{"role": "system", "content": SYSTEM.format(
             owner=owner[:40] or "the owner", now=now[:40], transcript=lines,
-            asker_rule=(ASK_OTHER if asker == "other" else ASK_OWNER).format(owner=owner[:40] or "the owner"))},
+            asker_rule=(ASK_OTHER if asker == "other" else ASK_OWNER).format(
+                owner=owner[:40] or "the owner", status=(status or "that you'll let him know")[:80],
+                about=("What you know about " + (owner[:40] or "the owner") + " (private, for helping him only):
+" + about[:3500]) if about else ""))},
                      {"role": "user", "content": command[:400]}],
         "temperature": 0.2, "max_tokens": 220, "chat_template_kwargs": {"enable_thinking": False},
         "lora": [{"id": 0, "scale": 0.0}],

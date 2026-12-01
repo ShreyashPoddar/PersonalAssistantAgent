@@ -106,7 +106,10 @@ class CallCompanion @Inject constructor(
         val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
         val tr = JSONArray().apply { synchronized(transcript) { transcript.forEach { (w, t) -> put(JSONObject().put("who", w).put("text", t)) } } }
         val now = java.text.SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", java.util.Locale.ENGLISH).format(java.util.Date())
-        val r = hub.callAssist(request, tr, owner, now, asker).getOrNull() ?: return
+        val oc = com.paa.assistant.core.brain.OwnerContext
+        val about = if (asker == "owner") runCatching { oc.build(ctx, repository) }.getOrDefault("") else ""   // owner only
+        val status = if (asker == "other") runCatching { oc.status(ctx, repository)?.phrase }.getOrNull() else null
+        val r = hub.callAssist(request, tr, owner, now, asker, about, status).getOrNull() ?: return
         r.optJSONObject("task")?.let { t ->
             val title = t.optString("title").trim()
             if (title.isNotEmpty()) {

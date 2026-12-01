@@ -149,8 +149,9 @@ class HubClient(private val pairing: HubPairing) {
     /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
     data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean)
 
-    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray): Result<GuestReply> = runCatching {
-        val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history), readTimeoutMs = 45_000)
+    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null): Result<GuestReply> = runCatching {
+        val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history)
+            .put("status", status ?: ""), readTimeoutMs = 45_000)
         GuestReply(o.getString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"))
     }
 
@@ -160,9 +161,10 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** "Oyee PA" during the owner's own call: the recent transcript + request → {say, task?}. Owner's laptop only. */
-    suspend fun callAssist(command: String, transcript: org.json.JSONArray, owner: String, now: String, asker: String = "owner"): Result<JSONObject> = runCatching {
+    suspend fun callAssist(command: String, transcript: org.json.JSONArray, owner: String, now: String, asker: String = "owner",
+                           about: String = "", status: String? = null): Result<JSONObject> = runCatching {
         call("/call/assist", JSONObject().put("command", command).put("transcript", transcript).put("owner", owner).put("now", now)
-            .put("asker", asker),
+            .put("asker", asker).put("about", about).put("status", status ?: ""),
             readTimeoutMs = 45_000)
     }
 

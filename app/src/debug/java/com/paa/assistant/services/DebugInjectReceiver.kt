@@ -156,6 +156,20 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
             return
         }
+        // --ez me_check true: does the owner's "Me" context build? → files/powers.txt (sizes + status only, no content)
+        if (intent.getBooleanExtra("me_check", false)) {
+            CoroutineScope(Dispatchers.IO).launch {
+                val r = runCatching {
+                    val t = com.paa.assistant.core.brain.OwnerContext.build(context, repository)
+                    val st = com.paa.assistant.core.brain.OwnerContext.status(context, repository)
+                    "me ok: ${t.length} chars, ${t.lines().count { it.startsWith("- ") }} items, sections=" +
+                        t.lines().filter { it.isNotBlank() && !it.startsWith("- ") && !it.startsWith("Right now") }.joinToString("|") +
+                        ", status=${st?.kind ?: "none"}"
+                }.getOrElse { "me error: ${it.javaClass.simpleName}: ${it.message}" }
+                java.io.File(context.filesDir, "powers.txt").writeText(r)
+            }
+            return
+        }
         // --es redirect_cmd "when X asks to call, call Y": the owner's call-back redirect (names stay on the phone)
         intent.getStringExtra("redirect_cmd")?.let { cmd ->
             val r = com.paa.assistant.core.skills.GuestCalls.parseRedirect(cmd)

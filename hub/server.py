@@ -260,7 +260,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "no text"})
                 try:
                     hist = [h for h in (b.get("history") or []) if isinstance(h, dict)]
-                    return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist))
+                    return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist,
+                                                       status=str(b.get("status") or "") or None))
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/call/assist":   # "Oyee PA" during the owner's own call: {command, transcript, owner, now}
@@ -273,7 +274,9 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     tr = [t for t in (b.get("transcript") or []) if isinstance(t, dict)][-60:]
                     return self._send(200, call_assist.assist(llm, str(b.get("owner") or ""), str(b.get("command") or ""), tr,
                                                               str(b.get("now") or time.strftime("%A %Y-%m-%d %H:%M")),
-                                                              asker="other" if b.get("asker") == "other" else "owner"))
+                                                              asker="other" if b.get("asker") == "other" else "owner",
+                                                              about=str(b.get("about") or "") if b.get("asker") != "other" else "",
+                                                              status=str(b.get("status") or "") or None))
                 except ValueError:
                     return self._send(400, {"error": "bad json"})
                 except Exception as e:

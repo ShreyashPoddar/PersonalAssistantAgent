@@ -441,6 +441,27 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                         ) {
                             Text("📞 Test call audio (then make a call)", color = textSecondary, fontSize = 12.sp)
                         }
+                        // Everything PAA knows about the owner (profile + remembered facts + next 24 h + right now)
+                        var meText by remember { mutableStateOf<String?>(null) }
+                        val meScope = rememberCoroutineScope()
+                        TextButton(onClick = { meScope.launch { meText = viewModel.ownerContext() } }, contentPadding = PaddingValues(0.dp)) {
+                            Text("🧑 What PAA knows about me", color = textSecondary, fontSize = 12.sp)
+                        }
+                        meText?.let { t ->
+                            AlertDialog(
+                                onDismissRequest = { meText = null },
+                                confirmButton = { TextButton(onClick = { meText = null }) { Text("Close") } },
+                                title = { Text("What PAA knows about you") },
+                                text = {
+                                    Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                                        Text(t, fontSize = 13.sp)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text("Add to it by telling PAA \"remember that …\"; remove with \"forget …\". Used only when PAA helps you, " +
+                                            "on your phone and your laptop. Other people only ever hear whether you're busy.", fontSize = 11.sp)
+                                    }
+                                }
+                            )
+                        }
                         // About the owner: names, batch, groups, alarm window (used by chat detection on the phone)
                         var editMe by remember { mutableStateOf(false) }
                         TextButton(onClick = { editMe = true }, contentPadding = PaddingValues(0.dp)) {

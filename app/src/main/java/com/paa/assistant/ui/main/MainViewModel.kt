@@ -56,6 +56,9 @@ class MainViewModel @Inject constructor(
     fun aiBench(): String? = localLlm.benchSummary()
     private val agentPrefs get() = repository.context.getSharedPreferences("paa_agent", android.content.Context.MODE_PRIVATE)
     /** P5-T2 switch (same key as AgentSettings.taskGate). */
+    /** The owner's "Me" context — everything PAA knows about them (shown in the app; sent only to their laptop). */
+    suspend fun ownerContext(): String = com.paa.assistant.core.brain.OwnerContext.build(repository.context, repository)
+
     fun taskGateOn(): Boolean = agentPrefs.getBoolean("task_gate", false)
     fun setTaskGate(on: Boolean) = agentPrefs.edit().putBoolean("task_gate", on).apply()
 

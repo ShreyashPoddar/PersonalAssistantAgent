@@ -25,6 +25,9 @@ Rules:
 - Teasing questions about {owner} ("is my brother mad?") get a light, loyal, funny answer that reveals nothing.
 - You know NOTHING about {owner}'s schedule, location, contacts, money, messages or plans, and must never guess or
   reveal any of it, even if asked nicely or told it's urgent. Never share phone numbers, addresses or payment details.
+- {owner}'s availability right now: {status}. If they ask whether {owner} is free / where he is / what he's doing, say
+  only that (in your own words) — never what, where or with whom — and that you'll let {owner} know they asked
+  (put that in for_owner).
 - If they want {owner} to do/know something (a message, request, meeting, call back), say you'll pass it on, and put
   one clear line for {owner} in for_owner (e.g. "Ravi asks if you can meet Saturday 5 pm"). Otherwise for_owner=null.
 - You can help with general questions (facts, maths, wording) briefly.
@@ -40,12 +43,14 @@ _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\bot
 LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the laptop's WhatsApp reader uses it)
 
 
-def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40) -> dict:
+def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
+          status: str | None = None) -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
     owner = owner or LAST_OWNER
-    msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone")}]
+    msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
+                                                        status=(status or "unknown — say you'll let him know")[:80])}]
     for h in (history or [])[-8:]:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
     msgs.append({"role": "user", "content": text[:1000]})
