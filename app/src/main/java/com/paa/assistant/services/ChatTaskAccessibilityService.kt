@@ -180,6 +180,15 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             if (!fresh || time == null && !forPa) continue
             val context = allTexts.takeWhile { it != text }.takeLast(4)
             if (mine) {
+                // "PA, summarize this for her": the owner asking PA inside this chat (the laptop tells talk-about-PA apart)
+                if (GuestChat.TRIGGER.containsMatchIn(text) && !text.startsWith("🤖")) {
+                    val recent = bubbles.mapNotNull { b ->
+                        val bt = b.text?.toString()?.trim() ?: return@mapNotNull null
+                        val bb = b.parent?.parent ?: b.parent
+                        (bb?.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true) to bt
+                    }
+                    scope.launch(Dispatchers.IO) { runCatching { guestChat.ownerSaid(pkg, chat, text, recent) } }
+                }
                 // Sent-tick marker = the owner's message: read from the bubble, however it was sent
                 val msg = ChatMessage(text, ChatApp.WHATSAPP, outgoing = true, chatName = chat, sender = null, isGroup = isGroup, recentMessages = context)
                 scope.launch { processor.process(msg) }

@@ -122,6 +122,40 @@ class GuestChat @Inject constructor(
         }
     }
 
+    /**
+     * The owner sent "PA, …" in [chat] (seen in the open chat). If the laptop decides it's really an instruction to PA
+     * (not just talk about PA), PA posts its answer in that chat — made only from the chat's own recent messages.
+     */
+    suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>) {
+        if (!TRIGGER.containsMatchIn(text)) return
+        val key = "owner|$pkg|${chat.lowercase()}|${text.lowercase().filter { it.isLetterOrDigit() }}"
+        synchronized(recentOwner) {
+            val now = System.currentTimeMillis()
+            recentOwner.entries.removeAll { now - it.value > 10 * 60_000L }
+            if (recentOwner.containsKey(key)) return
+            recentOwner[key] = now
+        }
+        val s = HubSettings(ctx)
+        val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) } ?: return
+        val ownerName = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
+        val arr = org.json.JSONArray().apply { recent.takeLast(25).forEach { (me, t) -> put(org.json.JSONObject().put("me", me).put("text", t)) } }
+        val msg = hub.ownerPa(ownerName, chat, text, arr).getOrNull() ?: run {
+            DetectionLog.add("system", "PA reply", "owner's PA mention: not an instruction, no reply"); return
+        }
+        // the owner is in this chat right now: type it there (their box is empty — they just sent); else the notification
+        var ok = false
+        repeat(3) {
+            if (!ok) {
+                ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ChatTaskAccessibilityService.replyInOpenChat(pkg, chat, msg) }
+                    || WhatsAppSender.replyInChat(ctx, chat, msg, "📤 PA (asked by you)", pkg, counted = false)
+                if (!ok) kotlinx.coroutines.delay(1_500)
+            }
+        }
+        DetectionLog.add("→ $chat", msg, if (ok) "📤 PA did what you asked" else "❌ PA couldn't post in the chat")
+    }
+
+    private val recentOwner = HashMap<String, Long>()
+
     private fun prefs() = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun day() = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
     private fun countKey(chat: String) = "n_${day()}_${chat.lowercase().hashCode()}"

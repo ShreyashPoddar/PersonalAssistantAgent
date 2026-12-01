@@ -246,6 +246,20 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/owner_pa":   # the owner wrote "PA, …" in a chat: {owner, chat, text, recent} → {addressed, message}
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import owner_pa
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    rec = [r for r in (b.get("recent") or []) if isinstance(r, dict)][-30:]
+                    return self._send(200, owner_pa.decide(llm, str(b.get("owner") or ""), str(b.get("chat") or ""),
+                                                           str(b.get("text") or ""), rec))
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/guest":   # PAA chatting with someone else on WhatsApp: {owner, guest, text, history}; no personal data
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

@@ -89,6 +89,8 @@ class DesktopReader:
         self.seen[chat] = (before + [t for t, _ in new])[-60:]
         for t, mine in new:
             if mine:
+                if PA.match(t):   # the owner wrote "PA, …" here: PA acts in this chat if it was really asked to
+                    self._owner_pa(chat, t, msgs)
                 continue
             self.inbox.add({"chat": chat, "sender": None, "text": t, "outgoing": False, "group": False, "self": False,
                             "src": "desktop"})
@@ -117,6 +119,22 @@ class DesktopReader:
                 continue
             self.pending.remove(p)
             type_reply(v["chat"], r["reply"])
+
+    def _owner_pa(self, chat: str, text: str, msgs: list):
+        if not self.llm:
+            return
+        import guest, owner_pa
+        try:
+            r = owner_pa.decide(self.llm, self.owner or guest.LAST_OWNER, chat, text,
+                                [{"me": mine, "text": t} for t, mine in msgs[-25:]])
+        except Exception:
+            return
+        if r.get("addressed") and r.get("message"):
+            time.sleep(1.0)
+            d2 = snapshot()
+            v = layout(d2) if d2 else None
+            if v and v["chat"] == chat and v["empty_box"]:   # still that chat, nothing half-typed
+                type_reply(chat, r["message"])
 
     def run_forever(self):
         while True:
