@@ -77,15 +77,18 @@ def label(n: dict) -> str:
 
 # ── reading Zomato's screens (pure functions: tested without an emulator) ──────────────────────────────────────────
 
-def read_cards(nodes: list[dict]) -> list[dict]:
+def read_cards(nodes: list[dict], bare: bool = False) -> list[dict]:
     """Restaurant cards in search results. Each card has a heart "Double tap to add <restaurant> to collections" at
-    its top right, and on the same band its featured dish "<dish>" + " · ₹<price>"."""
+    its top right, and on the same band its featured dish "<dish>" + " · ₹<price>". bare: also cards that show no
+    dish (only the restaurant: the dish is on its menu), as {name: None, price: None, y: the heart's top}."""
     hearts = [(m.group(1), n["b"]) for n in nodes for m in [re.match(r"Double tap to add (.+) to collections$", n["d"])] if m]
     cards = []
     for rest, (_, y1, _, y2) in hearts:
         band = [n for n in nodes if n["b"][1] >= y1 - 80 and n["b"][3] <= y2 + 80 and n["t"]]
         price = next((n for n in band if re.match(r"^\s*·\s*₹[\d,]+", n["t"])), None)
         if not price:
+            if bare:
+                cards.append({"restaurant": rest, "name": None, "price": None, "y": y1, "ad": False})
             continue
         dish = next((n for n in band if n is not price and abs(n["b"][1] - price["b"][1]) < 20 and n["b"][2] <= price["b"][0] + 5), None)
         if dish:
@@ -352,7 +355,7 @@ class Zomato:
         for _ in range(pages):
             ns = e.nodes()
             stop = next((n["b"][1] for n in ns if END.search(label(n))), None)
-            for c in read_cards(ns):
+            for c in read_cards(ns, bare=True):
                 if stop is None or c["y"] < stop:
                     seen.setdefault(c["restaurant"], c)
             if stop is not None:
@@ -366,9 +369,10 @@ class Zomato:
         e = self.emu
         for _ in range(8):
             ns = e.nodes()
-            for c in read_cards(ns):
+            for c in read_cards(ns, bare=True):
                 if c["restaurant"] == restaurant and c["y"] < 2300:   # lower down, its picture is off screen: scroll first
-                    e.tap({"t": c["name"], "d": "", "b": (100, c["y"] + 200, 800, c["y"] + 400)}, ns)
+                    y = c["y"] + (200 if c["name"] else 250)   # the picture: below the dish line, or below the heart
+                    e.tap({"t": c["name"] or restaurant, "d": "", "b": (100, y, 800, y + 200)}, ns)
                     time.sleep(4)
                     return any(n["id"] == "toolbar_arrow_back" for n in e.nodes())
             e.swipe_up(900)
@@ -491,10 +495,10 @@ class Zomato:
 
 def _rel(name: str, query: str) -> bool:
     try:
-        from shop import relevant
+        from shop import relevant_dish
     except ImportError:
-        from hub.shop import relevant
-    return relevant(name, query)
+        from hub.shop import relevant_dish
+    return relevant_dish(name, query)
 
 
 def food(items: list[dict], dry: bool = False, z: Zomato | None = None) -> dict:
@@ -509,26 +513,36 @@ def food(items: list[dict], dry: bool = False, z: Zomato | None = None) -> dict:
         # 1) the first dish: every open restaurant's card for it (cheapest first)
         it0 = items[0]
         cands = {}
+        bare = []   # restaurants whose card shows no dish: the dish may be on their menu
         for c in z.search(it0["query"] + (" " + it0["restaurant"] if it0.get("restaurant") else "")):
-            if not _rel(c["name"], it0["query"]) or not c["price"]:
-                continue
             if it0.get("restaurant") and it0["restaurant"].lower() not in c["restaurant"].lower():
+                continue
+            if not c["name"]:
+                if c["restaurant"] not in bare:
+                    bare.append(c["restaurant"])
+                continue
+            if not _rel(c["name"], it0["query"]) or not c["price"]:
                 continue
             if c["restaurant"] not in cands or c["price"] < cands[c["restaurant"]]["price"]:
                 cands[c["restaurant"]] = {"name": c["name"], "price": c["price"], "restaurant": c["restaurant"]}
         by_rest: dict[str, dict] = {r: {0: o} for r, o in cands.items()}
-        # 2) more dishes: a card shows one dish, so open the cheapest few restaurants and look the rest up in
-        #    their menus (reading only)
-        if len(items) > 1:
+        # 2) a card shows one dish, so for more dishes open the cheapest few restaurants and look the rest up in
+        #    their menus (reading only); with too few cards, also open restaurants whose card showed no dish
+        look = sorted(cands, key=lambda r: cands[r]["price"])[:MAX_MENUS] if len(items) > 1 else []
+        look += [r for r in bare if r not in cands][:max(0, MAX_MENUS - len(cands))]
+        if look:
             started = time.time()
-            for rest in sorted(cands, key=lambda r: cands[r]["price"])[:MAX_MENUS]:
+            for rest in look:
                 if time.time() - started > MENU_BUDGET_S:
                     break
                 z.home()
-                z.search(it0["query"], pages=0)
+                z.search(it0["query"] + (" " + it0["restaurant"] if it0.get("restaurant") else ""), pages=0)
                 if not z.open_restaurant(it0["query"], rest):
                     continue
-                for i, it in enumerate(items[1:], 1):
+                by_rest.setdefault(rest, {})
+                for i, it in enumerate(items):
+                    if i in by_rest[rest]:
+                        continue
                     hits = [d for d in read_menu_dishes(z._menu_search(it["query"])) if d["add"] and d["price"] and _rel(d["name"], it["query"])]
                     if hits:
                         h = min(hits, key=lambda d: d["price"])
@@ -542,7 +556,15 @@ def food(items: list[dict], dry: bool = False, z: Zomato | None = None) -> dict:
         picked = full[rest]
         if dry:
             return {"status": "dry", "app": "zomato", "items": items, "restaurant": rest, "picked": picked, "choices": len(full)}
-        return _add_locked(z, items, rest, picked, len(full))
+        # restaurants (home kitchens most) drop in and out of the list: if the cheapest can't be opened or isn't
+        # delivering now, add at the next cheapest that has everything
+        order = sorted(full, key=lambda k: sum(o["price"] * items[i].get("count", 1) for i, o in full[k].items()))
+        out = None
+        for rest in order[:3]:
+            out = _add_locked(z, items, rest, full[rest], len(full))
+            if out["status"] == "added" or out.get("added", {}).get(0, {}).get("why") not in ("gone", "closed"):
+                break
+        return out
 
 
 def add_picked(items: list[dict], rest: str, picked: dict, choices: int = 1, z: Zomato | None = None) -> dict:
@@ -561,13 +583,18 @@ def _add_locked(z: Zomato, items: list[dict], rest: str, picked: dict, choices: 
     added = {}
     z.home()
     z.search(items[0]["query"], pages=0)
-    if not z.open_restaurant(items[0]["query"], rest):
+    opened = z.open_restaurant(items[0]["query"], rest)
+    if not opened:   # the dish search lists restaurants a little differently each time: search the restaurant itself
+        z.home()
+        z.search(rest, pages=0)
+        opened = z.open_restaurant(rest, rest)
+    if not opened:
         return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
-                "choices": choices, "added": {0: {"status": "error", "reason": f"couldn't open {rest}"}}}
+                "choices": choices, "added": {0: {"status": "error", "reason": f"couldn't open {rest}", "why": "gone"}}}
     shut = _find(z.emu.nodes(), CLOSED)
     if shut:   # the restaurant can't deliver right now
         return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
-                "choices": choices, "added": {0: {"status": "error", "reason": f"{rest} isn't delivering right now ({label(shut)[:60]})"}}}
+                "choices": choices, "added": {0: {"status": "error", "reason": f"{rest} isn't delivering right now ({label(shut)[:60]})", "why": "closed"}}}
     for i, o in picked.items():
         try:
             added[i] = z.add_dish(o["name"], items[i].get("count", 1))

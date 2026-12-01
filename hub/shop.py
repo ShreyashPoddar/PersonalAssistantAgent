@@ -56,7 +56,11 @@ def qty(text: str) -> tuple[float, str] | None:
 _SOFT = {"red", "fresh", "pure", "premium", "best", "good", "cheap", "cheapest", "the", "and", "a", "an", "of", "some",
          "pack", "packet", "packets", "organic", "natural", "original"}
 _SPELL = {"chili": "chilli", "chillies": "chilli", "chilies": "chilli", "chillis": "chilli", "tomatoes": "tomato",
-          "potatoes": "potato", "dahi": "curd"}
+          "potatoes": "potato", "dahi": "curd",
+          # menu spellings of dishes
+          "panner": "paneer", "paner": "paneer", "panir": "paneer", "biriyani": "biryani", "briyani": "biryani",
+          "biriani": "biryani", "buter": "butter", "makhni": "makhani", "masaala": "masala", "naans": "naan",
+          "dosai": "dosa", "dhosa": "dosa", "chiken": "chicken", "chikken": "chicken"}
 
 
 def _words(s: str) -> list[str]:
@@ -88,6 +92,25 @@ def clean_query(q: str) -> str:
     """Drop trailing "wherever it's cheapest / at the lowest price / jahan sasta ho" talk from a product query."""
     out = _FILLER.sub("", q or "").strip(" ,.")
     return out if re.search(r"[a-z]", out) else (q or "").strip()
+
+
+def _near(a: str, b: str) -> bool:
+    """One letter added, dropped or changed (menus misspell: "Panner", "Biryanni"); words of 5+ letters only."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    s, l = sorted((a, b), key=len)
+    return any(l[:i] + l[i + 1:] == s for i in range(len(l)))
+
+
+def relevant_dish(name: str, query: str) -> bool:
+    """relevant() for restaurant dishes: each wanted word may be misspelt by one letter on the menu."""
+    have = _words(name)
+    fixed = " ".join(next((h for h in have if _near(h, w)), w) for w in _words(query))
+    return relevant(" ".join(have), fixed)
 
 
 def relevant(name: str, query: str) -> bool:
@@ -730,7 +753,7 @@ def say_food(out: dict) -> str:
             text += " Some dishes weren't added: " + "; ".join(x for x in bad if x) + "."
         f = out.get("final")
         if f:
-            text += f" Bill {_rs(f['total'])} with fees (food {_rs(f['items'])})."
+            text += f" Bill {_rs(f['total'])} with fees" + (f" (food {_rs(f['items'])})." if f.get("items") else ".")
         text += f" Open {name} on your phone and pay."
     elif out["status"] == "error":
         text = f"I couldn't add the food on {name}: " + "; ".join(r.get("reason") or r.get("status", "") for r in out["added"].values()) + ". Nothing was paid."

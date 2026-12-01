@@ -21,6 +21,7 @@ class Cards(unittest.TestCase):
     def test_card_without_dish_line_is_skipped(self):
         ns = [n(d="Double tap to add X to collections", b=(1158, 450, 1308, 600))]
         self.assertEqual([], zomato.read_cards(ns))
+        self.assertEqual([{"restaurant": "X", "name": None, "price": None, "y": 450, "ad": False}], zomato.read_cards(ns, bare=True))
 
 
 class Menu(unittest.TestCase):
@@ -71,6 +72,14 @@ class Guard(unittest.TestCase):
         self.e.tap(n(t="Add item ₹330", b=(660, 2777, 1032, 2847)))
         self.e.tap(n(d="Continue", b=(1019, 2763, 1224, 2825)))
         self.assertEqual(2, len(self.taps))
+
+
+class DishMatch(unittest.TestCase):
+    def test_menu_misspellings_match_but_other_dishes_dont(self):
+        self.assertTrue(zomato._rel("Panner butter masala(250ml)", "paneer butter masala"))
+        self.assertTrue(zomato._rel("Paneer Biryanni", "paneer biryani"))
+        self.assertFalse(zomato._rel("Paneer Tikka Masala", "paneer butter masala"))
+        self.assertFalse(zomato._rel("Butter Chicken", "paneer butter masala"))
 
 
 if __name__ == "__main__":
