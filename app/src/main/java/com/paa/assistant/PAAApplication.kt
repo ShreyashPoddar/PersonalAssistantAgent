@@ -34,6 +34,8 @@ class PAAApplication : Application(), Configuration.Provider {
         com.paa.assistant.services.DetectionLog.init(this)
         com.paa.assistant.core.profile.UserProfile.init(this)
         scheduleProactiveJobs()
+        // "Oyee PA" on the owner's own calls (needs phone powers; does nothing without them)
+        runCatching { callCompanion.watch() }
         // Keep 90 days of the action audit log
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             runCatching { auditDao.deleteOlderThan(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000) }
@@ -53,6 +55,9 @@ class PAAApplication : Application(), Configuration.Provider {
             androidx.work.OneTimeWorkRequestBuilder<com.paa.assistant.workers.RescheduleAlarmsWorker>().build()
         )
     }
+
+    @Inject
+    lateinit var callCompanion: com.paa.assistant.core.skills.CallCompanion
 
     @Inject
     lateinit var taskRepository: com.paa.assistant.data.repository.TaskRepository

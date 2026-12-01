@@ -517,7 +517,7 @@ class WakeListenerService : Service() {
         private const val TAIL_AFTER = RATE * 5 / 2
 
         /** Hindi wake phrases, plus common look-alikes as decoys so they aren't forced into a match. */
-        private const val WAKE_GRAMMAR_HI = "[\"ओये पीए\", \"ओए पीए\", \"ओय पीए\", \"ओ पीए\", \"ओये पी ए\", \"ओए पी ए\", \"ओ पी ए\", \"ओये पा\", \"पीए\", \"पापा\", \"पानी\", \"ओके\", \"ओपन\", \"[unk]\"]"
+        const val WAKE_GRAMMAR_HI = "[\"ओये पीए\", \"ओए पीए\", \"ओय पीए\", \"ओ पीए\", \"ओये पी ए\", \"ओए पी ए\", \"ओ पी ए\", \"ओये पा\", \"पीए\", \"पापा\", \"पानी\", \"ओके\", \"ओपन\", \"[unk]\"]"
 
         /** "oyee P A" spelled as letters: "oye/oy/oi/o/oh" then "p" "a". */
         private fun isWakeLetters(words: List<Pair<String, Double>>): Boolean = (2 until words.size).any { j ->
@@ -544,7 +544,7 @@ class WakeListenerService : Service() {
         }
 
         /** Phrases the wake decoder may output; everything else becomes [unk]. */
-        private const val WAKE_GRAMMAR = "[\"oye p a\", \"oy p a\", \"oi p a\", \"o p a\", \"oh p a\", \"oye pa\", \"oy pa\", \"oi pa\", \"hey pa\", \"o pa\", \"oh pa\", \"p a\", \"[unk]\"]"
+        const val WAKE_GRAMMAR = "[\"oye p a\", \"oy p a\", \"oi p a\", \"o p a\", \"oh p a\", \"oye pa\", \"oy pa\", \"oi pa\", \"hey pa\", \"o pa\", \"oh pa\", \"p a\", \"[unk]\"]"
 
         /**
          * True if the wake decoder's words (word, confidence) contain "oyee pa" as the bundled model hears it:

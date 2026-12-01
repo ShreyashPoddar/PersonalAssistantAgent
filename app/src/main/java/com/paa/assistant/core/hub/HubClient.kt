@@ -157,6 +157,12 @@ class HubClient(private val pairing: HubPairing) {
         call("/call/plan", JSONObject().put("request", request).put("contact", contact).put("owner", owner), readTimeoutMs = 45_000)
     }
 
+    /** "Oyee PA" during the owner's own call: the recent transcript + request → {say, task?}. Owner's laptop only. */
+    suspend fun callAssist(command: String, transcript: org.json.JSONArray, owner: String, now: String): Result<JSONObject> = runCatching {
+        call("/call/assist", JSONObject().put("command", command).put("transcript", transcript).put("owner", owner).put("now", now),
+            readTimeoutMs = 45_000)
+    }
+
     /** Phone-carried AI call (phone powers): the laptop's agent for one call → (id, opening line). */
     suspend fun agentStart(brief: String, owner: String, language: String): Result<Pair<String, String>> = runCatching {
         val o = call("/call/agent/start", JSONObject().put("brief", brief).put("owner", owner).put("language", language), readTimeoutMs = 30_000)

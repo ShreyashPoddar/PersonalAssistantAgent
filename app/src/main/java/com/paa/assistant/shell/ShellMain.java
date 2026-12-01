@@ -31,7 +31,7 @@ import java.lang.reflect.Method;
  *   PING              → version + audio mode
  *   MUTE on/off       → the phone's microphone (so the room isn't heard during an AI call)
  *   TAP source        → a pipe streaming the call's audio (8 kHz 16-bit mono PCM): 3 = other person, 2 = owner, 4 = both
- *   SPEAK             → a pipe whose PCM is played into the call (the other person hears it)
+ *   SPEAK mode        → a pipe whose PCM is played 1 = into the call, 2 = into the call and to the owner, 3 = to the owner only
  *   HELLO binder      → PAA says it has the handle (stop re-sending until PAA's process dies)
  * Nothing is stored; audio only passes through.
  */
@@ -108,8 +108,9 @@ public final class ShellMain {
                         return true;
                     }
                     case SPEAK: {
+                        int mode = data.dataAvail() >= 4 ? data.readInt() : 1;
                         ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();
-                        new Thread(() -> speak(p[0])).start();
+                        new Thread(() -> speak(p[0], mode)).start();
                         reply.writeInt(1); p[1].writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
                         return true;
                     }
@@ -149,21 +150,35 @@ public final class ShellMain {
         }
     }
 
-    static void speak(ParcelFileDescriptor rd) {
-        AudioTrack t = null;
+    static void speak(ParcelFileDescriptor rd, int mode) {
+        AudioTrack t = null, local = null;
         try (FileInputStream in = new ParcelFileDescriptor.AutoCloseInputStream(rd)) {
             AudioFormat fmt = new AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT).build();
-            Method m = AudioManager.class.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat.class);
-            t = (AudioTrack) m.invoke(am, fmt);
+            if (mode != 3) {
+                Method m = AudioManager.class.getMethod("getCallUplinkInjectionAudioTrack", AudioFormat.class);
+                t = (AudioTrack) m.invoke(am, fmt);
+                t.play();
+            }
+            if (mode != 1) {
+                // the owner hears it too: played into the call's own output (earpiece / earbuds), not the loudspeaker
+                local = new AudioTrack.Builder().setAudioFormat(fmt).setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setBufferSizeInBytes(RATE * 2).setTransferMode(AudioTrack.MODE_STREAM).build();
+                local.play();
+            }
             byte[] buf = new byte[1600];
-            t.play();
             int n;
-            while ((n = in.read(buf)) > 0) t.write(buf, 0, n);
+            while ((n = in.read(buf)) > 0) {
+                if (t != null) t.write(buf, 0, n);
+                if (local != null) local.write(buf, 0, n);
+            }
             Thread.sleep(300);
         } catch (Throwable ignored) {
         } finally {
             if (t != null) { try { t.stop(); } catch (Throwable ignored) {} t.release(); }
+            if (local != null) { try { local.stop(); } catch (Throwable ignored) {} local.release(); }
         }
     }
 }

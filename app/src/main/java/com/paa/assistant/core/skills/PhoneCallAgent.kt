@@ -38,7 +38,19 @@ object PhoneCallAgent {
 
     data class Outcome(val text: String, val success: Boolean)
 
+    /** True while PAA is carrying an AI call (the "Oyee PA" companion stays out of it). */
+    @Volatile var active = false
+
+    /** Speak [text] on the current call (Android's own voice; Hindi voice for Devanagari). */
+    suspend fun say(ctx: Context, text: String, to: PhonePowers.To = PhonePowers.To.BOTH) {
+        val tts = Tts(ctx, text.any { it in 'ऀ'..'ॿ' })
+        try { speak(tts, text, to) } finally { tts.close() }
+    }
+
     suspend fun run(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String): Outcome =
+        try { active = true; runCall(ctx, hub, number, brief, owner, language) } finally { active = false }
+
+    private suspend fun runCall(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String): Outcome =
         withContext(Dispatchers.IO) {
             val hindi = language == "hindi" || language == "hinglish"
             val vosk = VoskEngine(ctx)
@@ -96,9 +108,9 @@ object PhoneCallAgent {
         runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.endCall() }
     }
 
-    private suspend fun speak(tts: Tts, text: String) {
+    private suspend fun speak(tts: Tts, text: String, to: PhonePowers.To = PhonePowers.To.BOTH) {
         val pcm = tts.synth(text) ?: return
-        val out = PhonePowers.speak() ?: return
+        val out = PhonePowers.speak(to) ?: return
         out.use { it.write(pcm) }
         delay(pcm.size * 1000L / (2 * RATE) + 200)   // let it finish before listening again
     }

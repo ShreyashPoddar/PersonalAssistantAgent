@@ -221,8 +221,11 @@ object PhonePowers {
         if (r.readInt() != 1) null else android.os.ParcelFileDescriptor.CREATOR.createFromParcel(r)
     }?.let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it) }
 
-    /** Write 8 kHz 16-bit mono PCM here to speak into the call; close it when done. */
-    fun speak(): OutputStream? = call(com.paa.assistant.shell.ShellMain.SPEAK, {}) { r ->
+    /** Where PAA's voice goes during a call. */
+    enum class To(val code: Int) { CALL(1), BOTH(2), OWNER(3) }
+
+    /** Write 8 kHz 16-bit mono PCM here to speak (into the call / to the owner too); close it when done. */
+    fun speak(to: To = To.BOTH): OutputStream? = call(com.paa.assistant.shell.ShellMain.SPEAK, { it.writeInt(to.code) }) { r ->
         if (r.readInt() != 1) null else android.os.ParcelFileDescriptor.CREATOR.createFromParcel(r)
     }?.let { android.os.ParcelFileDescriptor.AutoCloseOutputStream(it) }
 }
