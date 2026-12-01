@@ -271,6 +271,15 @@ class VoiceOverlayViewModel @Inject constructor(
         commandVoiceVerified = spoken && now - wake.verifiedWakeAt < 60_000L
         // "bus from Chennai to Hosur on Friday" → web fares (route + date only, no personal data); booking stays with you (P3-T5)
         // "order it cash on delivery" after a shopping reply → confirm the exact total → "yes" places it (COD)
+        // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
+        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(input) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(input) != null) {
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            viewModelScope.launch {
+                com.paa.assistant.core.skills.CallCommands.handle(repository.context, input) { a ->
+                    executor.submit(a, commandSource, voiceVerified = commandVoiceVerified) }?.let { deliverResponse(it) }
+            }
+            return
+        }
         // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
         if (com.paa.assistant.core.brain.PersonalMemory.parse(input) != null) {
             val reveal = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified
@@ -519,6 +528,9 @@ class VoiceOverlayViewModel @Inject constructor(
                 "order " + (if (a.app in setOf("none", "all")) "it" else "my ${a.app}") + " cash on delivery", say,
                 { x -> executor.submit(x, commandSource, voiceVerified = commandVoiceVerified) })?.let { deliverResponse(it); true } ?: false
             "ask_phone" -> { askPhone(raw); true }
+            "call" -> a.contact?.let { who ->
+                deliverResponse(com.paa.assistant.core.skills.CallCommands.plainCall(ctx, who) { x ->
+                    executor.submit(x, commandSource, voiceVerified = commandVoiceVerified) }); true } ?: false
             else -> false
         }
     }

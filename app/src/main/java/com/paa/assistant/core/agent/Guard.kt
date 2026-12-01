@@ -37,6 +37,8 @@ class Guard @Inject constructor(private val settings: AgentSettings, private val
             if (lockdown && a.tier != RiskTier.READ && a.tier != RiskTier.PRIVATE_REVERSIBLE) {
                 return Verdict.Deny("Lockdown is on")
             }
+            // An AI speaking for the owner: only on the owner's own command, and always the fingerprint
+            if (a is Action.AiCall) return if (s in OWNER) Verdict.Confirm(biometric = true) else Verdict.Deny("AI calls only on the owner's command")
             return when (a.tier) {
                 RiskTier.READ, RiskTier.PRIVATE_REVERSIBLE -> Verdict.Allow
                 RiskTier.OUTWARD -> outward(a, s, preConfirmed, voiceVerified, rule, trustAll)

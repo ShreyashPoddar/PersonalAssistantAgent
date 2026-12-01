@@ -18,6 +18,7 @@ class SkillRegistry @Inject constructor(
     private val email: com.paa.assistant.core.skills.EmailSkill,
     private val payment: com.paa.assistant.core.skills.PaymentSkill,
     private val codOrder: com.paa.assistant.core.skills.CodOrderSkill,
+    private val aiCall: com.paa.assistant.core.skills.AiCallSkill,
 ) {
     @Suppress("UNCHECKED_CAST")
     fun forAction(a: Action): Skill<Action>? = when (a) {
@@ -30,6 +31,7 @@ class SkillRegistry @Inject constructor(
         is Action.SendEmail -> email
         is Action.PlaceOrder -> payment
         is Action.PlaceCodOrder -> codOrder
+        is Action.AiCall -> aiCall
         else -> null
     } as Skill<Action>?
 }

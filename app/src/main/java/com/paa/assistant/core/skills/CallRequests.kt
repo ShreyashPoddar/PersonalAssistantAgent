@@ -1,0 +1,73 @@
+package com.paa.assistant.core.skills
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.ContactsContract
+import androidx.core.content.ContextCompat
+import java.util.Locale
+
+/**
+ * "call Rahul" → a normal call; "call Rahul and tell him I'll be 10 minutes late" / "Rahul ko call karke bolo ki main
+ * late hoon" → an AI call (P4-T6): the laptop's agent says it's an AI calling for the owner, conveys only the brief,
+ * shares nothing personal, and reports back. AI calls go only to contacts the owner allowed ("allow AI calls to
+ * Rahul") or to a number the owner dictated, and each one needs the fingerprint.
+ */
+object CallRequests {
+    data class AiCall(val who: String, val brief: String)
+
+    private val EN = Regex("^(?:please |pls |paa,? |oyee pa,? )?(?:call|phone|ring) (.{2,40}?) and (?:then )?((?:tell|ask|say|let|inform|remind|check|confirm|book|find out)\\b.{3,300})$",
+        RegexOption.IGNORE_CASE)
+    private val HI = Regex("^(?:paa,? |oyee pa,? )?(.{2,40}?) ko (?:call|phone|fone) (?:karke|kar ke|karo aur|kar aur|kr ke) (.{3,300})$",
+        RegexOption.IGNORE_CASE)
+    private val ALLOW = Regex("^(?:allow|enable) (?:ai|a\\.i\\.|pa|paa) calls? (?:to|for) (.{2,40})$", RegexOption.IGNORE_CASE)
+    private val DISALLOW = Regex("^(?:stop|disallow|disable|block) (?:ai|a\\.i\\.|pa|paa) calls? (?:to|for) (.{2,40})$", RegexOption.IGNORE_CASE)
+
+    fun parseAiCall(text: String): AiCall? {
+        val t = text.trim().trimEnd('.', '!')
+        (EN.matchEntire(t) ?: HI.matchEntire(t))?.let { m ->
+            val who = m.groupValues[1].trim().removePrefix("my ").trim()
+            return AiCall(who, m.groupValues[2].trim())
+        }
+        return null
+    }
+
+    /** "allow AI calls to Rahul" → (true, "rahul"); "stop AI calls to Rahul" → (false, "rahul"). */
+    fun parseAllow(text: String): Pair<Boolean, String>? {
+        val t = text.trim().trimEnd('.', '!')
+        ALLOW.matchEntire(t)?.let { return true to key(it.groupValues[1]) }
+        DISALLOW.matchEntire(t)?.let { return false to key(it.groupValues[1]) }
+        return null
+    }
+
+    fun key(name: String) = name.trim().lowercase(Locale.ROOT).removePrefix("my ")
+
+    /** A number the owner said themselves ("call 98765 43210 and ask…"). */
+    fun dictatedNumber(who: String): String? = who.filter { it.isDigit() || it == '+' }.takeIf { it.count(Char::isDigit) >= 8 }
+
+    // ── allow list (owner's choice, phone only) ──
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("paa_ai_calls", Context.MODE_PRIVATE)
+    fun allowed(ctx: Context): Set<String> = prefs(ctx).getStringSet("allowed", emptySet())!!
+    fun setAllowed(ctx: Context, who: String, on: Boolean) {
+        val s = allowed(ctx).toMutableSet().apply { if (on) add(key(who)) else remove(key(who)) }
+        prefs(ctx).edit().putStringSet("allowed", s).apply()
+    }
+    fun mayAiCall(ctx: Context, who: String): Boolean = dictatedNumber(who) != null || key(who) in allowed(ctx)
+
+    /** The best-matching contact's (name, number), or null (no permission / no match). */
+    fun findContact(ctx: Context, name: String): Pair<String, String>? {
+        dictatedNumber(name)?.let { return name to it }
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        val q = name.trim()
+        return runCatching {
+            ctx.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?", arrayOf("%$q%"), null)?.use { c ->
+                val all = ArrayList<Pair<String, String>>()
+                while (c.moveToNext()) all += (c.getString(0) ?: q) to (c.getString(1) ?: continue)
+                // exact name first, then names starting with it, then the shortest
+                all.minWithOrNull(compareBy<Pair<String, String>>({ !it.first.equals(q, true) }, { !it.first.startsWith(q, true) }, { it.first.length }))
+            }
+        }.getOrNull()
+    }
+}

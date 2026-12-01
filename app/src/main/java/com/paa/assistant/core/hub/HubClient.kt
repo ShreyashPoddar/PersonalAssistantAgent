@@ -137,6 +137,13 @@ class HubClient(private val pairing: HubPairing) {
             o.optString("status") in setOf("added", "already"), o.optString("status") == "phone")
     }
 
+    /** P4-T3/T6: ask the laptop's AI agent to make a call with [brief]. The hub answers why not when it can't. */
+    suspend fun callStart(number: String, contact: String, brief: String, owner: String): Result<String> = runCatching {
+        val o = call("/call/start", JSONObject().put("number", number).put("contact", contact).put("brief", brief).put("owner", owner),
+            readTimeoutMs = 30_000)
+        o.optString("text").ifBlank { "The AI call has started — I'll tell you what was agreed." }
+    }
+
     /** Bank statement PDFs the laptop fetched from the owner's Gmail: ids (newest last). */
     suspend fun statements(): Result<List<String>> = runCatching {
         val a = call("/statements").getJSONArray("items")

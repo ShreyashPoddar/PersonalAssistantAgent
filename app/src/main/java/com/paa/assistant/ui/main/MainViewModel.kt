@@ -389,6 +389,14 @@ class MainViewModel @Inject constructor(
             _aiResponse.value = it
             return
         }
+        // "call Rahul and tell him …" (AI call) / "allow AI calls to Rahul" — rules, before the brain (P4-T6)
+        if (com.paa.assistant.core.skills.CallRequests.parseAiCall(trimmed) != null || com.paa.assistant.core.skills.CallRequests.parseAllow(trimmed) != null) {
+            viewModelScope.launch {
+                _aiResponse.value = com.paa.assistant.core.skills.CallCommands.handle(repository.context, trimmed) { a ->
+                    executor.submit(a, com.paa.assistant.core.agent.CommandSource.OWNER_UI) } ?: return@launch
+            }
+            return
+        }
         // "remember that …" / "what do you remember" / "forget …": the owner's facts, handled on the phone (P5-T6)
         if (com.paa.assistant.core.brain.PersonalMemory.parse(trimmed) != null) {
             viewModelScope.launch { repository.memoryCommand(trimmed)?.let { _aiResponse.value = it } }
@@ -517,6 +525,9 @@ class MainViewModel @Inject constructor(
         }
         return when (a.intent) {
             "ask_phone" -> { _aiResponse.value = "Looking through your phone…"; _aiResponse.value = phoneAsk.ask(raw); true }
+            "call" -> a.contact?.let { who ->
+                _aiResponse.value = com.paa.assistant.core.skills.CallCommands.plainCall(ctx, who) { x ->
+                    executor.submit(x, com.paa.assistant.core.agent.CommandSource.OWNER_UI) }; true } ?: false
             "shop_add_compared" -> com.paa.assistant.core.shop.Shopper.addLastCompare(ctx, "add it") { msg -> _aiResponse.value = msg }
                 ?.let { _aiResponse.value = it; true } ?: false
             "shop_order_cod" -> com.paa.assistant.core.shop.Shopper.handleOrder(ctx,

@@ -17,6 +17,7 @@ class ActionTest {
             Action.PlaceCall("+911234567890", "Ahana") to RiskTier.OUTWARD,
             Action.PlaceOrder("Swiggy", "1 biryani", 12345) to RiskTier.MONEY,
             Action.PlaceCodOrder("blinkit", "Blinkit", 11600, "items ₹45 + fees ₹71") to RiskTier.MONEY,
+            Action.AiCall("+911234567890", "Ahana", "tell her I am late") to RiskTier.OUTWARD,
             Action.Sos("fall") to RiskTier.SOS,
         )
         for ((action, tier) in expected) assertEquals(action::class.simpleName, tier, action.tier)
@@ -34,6 +35,7 @@ class ActionTest {
         is Action.PlaceOrder -> 6
         is Action.Sos -> 7
         is Action.PlaceCodOrder -> 8
+        is Action.AiCall -> 9
     }
 
     @Test

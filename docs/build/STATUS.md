@@ -56,10 +56,10 @@ task's commit. "Owner" tasks need the phone owner; "Agent" tasks the AI model do
 ## Phase 4 — calls + hub (`P4_calls_hub.md`)
 - [~] P4-T1 Hub skeleton — hub/server.py (HTTPS, pinned self-signed cert, token; 4 tests incl. HTTPS round trip) + HubClient/HubCard on the phone (tests); owner pairs (Windows firewall prompt)
 - [ ] P4-T2 Bluetooth hands-free bridge (Test 12)
-- [ ] P4-T3 AI voice agent on the hub
+- [~] P4-T3 AI voice agent on the hub — hub/voice_agent.py (text mode): follows a bounded brief, discloses it is an AI first, never pays or shares details, returns an outcome; /call/simulate (3 tests + live run with the laptop model). Speech in/out waits for a call route (P4-T2 Bluetooth or P4-T5 cloud number)
 - [ ] P4-T4 Live call understanding
 - [ ] P4-T5 Cloud number (owner opt-in)
-- [ ] P4-T6 Call safety + settings
+- [~] P4-T6 Call safety + settings — Action.AiCall (Guard: owner only, always fingerprint, refused in lockdown), allow list by voice ("allow AI calls to X"; dictated numbers allowed), "call X and tell him …" / "X ko call karke bolo …", plain "call X" now wired too (contact lookup); executor audit log records each; 2 tests
 - [ ] Phase 4 exit check
 
 ## Phase 5 — on-device intelligence (`P5_intelligence.md`)
