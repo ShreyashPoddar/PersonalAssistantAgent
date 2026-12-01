@@ -166,7 +166,9 @@ class MainViewModel @Inject constructor(
                 while (got < pcm.size) { val n = rec.read(pcm, got, minOf(1600, pcm.size - got)); if (n <= 0) break; got += n }
             } finally { runCatching { rec.stop() }; rec.release() }
             val audio = pcm.copyOf(got)
-            val (print, frames) = com.paa.assistant.core.audio.VoicePrint.of(model, spk, audio) ?: (null to 0)
+            val (print, frames) = com.paa.assistant.core.audio.VoicePrint.of(model, spk, audio, ctx,
+                // "Test a voice" compares with the saved print, so use its kind; enrolment uses the strongest available
+                if (enrolPhase == EnrolPhase.TEST) com.paa.assistant.core.audio.VoicePrint.load(ctx)?.size else null) ?: (null to 0)
             val problem = com.paa.assistant.core.audio.VoiceCalibration.recordingProblem(audio, frames)
                 ?: if (print == null) "Couldn't read a voice from that — try again." else null
             java.util.Arrays.fill(pcm, 0)
@@ -199,7 +201,7 @@ class MainViewModel @Inject constructor(
         val vp = com.paa.assistant.core.audio.VoicePrint
         val earlier = ownerPrints.filterNotNull()
         // From the 3rd sample on, a sample unlike the earlier ones is re-recorded at once (noise, another speaker)
-        if (earlier.size >= 2 && vp.similarity(print, vp.average(earlier)) < cal.MIN_AGREEMENT - 0.10) {
+        if (earlier.size >= 2 && vp.similarity(print, vp.average(earlier)) < cal.limits(print.size).minAgreement - 0.10) {
             showOwnerStep("That didn't sound like your earlier samples (noise, or a different voice?). Read it again, same distance as before.")
             return
         }
@@ -230,7 +232,7 @@ class MainViewModel @Inject constructor(
         val vp = com.paa.assistant.core.audio.VoicePrint
         val all = ownerPrints.filterNotNull()
         val owner = vp.average(all)
-        val r = cal.calibrate(cal.leaveOneOut(all), otherPrints.map { vp.similarity(it, owner) })
+        val r = cal.calibrate(cal.leaveOneOut(all), otherPrints.filter { it.size == owner.size }.map { vp.similarity(it, owner) }, cal.limits(owner.size))
         if (r.problem != null) {
             // Not saved: a lock that can't tell the owner from others is worse than none
             _enrolPrompt.value = EnrolPrompt("Voice lock not turned on", null, r.problem, null, "Close")

@@ -267,7 +267,7 @@ class WakeListenerService : Service() {
 
     /** Voice lock: act on the wake word only if the voiceprint matches the owner's. */
     private suspend fun verifyOwner(model: org.vosk.Model, spk: org.vosk.SpeakerModel, owner: FloatArray, pcm: ShortArray) {
-        val result = kotlinx.coroutines.withContext(Dispatchers.Default) { VoicePrint.of(model, spk, pcm) }
+        val result = kotlinx.coroutines.withContext(Dispatchers.Default) { VoicePrint.of(model, spk, pcm, this@WakeListenerService, owner.size) }
         val (print, frames) = result ?: (null to 0)
         val score = print?.let { VoicePrint.similarity(it, owner) } ?: 0.0
         val needed = VoicePrint.threshold(this)

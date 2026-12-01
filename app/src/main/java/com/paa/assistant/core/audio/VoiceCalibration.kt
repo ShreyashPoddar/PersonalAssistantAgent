@@ -47,8 +47,14 @@ object VoiceCalibration {
         if (prints.size < 3) return null
         val loo = leaveOneOut(prints)
         val worst = loo.indices.minByOrNull { loo[it] } ?: return null
-        return worst.takeIf { loo[it] < MIN_AGREEMENT }
+        return worst.takeIf { loo[it] < limits(prints.first().size).minAgreement }
     }
+
+    /** Accept-line limits per voiceprint kind: Vosk's (128) or WeSpeaker's (256), whose scores sit lower. */
+    data class Limits(val floor: Double, val ceiling: Double, val minAgreement: Double)
+    val VOSK = Limits(FLOOR, CEILING, MIN_AGREEMENT)
+    val STRONG = Limits(0.60, 0.88, 0.60)   // phone test 2026-12-01, 8 voices: same 0.81-0.90, others ≤ 0.71 (avg 0.34)
+    fun limits(dim: Int) = if (dim == SpeakerNet.DIM) STRONG else VOSK
 
     data class Result(val threshold: Double, val ownerMin: Double, val impostorMax: Double?, val problem: String?)
 
@@ -56,13 +62,13 @@ object VoiceCalibration {
      * Threshold from the owner's leave-one-out scores and (optional) other people's scores against the owner.
      * [problem] is set when the voice lock would not be safe or reliable.
      */
-    fun calibrate(ownerScores: List<Double>, impostorScores: List<Double>): Result {
-        val ownerMin = ownerScores.minOrNull() ?: return Result(FLOOR, 0.0, null, "No samples.")
+    fun calibrate(ownerScores: List<Double>, impostorScores: List<Double>, lim: Limits = VOSK): Result {
+        val ownerMin = ownerScores.minOrNull() ?: return Result(lim.floor, 0.0, null, "No samples.")
         val impostorMax = impostorScores.maxOrNull()
-        var t = (ownerMin - OWNER_MARGIN).coerceIn(FLOOR, CEILING)
-        if (impostorMax != null) t = maxOf(t, impostorMax + IMPOSTOR_MARGIN).coerceAtMost(CEILING)
+        var t = (ownerMin - OWNER_MARGIN).coerceIn(lim.floor, lim.ceiling)
+        if (impostorMax != null) t = maxOf(t, impostorMax + IMPOSTOR_MARGIN).coerceAtMost(lim.ceiling)
         val problem = when {
-            ownerMin < MIN_AGREEMENT -> "Your samples don't agree well enough — record again in a quiet room."
+            ownerMin < lim.minAgreement -> "Your samples don't agree well enough — record again in a quiet room."
             impostorMax != null && impostorMax + IMPOSTOR_MARGIN > ownerMin - 0.02 ->
                 "Someone else scored too close to you (%.2f vs your %.2f) — the voice lock can't tell you apart reliably."
                     .format(impostorMax, ownerMin)

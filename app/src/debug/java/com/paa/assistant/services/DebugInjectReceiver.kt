@@ -139,6 +139,17 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "detection_log_debug.json").writeText(DetectionLog.json())
             return
         }
+        // --ez spk_test true: voice-lock benchmark on synthetic voices (the phone's own TTS voices, en-IN + hi-IN):
+        // same-voice vs other-voice scores for WeSpeaker and Vosk → files/spk_test.json (scores only, audio deleted)
+        if (intent.getBooleanExtra("spk_test", false)) {
+            // Not goAsync(): it takes minutes, far beyond the broadcast time limit (the app's services keep it alive)
+            CoroutineScope(Dispatchers.Default).launch {
+                try { SpkBench.run(context.applicationContext) } catch (e: Throwable) {
+                    java.io.File(context.filesDir, "spk_test.json").writeText("{\"error\":\"${e.javaClass.simpleName}: ${e.message?.take(80)}\"}")
+                }
+            }
+            return
+        }
         // --es command "remember that …": run a phone-local command (personal memory) and write the reply to
         // files/command_debug.txt (pull with run-as, then delete) — lets tests run without touching the screen
         intent.getStringExtra("command")?.let { cmd ->

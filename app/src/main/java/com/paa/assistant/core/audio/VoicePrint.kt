@@ -40,8 +40,21 @@ object VoicePrint {
             .getOrNull()?.also { speakerModel = it }
     }
 
-    /** Voiceprint of [pcm] (16 kHz mono) and how many frames it rests on, or null if there was no speech. */
-    fun of(model: Model, spk: SpeakerModel, pcm: ShortArray): Pair<FloatArray, Int>? = runCatching {
+    /**
+     * Voiceprint of [pcm] (16 kHz mono) and how many speech frames it rests on, or null if there was no speech.
+     * With [ctx], the strong WeSpeaker print ([SpeakerNet], 256 numbers) replaces Vosk's 128 when the model is there,
+     * unless [dim] asks for the old kind (an owner enrolled before the upgrade keeps working until re-enrolment).
+     */
+    fun of(model: Model, spk: SpeakerModel, pcm: ShortArray, ctx: Context? = null, dim: Int? = null): Pair<FloatArray, Int>? {
+        val vosk = ofVosk(model, spk, pcm) ?: return null
+        if (ctx == null || dim == VOSK_DIM) return vosk
+        val strong = SpeakerNet.embed(ctx, pcm) ?: return if (dim == SpeakerNet.DIM) null else vosk
+        return strong to vosk.second
+    }
+
+    const val VOSK_DIM = 128
+
+    private fun ofVosk(model: Model, spk: SpeakerModel, pcm: ShortArray): Pair<FloatArray, Int>? = runCatching {
         Recognizer(model, VoskEngine.SAMPLE_RATE, spk).use { r ->
             r.acceptWaveForm(pcm, pcm.size)
             val json = JSONObject(r.finalResult)
@@ -50,7 +63,8 @@ object VoicePrint {
         }
     }.getOrNull()
 
-    fun similarity(a: FloatArray, b: FloatArray): Double = a.indices.sumOf { (a[it] * b[it]).toDouble() }
+    /** Cosine of two unit prints; prints of different kinds (old Vosk vs WeSpeaker) never match. */
+    fun similarity(a: FloatArray, b: FloatArray): Double = if (a.size != b.size) 0.0 else a.indices.sumOf { (a[it] * b[it]).toDouble() }
 
     fun average(prints: List<FloatArray>): FloatArray =
         FloatArray(prints.first().size) { i -> prints.map { it[i] }.average().toFloat() }.normalized()
@@ -70,7 +84,8 @@ object VoicePrint {
 
     /** The owner's calibrated accept line (older enrolments: [THRESHOLD]). */
     fun threshold(context: Context): Double =
-        prefs(context).getFloat(KEY_THRESHOLD, THRESHOLD.toFloat()).toDouble().coerceAtLeast(VoiceCalibration.FLOOR)
+        prefs(context).getFloat(KEY_THRESHOLD, THRESHOLD.toFloat()).toDouble()
+            .coerceAtLeast(VoiceCalibration.limits(load(context)?.size ?: VOSK_DIM).floor)
 
     fun load(context: Context): FloatArray? = prefs(context).getString(KEY_PRINT, null)?.let { enc ->
         runCatching { DatabaseEncryption.decrypt(enc).split(",").map { it.toFloat() }.toFloatArray() }.getOrNull()
