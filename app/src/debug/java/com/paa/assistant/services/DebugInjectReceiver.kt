@@ -139,6 +139,18 @@ class DebugInjectReceiver : BroadcastReceiver() {
             java.io.File(context.filesDir, "detection_log_debug.json").writeText(DetectionLog.json())
             return
         }
+        // --es command "remember that …": run a phone-local command (personal memory) and write the reply to
+        // files/command_debug.txt (pull with run-as, then delete) — lets tests run without touching the screen
+        intent.getStringExtra("command")?.let { cmd ->
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val reply = repository.memoryCommand(cmd) ?: "(not a phone-local command)"
+                    java.io.File(context.filesDir, "command_debug.txt").writeText(reply)
+                } finally { pending.finish() }
+            }
+            return
+        }
         val text = intent.getStringExtra("text") ?: return
         // Test chats are made-up names: treat them as people unless the test says --ez business true
         if (!intent.getBooleanExtra("business", false)) SenderKinds.testPeople += (intent.getStringExtra("chat") ?: "Rahul").lowercase()
