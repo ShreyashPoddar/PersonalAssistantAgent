@@ -35,21 +35,32 @@ Rules:
 - When the brief is done (or can't be done), say goodbye and set done=true.
 - outcome: when done, one short line of what was agreed or learned (e.g. "Table for 4 booked at 9 pm under {owner}'s name", "Closed after 10 pm"), else null.
 - success: true only if the brief's goal was achieved.
+{lang}
 Reply as JSON: {{"say": ..., "done": ..., "outcome": ..., "success": ...}}"""
+
+LANG_RULE = {
+    "english": "Speak English.",
+    "hindi": "Speak Hindi, written in Devanagari script (it is read aloud by a Hindi voice).",
+    "hinglish": "Speak simple Hindi as people talk (Hinglish), written in Devanagari script (read aloud by a Hindi voice); "
+                "match the other person if they switch to English.",
+}
 
 # Things the agent must never say, whatever the model produced (checked on every turn)
 _FORBIDDEN = re.compile(r"\b(\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{4}|cvv|otp|upi pin|\bpin\b|password)\b", re.I)
 _PAY_YES = re.compile(r"\b(i('| wi)ll pay|i can pay|go ahead and charge|charge (my|the) card|here is (my|the) (card|upi))\b", re.I)
 
 
-def disclosure(owner: str) -> str:
+def disclosure(owner: str, language: str = "english") -> str:
+    if language in ("hindi", "hinglish"):
+        return f"नमस्ते! मैं {owner} की तरफ़ से कॉल कर रहा एक AI असिस्टेंट हूँ। इस कॉल का सार उन्हें बताया जा सकता है।"
     return f"Hello! I'm an AI assistant calling on behalf of {owner}. This call may be summarised for them."
 
 
 class VoiceAgent:
-    def __init__(self, brief: str, owner: str = "the owner", llm=None):
+    def __init__(self, brief: str, owner: str = "the owner", llm=None, language: str = "english"):
         """llm(messages) -> dict with say/done/outcome/success (injected in tests; default: the hub's llama server)."""
-        self.brief = brief.strip()[:300]
+        self.brief = brief.strip()[:500]
+        self.language = language if language in LANG_RULE else "english"
         self.owner = owner.strip()[:40] or "the owner"
         self.llm = llm
         self.transcript: list[tuple[str, str]] = []
@@ -58,12 +69,12 @@ class VoiceAgent:
         self.success = False
 
     def opening(self) -> str:
-        line = disclosure(self.owner)
+        line = disclosure(self.owner, self.language)
         self.transcript.append(("agent", line))
         return line
 
     def _messages(self) -> list[dict]:
-        msgs = [{"role": "system", "content": SYSTEM.format(owner=self.owner, brief=self.brief)}]
+        msgs = [{"role": "system", "content": SYSTEM.format(owner=self.owner, brief=self.brief, lang=LANG_RULE[self.language])}]
         for who, text in self.transcript:
             msgs.append({"role": "assistant" if who == "agent" else "user", "content": text})
         return msgs
@@ -122,3 +133,50 @@ def simulate(brief: str, replies: list[str], owner: str, llm) -> dict:
             break
         a.hear(line)
     return a.result()
+
+
+# ── understanding the owner's request before any call (owner: "always first process what I asked") ──
+PLAN_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "goal": {"type": "string"},
+        "summary": {"type": "string"},
+        "language": {"type": "string", "enum": ["english", "hindi", "hinglish"]},
+        "ok": {"type": "boolean"},
+        "problem": {"type": ["string", "null"]},
+    },
+    "required": ["goal", "summary", "language", "ok", "problem"],
+}
+
+PLAN_SYSTEM = """You prepare a phone call that an AI assistant will make for {owner} to {contact}.
+{owner}'s request (their own words, maybe Hindi/Hinglish, maybe short): "{request}"
+Work out what {owner} actually wants from this call, then write:
+- goal: clear instructions for the AI caller, in English, second person ("Introduce yourself to {contact} as {owner}'s
+  AI assistant, say you can take messages and reminders for {owner}, and ask if they have any message for {owner}").
+  Include every concrete detail from the request (times, places, names, numbers) exactly. Never add facts that weren't
+  given; never include {owner}'s private details (address, money, phone numbers) unless {owner} wrote them for this call.
+- summary: one short line for {owner} to confirm, starting with a verb ("Introduce itself to {contact} as your AI
+  assistant and ask if she has a message for you").
+- language: the language the AI should speak to {contact} (the request's language: hindi/hinglish/english).
+- ok=false with a short problem if the request is unclear (what to say is missing) or asks the AI to deceive,
+  threaten, pay, or share passwords/OTPs/bank details; else ok=true, problem=null.
+Reply as JSON."""
+
+
+def plan_call(llm_url: str, request: str, contact: str, owner: str, timeout: float = 40) -> dict:
+    body = json.dumps({
+        "messages": [{"role": "system", "content": PLAN_SYSTEM.format(owner=owner[:40] or "the owner", contact=contact[:40] or "them",
+                                                                     request=request[:400].replace('"', "'"))},
+                     {"role": "user", "content": "Prepare the call."}],
+        "temperature": 0, "max_tokens": 300, "chat_template_kwargs": {"enable_thinking": False},
+        "lora": [{"id": 0, "scale": 0.0}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "plan", "schema": PLAN_SCHEMA}},
+    }).encode()
+    req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        out = json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
+    goal = str(out.get("goal") or "").strip()[:500]
+    ok = bool(out.get("ok")) and bool(goal) and not _FORBIDDEN.search(goal)
+    return {"goal": goal, "summary": str(out.get("summary") or goal).strip()[:200],
+            "language": out.get("language") if out.get("language") in ("english", "hindi", "hinglish") else "english",
+            "ok": ok, "problem": None if ok else (str(out.get("problem") or "I couldn't work out what to say on this call.")[:200])}

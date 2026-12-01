@@ -157,7 +157,7 @@ class MainViewModel @Inject constructor(
             val pcm = ShortArray(rate * 4)
             // Same microphone setting as the "Oyee PA" listener, so enrolment and real use sound alike
             val rec = android.media.AudioRecord(
-                android.media.MediaRecorder.AudioSource.VOICE_RECOGNITION, rate,
+                com.paa.assistant.services.WakeListenerService.MIC_SOURCE, rate,
                 android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, rate
             )
             var got = 0

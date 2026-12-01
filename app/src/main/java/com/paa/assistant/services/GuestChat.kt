@@ -31,6 +31,7 @@ class GuestChat @Inject constructor(
     private val selfChat: SelfChatInbox,
 ) {
     private val history = HashMap<String, ArrayDeque<Pair<String, String>>>()
+    private val recent = HashMap<String, Long>()
 
     fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
@@ -42,6 +43,14 @@ class GuestChat @Inject constructor(
     fun isPaaOnly(pkg: String) = pkg == PAA_PKG && paaNumber(ctx)
 
     suspend fun handle(pkg: String, chat: String, sender: String, text: String, action: android.app.Notification.Action? = null) {
+        // WhatsApp shows the same message to PAA more than once (notification re-posts): answer it once
+        val dupKey = "$pkg|$chat|${text.trim()}"
+        synchronized(recent) {
+            val now = System.currentTimeMillis()
+            recent.entries.removeAll { now - it.value > 10 * 60_000L }
+            if (recent.containsKey(dupKey)) return
+            recent[dupKey] = now
+        }
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         fun send(reply: String): Boolean {
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||

@@ -90,14 +90,52 @@ def has_devanagari(text: str) -> bool:
     return any("ऀ" <= ch <= "ॿ" for ch in text)
 
 
+_PS_WINRT = r"""
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.DataReader, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+$s = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer
+$v = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices | Where-Object { $_.Language -eq $env:PAA_TTS_CULTURE } | Select-Object -First 1
+if ($v) { $s.Voice = $v }
+$text = [IO.File]::ReadAllText($env:PAA_TTS_TEXT, [Text.Encoding]::UTF8)
+$stream = Await ($s.SynthesizeTextToStreamAsync($text)) ([Windows.Media.SpeechSynthesis.SpeechSynthesisStream])
+$r = New-Object Windows.Storage.Streams.DataReader($stream.GetInputStreamAt(0))
+$n = [uint32]$stream.Size
+Await ($r.LoadAsync($n)) ([uint32]) | Out-Null
+$bytes = New-Object byte[] $n
+$r.ReadBytes($bytes)
+[IO.File]::WriteAllBytes($env:PAA_TTS_OUT, $bytes)
+"""
+
+
+def _to_8k(pcm16k: bytes) -> bytes:
+    import numpy as np
+    a = np.frombuffer(pcm16k, dtype=np.int16).astype(np.int32)
+    a = a[: len(a) // 2 * 2].reshape(-1, 2).mean(axis=1)   # 16 kHz → 8 kHz (average pairs = gentle low-pass)
+    return a.astype(np.int16).tobytes()
+
+
 def speak_pcm(text: str) -> bytes:
-    """Text → 8 kHz 16-bit mono PCM with Windows' own voices (hi-IN when the text is Hindi and that voice exists)."""
+    """Text → 8 kHz 16-bit mono PCM with Windows' own voices: Windows' newer speech (has the Hindi voices) first,
+    the older one as a fallback. hi-IN when the text is in Devanagari."""
+    culture = "hi-IN" if has_devanagari(text) else "en-IN"
     with tempfile.TemporaryDirectory() as d:
-        tf, wf = os.path.join(d, "t.txt"), os.path.join(d, "o.wav")
+        tf, wf, ps = os.path.join(d, "t.txt"), os.path.join(d, "o.wav"), os.path.join(d, "tts.ps1")
         Path(tf).write_text(text, encoding="utf-8")
-        env = dict(os.environ, PAA_TTS_TEXT=tf, PAA_TTS_OUT=wf, PAA_TTS_CULTURE="hi-IN" if has_devanagari(text) else "en-IN")
+        env = dict(os.environ, PAA_TTS_TEXT=tf, PAA_TTS_OUT=wf, PAA_TTS_CULTURE=culture)
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        Path(ps).write_text(_PS_WINRT, encoding="utf-8-sig")
+        subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps],
+                       env=env, timeout=60, capture_output=True, creationflags=flags)
+        if os.path.exists(wf) and os.path.getsize(wf) > 1000:
+            with wave.open(wf, "rb") as w:
+                data, rate = w.readframes(w.getnframes()), w.getframerate()
+            if rate == 16000:
+                return _to_8k(data)
         subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PS_TTS], env=env, timeout=60,
-                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                       capture_output=True, creationflags=flags)
         with wave.open(wf, "rb") as w:
             return w.readframes(w.getnframes())
 
@@ -194,7 +232,7 @@ def run_call(agent, line, clock=time.monotonic, stt=transcribe, tts=speak_pcm, s
     return agent.result()
 
 
-def start(brief: str, owner: str, llm_url: str) -> str:
+def start(brief: str, owner: str, llm_url: str, language: str = "english") -> str:
     """Prepare a bridged call; the phone dials right after. Returns the call id."""
     import voice_agent
     dev = devices()
@@ -205,12 +243,13 @@ def start(brief: str, owner: str, llm_url: str) -> str:
         CALLS[cid] = {"state": "waiting", "result": None, "started": time.time()}
 
     def work():
-        agent = voice_agent.VoiceAgent(brief, owner, voice_agent.llama_llm(llm_url))
+        agent = voice_agent.VoiceAgent(brief, owner, voice_agent.llama_llm(llm_url), language)
+        lang = "hi" if agent.language in ("hindi", "hinglish") else "en"
         line = None
         try:
-            _model("en")   # load before audio starts
+            _model(lang)   # load before audio starts
             line = _Line(*dev)
-            res = run_call(agent, line, status=lambda s: CALLS[cid].__setitem__("state", s))
+            res = run_call(agent, line, stt=lambda pcm: transcribe(pcm, lang), status=lambda s: CALLS[cid].__setitem__("state", s))
         except Exception as e:
             res = agent.result() | {"outcome": f"The call bridge failed ({type(e).__name__})", "success": False, "done": True}
         finally:

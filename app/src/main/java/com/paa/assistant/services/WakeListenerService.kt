@@ -170,7 +170,7 @@ class WakeListenerService : Service() {
         }
         val record = try {
             val min = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioRecord(MIC_SOURCE, RATE, AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(min, RATE / 2))
                 .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
         } catch (e: SecurityException) { null }
@@ -476,6 +476,9 @@ class WakeListenerService : Service() {
     }
 
     companion object {
+        /** Phone test 2026-12-01: this phone's VOICE_RECOGNITION input is ~9× quieter than MIC (45 vs 411 on the same
+         *  sentence), so the owner had to shout. Enrolment and the listener must use the same source. */
+        const val MIC_SOURCE = MediaRecorder.AudioSource.MIC
         /** When "Oyee PA" last matched the owner's voiceprint. In-process only, so no other app can claim it. */
         @Volatile var verifiedWakeAt = 0L
             private set

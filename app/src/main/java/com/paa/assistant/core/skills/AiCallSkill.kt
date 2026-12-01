@@ -42,7 +42,7 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
             ?: return ActionResult(false, "AI calls run on the laptop, which isn't paired. Nothing was dialled.")
         val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
-        val started = hub.callStart(action.number, action.contactName, action.brief, owner)
+        val started = hub.callStart(action.number, action.contactName, action.brief, owner, action.language)
         val (id, msg) = started.getOrElse {
             return ActionResult(false, "The laptop isn't ready for AI calls: keep Bluetooth on and this phone connected to the " +
                 "laptop, with the laptop awake. Nothing was dialled.")

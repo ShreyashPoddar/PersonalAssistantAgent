@@ -139,8 +139,9 @@ class HubClient(private val pairing: HubPairing) {
 
     /** P4-T3/T6: ask the laptop's AI agent to make a call with [brief]. The hub answers why not when it can't. */
     /** Prepares the laptop's call bridge; (call id, message). A 503 means the bridge can't reach the phone's call audio. */
-    suspend fun callStart(number: String, contact: String, brief: String, owner: String): Result<Pair<String, String>> = runCatching {
-        val o = call("/call/start", JSONObject().put("number", number).put("contact", contact).put("brief", brief).put("owner", owner),
+    suspend fun callStart(number: String, contact: String, brief: String, owner: String, language: String = "english"): Result<Pair<String, String>> = runCatching {
+        val o = call("/call/start", JSONObject().put("number", number).put("contact", contact).put("brief", brief).put("owner", owner)
+            .put("language", language),
             readTimeoutMs = 30_000)
         o.getString("id") to o.optString("text")
     }
@@ -149,6 +150,11 @@ class HubClient(private val pairing: HubPairing) {
     suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray): Result<Pair<String, String?>> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history), readTimeoutMs = 45_000)
         o.getString("reply") to o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    /** The laptop works out what the owner wants from an AI call: {goal, summary, language, ok, problem}. */
+    suspend fun callPlan(request: String, contact: String, owner: String): Result<JSONObject> = runCatching {
+        call("/call/plan", JSONObject().put("request", request).put("contact", contact).put("owner", owner), readTimeoutMs = 45_000)
     }
 
     /** An AI call's state ("waiting", "talking", "done") and, when done, its result {outcome, success, transcript}. */

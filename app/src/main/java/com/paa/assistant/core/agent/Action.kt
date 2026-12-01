@@ -40,8 +40,10 @@ sealed class Action(val tier: RiskTier) {
         override fun summary() = "Cash on delivery order on $appLabel — ₹${rupees(totalPaise)} ($breakdown). Everything in your $appLabel cart."
     }
     /** P4-T6: the laptop's AI agent calls [number] and conveys only [brief] (says it's an AI; shares nothing personal). */
-    data class AiCall(val number: String, val contactName: String, val brief: String) : Action(RiskTier.OUTWARD) {
-        override fun summary() = "AI call to $contactName: \"$brief\" (it says it's an AI calling for you and shares nothing personal)"
+    /** [brief]: the laptop's worked-out instructions for the caller; [plan]: one line of it for the owner to confirm. */
+    data class AiCall(val number: String, val contactName: String, val brief: String, val plan: String = brief,
+                      val language: String = "english") : Action(RiskTier.OUTWARD) {
+        override fun summary() = "AI call to $contactName — it will: $plan\n(It says it's an AI calling for you and shares nothing personal.)"
     }
     data class Sos(val reason: String) : Action(RiskTier.SOS) { override fun summary() = "SOS" }
     // later phases add more subclasses here

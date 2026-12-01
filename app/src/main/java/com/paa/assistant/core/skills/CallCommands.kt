@@ -17,7 +17,19 @@ object CallCommands {
             return "${ai.who} isn't on your AI-call list yet. Say \"allow AI calls to ${ai.who}\" first, or give me the number."
         val (name, number) = CallRequests.findContact(ctx, ai.who)
             ?: return "I couldn't find ${ai.who} in your contacts (or contacts permission is off)."
-        return submit(Action.AiCall(number, name, ai.brief)).message
+        // First understand the request (laptop model), then confirm what PAA will actually do on the call
+        val s = com.paa.assistant.core.hub.HubSettings(ctx)
+        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }
+            ?: return "AI calls run on the laptop, which isn't paired. Nothing was dialled."
+        val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
+        val plan = hub.callPlan(ai.brief, name, owner).getOrElse {
+            return "I can't reach your laptop to prepare the call (it does the talking). Nothing was dialled."
+        }
+        if (!plan.optBoolean("ok")) return "I won't make that call: " + plan.optString("problem").ifBlank { "the request isn't clear." } +
+            " Tell me what PAA should say or ask."
+        val summary = plan.optString("summary").ifBlank { ai.brief }.replace(Regex("^(?i)introduce yourself"), "introduce itself")
+        return submit(Action.AiCall(number, name, plan.optString("goal").ifBlank { ai.brief }, summary,
+            plan.optString("language").ifBlank { "english" })).message
     }
 
     /** The brain's "call X": a normal phone call. */

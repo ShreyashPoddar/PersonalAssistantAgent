@@ -263,6 +263,19 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist))
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/call/plan":   # {request, contact, owner} → {goal, summary, language, ok, problem}
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import voice_agent
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    return self._send(200, voice_agent.plan_call(llm, str(b.get("request") or ""), str(b.get("contact") or ""),
+                                                                 str(b.get("owner") or "")))
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path in ("/call/start", "/call/simulate"):   # P4-T3 AI call: {brief, owner, number?, replies?}
                 import voice_agent
                 n = int(self.headers.get("Content-Length") or 0)
@@ -282,7 +295,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                                 "Bluetooth on both and keep the phone connected to the laptop. Nothing was dialled."})
                     if call_bridge.busy():
                         return self._send(409, {"error": "busy", "text": "An AI call is already running."})
-                    cid = call_bridge.start(brief, str(b.get("owner") or "the owner")[:40], llm)
+                    cid = call_bridge.start(brief, str(b.get("owner") or "the owner")[:40], llm, str(b.get("language") or "english"))
                     return self._send(200, {"id": cid, "text": "Calling now — I'll tell you what was agreed."})
                 replies = [str(x)[:300] for x in (b.get("replies") or [])][:15]
                 r = voice_agent.simulate(brief, replies, str(b.get("owner") or "the owner"), voice_agent.llama_llm(llm))

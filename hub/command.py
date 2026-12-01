@@ -56,7 +56,11 @@ intents:
 - shop_add_compared: "add it", "haan add karo", "cart me daal do" right after a price comparison.
 - shop_order_cod: place the order with cash on delivery ("order it cash on delivery", "COD se order kar do"). app if named.
 - alarm: alarm / timer / wake me up ("subah 6 baje utha dena"). when = the time; title = label.
-- message: send a WhatsApp/SMS ("Rahul ko bolo main late hoon"). contact, body (owner's words, translated only if needed).
+- message: send a WhatsApp/SMS ("Rahul ko bolo main late hoon"). contact; body = the exact message to send, written as the
+  owner would write it TO that person, in the owner's language/script: keep the owner's own words when they dictated
+  them; turn instructions into the message itself ("wish him happy birthday" → "Happy birthday Rahul! 🎉", "ask if
+  she's coming tonight" → "Are you coming tonight?", "usse pucho kal free hai kya" → "Kal free ho kya?"; "tell her I'll call her later" → "I'll call you later").
+  Address the person directly (him/her/use → you/aap/tum). Never add facts.
 - call: call someone. contact.
 - email: write an email. contact (address or name), body.
 - web_question: general knowledge, news, weather, facts, explanations.
@@ -75,6 +79,8 @@ EXAMPLES = [
      {"intent": "shop_buy", "app": "blinkit", "items": [{"query": "milk", "amount": 500, "unit": "ml", "brand": "amul", "count": 2}]}),
     ("Now: Monday 2026-11-30 18:00\nCommand: Rahul ko bolo main 10 minute late hoon",
      {"intent": "message", "contact": "Rahul", "body": "main 10 minute late hoon"}),
+    ("Now: Monday 2026-11-30 18:00\nCommand: text Priya and ask if she reached home",
+     {"intent": "message", "contact": "Priya", "body": "Did you reach home?"}),
     ("Now: Monday 2026-11-30 18:00\nCommand: aaj mausam kaisa hai",
      {"intent": "web_question"}),
     ("Now: Monday 2026-11-30 18:00\nCommand: Rahul ne trip ke baare mein kya bola tha?",
