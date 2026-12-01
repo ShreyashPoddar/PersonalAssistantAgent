@@ -21,7 +21,7 @@ import java.util.Locale
 object OwnerContext {
     private val EXAM = Regex("\\b(exam|test|viva|quiz|mid ?sem|end ?sem|paper|practical|lab exam|interview)\\b", RegexOption.IGNORE_CASE)
 
-    suspend fun build(ctx: Context, repo: TaskRepository, maxChars: Int = 3500): String {
+    suspend fun build(ctx: Context, repo: TaskRepository, maxChars: Int = 5000): String {
         val now = System.currentTimeMillis()
         val fmt = SimpleDateFormat("EEE d MMM, h:mm a", Locale.ENGLISH)
         val b = StringBuilder()
@@ -34,6 +34,8 @@ object OwnerContext {
             b.append("\nRemembered (told to PAA)\n")
             facts.forEach { b.append("- ").append(it).append('\n') }
         }
+        val me = runCatching { MeProfile.context(ctx, 1500) }.getOrDefault("")
+        if (me.isNotBlank()) b.append("\nLearned about the owner (from his chats and screen)\n").append(me)
         val soon = runCatching { repo.upcomingForContext(now, now + 24 * 3_600_000L) }.getOrDefault(emptyList())
         if (soon.isNotEmpty()) {
             b.append("\nNext 24 hours (tasks)\n")

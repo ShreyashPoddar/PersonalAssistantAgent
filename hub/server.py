@@ -260,6 +260,20 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "bad json"})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/me/infer":   # {owner, profile, evidence} → {facts}: the owner's "Me" profile (laptop only)
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import me_infer
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    prof = [p for p in (b.get("profile") or []) if isinstance(p, dict)][:250]
+                    ev = [e for e in (b.get("evidence") or []) if isinstance(e, dict)][:400]
+                    return self._send(200, {"facts": me_infer.infer(llm, str(b.get("owner") or ""), prof, ev)})
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/compact":   # {kind, name, notes, turns} → {summary}: one person's chat shrunk into a note
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

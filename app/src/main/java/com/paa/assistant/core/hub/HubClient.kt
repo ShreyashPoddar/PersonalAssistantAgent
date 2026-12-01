@@ -160,6 +160,12 @@ class HubClient(private val pairing: HubPairing) {
             readTimeoutMs = 45_000).getString("summary")
     }
 
+    /** The owner's "Me" profile: new / changed facts from a chunk of his chats + screen text (laptop AI only). */
+    suspend fun meInfer(owner: String, profile: org.json.JSONArray, evidence: org.json.JSONArray): Result<org.json.JSONArray> = runCatching {
+        call("/me/infer", JSONObject().put("owner", owner).put("profile", profile).put("evidence", evidence),
+            readTimeoutMs = 180_000).getJSONArray("facts")
+    }
+
     /** Index of the existing task that's the same work as [title] (laptop AI), or -1. */
     suspend fun sameTask(title: String, due: String?, existing: List<Pair<String, String?>>): Result<Int> = runCatching {
         val arr = org.json.JSONArray().apply { existing.forEach { (t, d) -> put(JSONObject().put("title", t).put("due", d ?: "")) } }

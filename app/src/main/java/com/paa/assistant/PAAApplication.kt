@@ -97,6 +97,13 @@ class PAAApplication : Application(), Configuration.Provider {
             PeriodicWorkRequestBuilder<com.paa.assistant.workers.FollowUpWorker>(2, TimeUnit.HOURS).build()
         )
 
+        // The owner's "Me" profile: new chat lines + screen text → the laptop's model (docs/ME_PROFILE.md)
+        workManager.enqueueUniquePeriodicWork(
+            "paa_me_profile",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<com.paa.assistant.workers.MeProfileWorker>(6, TimeUnit.HOURS).build()
+        )
+
         // New bank statement PDFs in the owner's chosen folder → imported on the phone (no-op until a folder is picked)
         workManager.enqueueUniquePeriodicWork(
             "paa_statement_auto_import",

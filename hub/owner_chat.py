@@ -18,7 +18,7 @@ Reply with plain text only."""
 def reply(llm_url: str, owner: str, text: str, about: str = "", history: list[dict] | None = None, timeout: float = 40) -> str:
     import compact
     notes, recent = compact.split_history(history)
-    sys_text = SYSTEM.format(owner=owner[:40] or "the owner", about=about[:3500] or "(nothing yet)")
+    sys_text = SYSTEM.format(owner=owner[:40] or "the owner", about=about[:5000] or "(nothing yet)")
     if notes:
         sys_text += "\n\nEarlier chats with him (oldest first):\n" + notes
     msgs = [{"role": "system", "content": sys_text}]

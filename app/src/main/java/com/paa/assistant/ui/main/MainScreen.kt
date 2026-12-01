@@ -456,6 +456,11 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                                     Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                                         Text(t, fontSize = 13.sp)
                                         Spacer(Modifier.height(8.dp))
+                                        var review by remember { mutableStateOf(false) }
+                                        TextButton(onClick = { review = true }, contentPadding = PaddingValues(0.dp)) {
+                                            Text("📋 Review what PAA learned from your chats & screen", fontSize = 12.sp)
+                                        }
+                                        if (review) MeReviewDialog { review = false }
                                         Text("Add to it by telling PAA \"remember that …\"; remove with \"forget …\". Used only when PAA helps you, " +
                                             "on your phone and your laptop. Other people only ever hear whether you're busy.", fontSize = 11.sp)
                                     }

@@ -67,6 +67,8 @@ class ChatTaskAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
         val pkg = event.packageName?.toString() ?: return
+        // the owner's "Me" profile: text on screen in any app except the excluded ones (ScreenNotes)
+        com.paa.assistant.core.brain.ScreenNotes.onEvent(this, event)
         val app = when (pkg) {
             "com.whatsapp", "com.whatsapp.w4b" -> ChatApp.WHATSAPP
             "org.telegram.messenger" -> ChatApp.TELEGRAM

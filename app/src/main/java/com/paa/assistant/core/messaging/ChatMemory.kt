@@ -226,7 +226,8 @@ object ChatMemory {
         return m
     }
 
-    private fun readText(ctx: Context, id: String): String? = runCatching {
+    /** An encrypted text box on the phone (also used by the Me profile). */
+    fun readText(ctx: Context, id: String): String? = runCatching {
         val f = file(ctx, id)
         if (!f.exists()) return null
         val blob = f.readBytes()
@@ -234,7 +235,7 @@ object ChatMemory {
         String(c.doFinal(blob, 12, blob.size - 12), Charsets.UTF_8)
     }.getOrNull()
 
-    private fun writeText(ctx: Context, id: String, text: String?) {
+    fun writeText(ctx: Context, id: String, text: String?) {
         runCatching {
             val f = file(ctx, id)
             if (text == null) { f.delete(); return }
