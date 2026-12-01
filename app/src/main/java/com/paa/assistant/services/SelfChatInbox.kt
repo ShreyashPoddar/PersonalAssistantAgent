@@ -54,6 +54,8 @@ class SelfChatInbox @Inject constructor(
     /** Forwarded text reads like someone else's message, not an order to PAA. */
     private fun looksForwarded(t: String) = t.length > 120 || t.lines().size > 2
 
+    fun notifyOwner(text: String) = notify(text)
+
     private fun notify(text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_inbox", "PAA replies", NotificationManager.IMPORTANCE_DEFAULT))

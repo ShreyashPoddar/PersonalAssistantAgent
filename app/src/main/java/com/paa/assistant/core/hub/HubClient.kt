@@ -148,6 +148,11 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
+    /** PAA's answer for the owner's "Message yourself" chat open in WhatsApp Desktop → typed there by the laptop. */
+    suspend fun selfReply(text: String): Result<Boolean> = runCatching {
+        call("/self_reply", JSONObject().put("text", text), readTimeoutMs = 30_000).optBoolean("typed")
+    }
+
     /** The owner wrote "PA, …" in a chat: was PA really asked, and what PA posts there. */
     suspend fun ownerPa(owner: String, chat: String, text: String, recent: org.json.JSONArray): Result<String?> = runCatching {
         val o = call("/owner_pa", JSONObject().put("owner", owner).put("chat", chat).put("text", text).put("recent", recent), readTimeoutMs = 45_000)

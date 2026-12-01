@@ -40,6 +40,7 @@ def snapshot() -> dict | None:
     return d if d.get("ok") else None
 
 
+SELF_CHAT = re.compile(r"\(\s*you\s*\)\s*$|^you$", re.I)   # "<Name> (You)" = Message yourself
 CLOCK = re.compile(r"^\s*(?:\d{1,2}[:.]\d{2}\s*(?:[ap]\.?\s?m\.?)?|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}/\d{1,2}/\d{2,4})\s*$", re.I)
 
 
@@ -121,7 +122,13 @@ class DesktopReader:
             return
         new = [(t, mine) for t, mine in msgs[-8:] if not any(same_text(t, b) for b in before)]
         self.seen[chat] = (before + [t for t, _ in new])[-60:]
+        self_chat = bool(SELF_CHAT.search(chat))
         for t, mine in new:
+            if self_chat:   # "Message yourself" = PAA's inbox: the phone runs it, then the laptop types PAA's answer here
+                if mine and not t.lstrip().startswith("🤖"):
+                    self.inbox.add({"chat": chat, "sender": None, "text": t, "outgoing": False, "group": False, "self": True,
+                                    "src": "desktop"})
+                continue
             if mine and not t.lstrip().startswith("🤖"):   # the owner wrote here: tell the phone (PA steps back)
                 self.inbox.add({"chat": chat, "sender": None, "text": t, "outgoing": True, "group": False, "self": False,
                                 "src": "desktop"})
@@ -191,6 +198,15 @@ def status(d: dict):
         STATUS.write_text(json.dumps({"at": time.strftime("%H:%M:%S")} | d))
     except Exception:
         pass
+
+
+def self_reply(text: str) -> bool:
+    """PAA's answer to something the owner sent in "Message yourself", typed there if that chat is still open."""
+    d = snapshot()
+    v = layout(d) if d else None
+    if not v or not SELF_CHAT.search(v["chat"]) or not v["empty_box"]:
+        return False
+    return type_reply(v["chat"], text)
 
 
 def type_reply(chat: str, text: str) -> bool:

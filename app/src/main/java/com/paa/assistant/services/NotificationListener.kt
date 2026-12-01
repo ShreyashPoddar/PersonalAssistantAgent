@@ -84,7 +84,20 @@ class NotificationListener : NotificationListenerService() {
             val (items, last) = com.paa.assistant.core.hub.HubClient(pairing).messages(after).getOrNull() ?: continue
             if (last < after) { after = 0; prefs.edit().putLong("laptop_seq", 0).apply(); continue }  // hub restarted
             for (m in items) {
-                if (m.self) { runCatching { selfChat.handle(m.text) }; continue }   // "Message yourself" = PAA's inbox
+                if (m.self) {   // "Message yourself" = PAA's inbox; answered in that chat on the laptop, else as a notification
+                    val hub = com.paa.assistant.core.hub.HubClient(pairing)
+                    scope.launch {
+                        runCatching {
+                            selfChat.handle(m.text) { reply ->
+                                scope.launch {
+                                    val typed = hub.selfReply("🤖 " + reply.trim()).getOrDefault(false)
+                                    if (!typed) selfChat.notifyOwner(reply)
+                                }
+                            }
+                        }
+                    }
+                    continue
+                }
                 if (m.outgoing) { guestChat.ownerActive(m.chat, m.text); continue }   // the owner wrote on the laptop: PA steps back
                 // "PA …" seen on the laptop (e.g. a chat open in WhatsApp Desktop, where the phone gets no notification):
                 // the phone answers if it can (its notification); otherwise the laptop types PAA's reply as a fallback

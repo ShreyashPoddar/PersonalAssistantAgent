@@ -246,6 +246,14 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/self_reply":   # PAA's answer for "Message yourself" open in WhatsApp Desktop: {text}
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                import wa_desktop
+                return self._send(200, {"typed": wa_desktop.self_reply(str(b.get("text") or "")[:1500])})
             if self.path == "/owner_pa":   # the owner wrote "PA, …" in a chat: {owner, chat, text, recent} → {addressed, message}
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

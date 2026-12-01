@@ -30,6 +30,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
 
     @Inject lateinit var processor: ChatMessageProcessor
     @Inject lateinit var guestChat: GuestChat
+    @Inject lateinit var selfChatInbox: SelfChatInbox
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -171,6 +172,24 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             if (seen.containsKey(key)) continue
             seen[key] = true
             val mine = isMine(bubble, pkg)
+            // the owner's "Message yourself" chat is PAA's inbox: what they send there is for PAA; PAA answers in it
+            if (mine && isSelfChat(root, pkg, chat)) {
+                // only what's sent while it's open (or in the last 2 minutes), never older history
+                val sentAt = stamp?.let(::parseClockTime)
+                val justSent = !firstLook || (sentAt != null && now - sentAt < 2 * 60_000L)
+                if (justSent && !text.trimStart().startsWith("🤖")) {
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            selfChatInbox.handle(text) { reply ->
+                                scope.launch {
+                                    if (!replyInOpenChat(pkg, chat, "🤖 " + reply.trim())) selfChatInbox.notifyOwner(reply)
+                                }
+                            }
+                        }
+                    }
+                }
+                continue
+            }
             if (mine) guestChat.ownerActive(chat, text)   // the owner wrote here: PA steps back until asked again
             val forPa = !mine && guestChat.wants(pkg, isGroup, text, chat)
             // Only messages that just arrived (or that came while the chat was closed). A bubble that appears while
@@ -222,6 +241,11 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels
         return r.width() in 1 until (w * 0.9).toInt() && r.left > w * 0.18 && r.right > w * 0.85
     }
+
+    /** WhatsApp's "Message yourself" chat: "<Name> (You)" in the header, or "Message yourself" under it. */
+    private fun isSelfChat(root: AccessibilityNodeInfo, pkg: String, chat: String): Boolean =
+        SELF_CHAT.containsMatchIn(chat) || chat.equals("You", ignoreCase = true) ||
+            findText(root, "$pkg:id/conversation_contact_status")?.contains("message yourself", ignoreCase = true) == true
 
     /** WhatsApp's own window (the active window is often the keyboard while typing). */
     fun appRoot(pkg: String): AccessibilityNodeInfo? {
@@ -391,6 +415,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             pendingSend = PendingSend(chat, text, System.currentTimeMillis() + 20_000)
         }
 
+        private val SELF_CHAT = Regex("\\(\\s*you\\s*\\)\\s*$", RegexOption.IGNORE_CASE)
         private val SEND_IDS = listOf("send", "conversation_entry_action_button", "send_container")
         private val CHAT_HEADER_IDS = listOf(
             "com.whatsapp:id/conversation_contact_name",
