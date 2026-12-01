@@ -39,6 +39,7 @@ class MainViewModel @Inject constructor(
     private val geofenceManager: GeofenceManager,
     private val executor: com.paa.assistant.core.agent.Executor,
     private val moneyDao: com.paa.assistant.data.db.MoneyDao,
+    private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
 ) : ViewModel() {
 
     val pendingTasks = repository.observePendingTasks()
@@ -415,6 +416,11 @@ class MainViewModel @Inject constructor(
             _aiResponse.value = it
             return
         }
+        // A question about the owner's own messages/calls/payments (brain unreachable): searched on the phone, never the cloud
+        if (com.paa.assistant.core.brain.PhoneAsk.looksPersonal(trimmed)) {
+            viewModelScope.launch { _aiResponse.value = "Looking through your phone…"; _aiResponse.value = phoneAsk.ask(trimmed) }
+            return
+        }
         // Money, answered from the phone's own data only — never the cloud (P2-T7/T8), same as the voice popup
         com.paa.assistant.core.money.Ledger.parseNote(trimmed)?.let { (person, paise, dir) ->
             viewModelScope.launch {
@@ -508,6 +514,7 @@ class MainViewModel @Inject constructor(
             return true
         }
         return when (a.intent) {
+            "ask_phone" -> { _aiResponse.value = "Looking through your phone…"; _aiResponse.value = phoneAsk.ask(raw); true }
             "shop_add_compared" -> com.paa.assistant.core.shop.Shopper.addLastCompare(ctx, "add it") { msg -> _aiResponse.value = msg }
                 ?.let { _aiResponse.value = it; true } ?: false
             "shop_order_cod" -> com.paa.assistant.core.shop.Shopper.handleOrder(ctx,

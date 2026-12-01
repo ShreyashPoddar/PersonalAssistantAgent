@@ -136,6 +136,17 @@ class HubClient(private val pairing: HubPairing) {
             o.optString("status") in setOf("added", "already"), o.optString("status") == "phone")
     }
 
+    /** Ask-my-phone step 1: the laptop model's search plan for [question] (keywords in every script, sources, days). */
+    suspend fun askPlan(question: String, now: String): Result<JSONObject> = runCatching {
+        call("/ask/plan", JSONObject().put("question", question).put("now", now), readTimeoutMs = 40_000)
+    }
+
+    /** Ask-my-phone step 2: the answer, from the records the phone found (sent only to the owner's own laptop). */
+    suspend fun askAnswer(question: String, now: String, snippets: org.json.JSONArray): Result<String> = runCatching {
+        call("/ask/answer", JSONObject().put("question", question).put("now", now).put("snippets", snippets), readTimeoutMs = 90_000)
+            .getString("text")
+    }
+
     /** The command brain: one action for [text] from the laptop model (any phrasing / Hindi). */
     suspend fun command(text: String, now: String): Result<JSONObject> = runCatching {
         call("/command", JSONObject().put("text", text).put("now", now), readTimeoutMs = 12_000)

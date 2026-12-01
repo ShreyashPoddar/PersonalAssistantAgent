@@ -80,7 +80,8 @@ class VoiceOverlayViewModel @Inject constructor(
     private val claude: com.paa.assistant.core.ai.ClaudeClient,
     private val executor: com.paa.assistant.core.agent.Executor,
     private val appDirectory: com.paa.assistant.core.skills.AppDirectory,
-    private val moneyDao: com.paa.assistant.data.db.MoneyDao
+    private val moneyDao: com.paa.assistant.data.db.MoneyDao,
+    private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
 ) : ViewModel() {
 
     private val tag = "VoiceOverlayVM"
@@ -348,6 +349,12 @@ class VoiceOverlayViewModel @Inject constructor(
                 return
             }
         }
+        // A question about the owner's own messages/calls/payments (brain unreachable): searched on the phone, never the cloud
+        if (com.paa.assistant.core.brain.PhoneAsk.looksPersonal(input)) {
+            _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
+            viewModelScope.launch { askPhone(input) }
+            return
+        }
         // Money, answered from the phone's own data only — never the cloud (P2-T7/T8)
         com.paa.assistant.core.money.Ledger.parseNote(input)?.let { (person, paise, dir) ->
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
@@ -484,6 +491,16 @@ class VoiceOverlayViewModel @Inject constructor(
     }
 
     /** Runs a brain action with the overlay's handlers; false = let the rules handle the command. */
+    /** Ask-my-phone. Private: a locked phone or an unverified hands-free voice gets no answer read out. */
+    private suspend fun askPhone(q: String) {
+        lastInputPrivate = true   // never goes into the cloud conversation history
+        if (commandSource != com.paa.assistant.core.agent.CommandSource.OWNER_UI && !commandVoiceVerified) {
+            deliverResponse("I only answer questions about your messages when the phone is unlocked or your voice is verified.")
+            return
+        }
+        deliverResponse(phoneAsk.ask(q))
+    }
+
     private suspend fun runBrain(a: com.paa.assistant.core.router.CommandBrain.Act, raw: String): Boolean {
         val B = com.paa.assistant.core.router.CommandBrain
         val ctx = repository.context
@@ -501,6 +518,7 @@ class VoiceOverlayViewModel @Inject constructor(
             "shop_order_cod" -> com.paa.assistant.core.shop.Shopper.handleOrder(ctx,
                 "order " + (if (a.app in setOf("none", "all")) "it" else "my ${a.app}") + " cash on delivery", say,
                 { x -> executor.submit(x, commandSource, voiceVerified = commandVoiceVerified) })?.let { deliverResponse(it); true } ?: false
+            "ask_phone" -> { askPhone(raw); true }
             else -> false
         }
     }

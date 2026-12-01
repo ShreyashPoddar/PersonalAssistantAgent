@@ -45,6 +45,10 @@ interface TaskDao {
     suspend fun deleteById(taskId: Long)
 
     // ── QUERY: ALL ACTIVE TASKS (Flow for reactive UI) ─────────────────────
+    /** Ask-my-phone: pending tasks plus anything created since [from]. */
+    @Query("SELECT * FROM tasks WHERE status = 'PENDING' OR createdAt >= :from ORDER BY createdAt DESC LIMIT 600")
+    suspend fun forAsk(from: Long): List<TaskEntity>
+
     @Query("SELECT * FROM tasks WHERE status = 'PENDING' ORDER BY priority DESC, dueTimestamp ASC")
     fun observePendingTasks(): Flow<List<TaskEntity>>
 

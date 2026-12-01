@@ -75,6 +75,12 @@ CASES = [
     ("add amul butter 100g to my blinkit cart", {"intent": "shop_buy", "app": "blinkit", "q": "butter"}),
     ("I need bread and eggs from instamart", {"intent": "shop_buy", "app": "instamart"}),
     ("put tata salt 1kg in zepto cart", {"intent": "shop_buy", "app": "zepto", "q": "salt"}),
+    ("what did rahul say about the trip", {"intent": "ask_phone"}),
+    ("kal maine kisko paise bheje the", {"intent": "ask_phone"}),
+    ("who messaged me about the project deadline", {"intent": "ask_phone"}),
+    ("मम्मी ने आज क्या कहा था", {"intent": "ask_phone"}),
+    ("did anyone call me yesterday", {"intent": "ask_phone"}),
+    ("hackstreet boys group mein kal kya plan bana", {"intent": "ask_phone"}),
     # ── shopping: compare ──
     ("compare white peas 500 grams on all apps", {"intent": "shop_compare", "app": "all", "q": "peas"}),
     ("find kabuli chana 500 grams on all apps wherever you find cheapest", {"intent": "shop_compare", "app": "all", "q": "chana"}),

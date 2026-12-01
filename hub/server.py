@@ -214,6 +214,25 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                        b.get("steps") if isinstance(b.get("steps"), list) else None)   # never order=True here
                 res = jobs.wait(job["id"], 60) or {"status": "timeout"}
                 return self._send(200, {"status": res.get("status"), "text": res.get("text", "")})
+            if self.path in ("/ask/plan", "/ask/answer"):   # ask-my-phone: {question, now[, snippets]} (laptop model only)
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import ask
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= 4 * MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                q, now = str(b.get("question") or "").strip()[:300], str(b.get("now") or time.strftime("%A %Y-%m-%d %H:%M"))[:40]
+                if not q:
+                    return self._send(400, {"error": "no question"})
+                try:
+                    if self.path == "/ask/plan":
+                        return self._send(200, ask.plan(llm, q, now))
+                    snips = [s for s in (b.get("snippets") or [])[:80] if isinstance(s, dict)]
+                    return self._send(200, {"text": ask.answer(llm, q, now, snips)})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path in ("/call/start", "/call/simulate"):   # P4-T3 AI call: {brief, owner, number?, replies?}
                 import voice_agent
                 n = int(self.headers.get("Content-Length") or 0)
