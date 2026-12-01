@@ -198,6 +198,7 @@ class WakeListenerService : Service() {
         var verifyFill = 0
         audioThread = Thread {
             val buf = ShortArray(RATE / 10)
+            val roomGain = com.paa.assistant.core.audio.RoomGain()   // hear the owner from across the room
             try {
                 while (!Thread.currentThread().isInterrupted) {
                     val n = record.read(buf, 0, buf.size)
@@ -221,6 +222,7 @@ class WakeListenerService : Service() {
                     if (n > 0 && buf.take(n).all { it == 0.toShort() }) {
                         if (++silentChunks == 300) DetectionLog.add("system", "Oyee PA", "🔇 microphone gives only silence — another app may be using it")
                     } else silentChunks = 0
+                    roomGain.apply(buf, n)
                     if (wake.acceptWaveForm(buf, n)) {
                         val json = wake.result
                         val w = words(json)

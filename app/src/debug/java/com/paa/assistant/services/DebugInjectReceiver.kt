@@ -150,6 +150,15 @@ class DebugInjectReceiver : BroadcastReceiver() {
             }
             return
         }
+        // --ez mic_test true: loudness of each microphone source (phone's speaker says a sentence) → files/mic_test.json
+        if (intent.getBooleanExtra("mic_test", false)) {
+            CoroutineScope(Dispatchers.Default).launch {
+                try { MicBench.run(context.applicationContext) } catch (e: Throwable) {
+                    java.io.File(context.filesDir, "mic_test.json").writeText("{\"error\":\"${e.javaClass.simpleName}\"}")
+                }
+            }
+            return
+        }
         // --es command "remember that …": run a phone-local command (personal memory) and write the reply to
         // files/command_debug.txt (pull with run-as, then delete) — lets tests run without touching the screen
         intent.getStringExtra("command")?.let { cmd ->
