@@ -75,9 +75,10 @@ object PhoneCallAgent {
             val oldVol = am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)
             if (!earbuds) runCatching {
                 am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, am.getStreamMinVolume(AudioManager.STREAM_VOICE_CALL), 0)
+                PhonePowers.silent(true)   // earpiece path off; PAA keeps hearing (tested on this phone) and speaking
             }
             val audio = PhonePowers.tap(3) ?: run {
-                if (!earbuds) runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, oldVol, 0) }
+                if (!earbuds) runCatching { PhonePowers.silent(false); am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, oldVol, 0) }
                 PhonePowers.mute(false); tts.close()
                 return@withContext Outcome("PAA powers aren't on, so PAA couldn't talk on the call. Tap the PAA powers tile.", false)
             }
@@ -85,13 +86,13 @@ object PhoneCallAgent {
                 val line = Line(audio)
                 // 1) wait for them to answer and say something ("hello?")
                 val greeting = line.utterance(WAIT_ANSWER_MS)
-                if (greeting == null || am.mode != AudioManager.MODE_IN_CALL) return@withContext Outcome("Nobody answered.", false)
+                if (greeting == null || !inCall(am)) return@withContext Outcome("Nobody answered.", false)
                 speak(tts, opening, voiceTo)
                 line.drain()
                 // 2) conversation
                 val t0 = System.currentTimeMillis()
                 var result: JSONObject? = null
-                while (System.currentTimeMillis() - t0 < MAX_CALL_MS && am.mode == AudioManager.MODE_IN_CALL) {
+                while (System.currentTimeMillis() - t0 < MAX_CALL_MS && inCall(am)) {
                     val pcm = line.utterance(QUIET_HANGUP_MS) ?: break
                     val heard = transcribe(model, pcm)
                     if (heard.isBlank()) continue
@@ -111,6 +112,8 @@ object PhoneCallAgent {
                 hangUp(ctx)
             }
         }
+
+    private fun inCall(am: AudioManager) = am.mode == AudioManager.MODE_IN_CALL || am.mode == 5 /* call redirect */
 
     /** Earbuds / headphones (Bluetooth, wired or USB) connected right now. */
     fun hasEarbuds(am: AudioManager): Boolean = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {

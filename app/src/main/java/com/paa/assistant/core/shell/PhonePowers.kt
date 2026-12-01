@@ -214,6 +214,9 @@ object PhonePowers {
     fun helperAlive(@Suppress("UNUSED_PARAMETER") ctx: Context): Boolean =
         call(com.paa.assistant.shell.ShellMain.PING, {}) { it.readInt() }?.let { it > 0 } ?: false
 
+    /** Silent call (no earpiece/mic path; PAA still hears and speaks). Returns the audio mode after the switch. */
+    fun silent(on: Boolean): Int? = call(com.paa.assistant.shell.ShellMain.SILENT) { it.writeInt(if (on) 1 else 0) }
+
     fun mute(on: Boolean): Boolean = call(com.paa.assistant.shell.ShellMain.MUTE) { it.writeInt(if (on) 1 else 0) } == 1
 
     /** Live call audio (8 kHz 16-bit mono PCM): 3 = other person, 2 = owner, 4 = both. Close the stream to stop. */

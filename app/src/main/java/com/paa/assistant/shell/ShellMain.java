@@ -32,6 +32,8 @@ import java.lang.reflect.Method;
  *   MUTE on/off       → the phone's microphone (so the room isn't heard during an AI call)
  *   TAP source        → a pipe streaming the call's audio (8 kHz 16-bit mono PCM): 3 = other person, 2 = owner, 4 = both
  *   SPEAK mode        → a pipe whose PCM is played 1 = into the call, 2 = into the call and to the owner, 3 = to the owner only
+ *   SILENT on/off     → "call redirect" mode: the call keeps going through PAA but the phone's earpiece/mic path is
+ *                       taken down (AI calls with no earbuds connected), and back to a normal call
  *   HELLO binder      → PAA says it has the handle (stop re-sending until PAA's process dies)
  * Nothing is stored; audio only passes through.
  */
@@ -39,7 +41,7 @@ public final class ShellMain {
     static final int VERSION = 2;
     static final int RATE = 8000;
     static final String ACTION = "com.paa.assistant.POWERS_BINDER";
-    public static final int PING = 1, MUTE = 2, TAP = 3, SPEAK = 4, HELLO = 9;
+    public static final int PING = 1, MUTE = 2, TAP = 3, SPEAK = 4, SILENT = 5, HELLO = 9;
 
     static final class ShellContext extends ContextWrapper {
         ShellContext(Context base) { super(base); }
@@ -100,6 +102,12 @@ public final class ShellMain {
                         reply.writeInt(VERSION); reply.writeInt(am.getMode()); return true;
                     case MUTE:
                         am.setMicrophoneMute(data.readInt() == 1); reply.writeInt(1); return true;
+                    case SILENT: {
+                        boolean on = data.readInt() == 1;
+                        if (on) am.setMode(5 /* MODE_CALL_REDIRECT */);
+                        else if (am.getMode() == 5) am.setMode(AudioManager.MODE_IN_CALL);
+                        reply.writeInt(am.getMode()); return true;
+                    }
                     case TAP: {
                         int src = data.readInt();
                         ParcelFileDescriptor[] p = ParcelFileDescriptor.createPipe();

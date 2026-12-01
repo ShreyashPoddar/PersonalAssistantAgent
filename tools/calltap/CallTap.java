@@ -67,6 +67,20 @@ public class CallTap {
             AudioRecord r = (AudioRecord) m.invoke(am, fmt);
             System.out.println("downlinkExtraction: " + level(r, 4));
         } catch (Throwable t) { System.out.println("downlinkExtraction: " + rootCause(t)); }
+        // (1c) silent mode: MODE_CALL_REDIRECT (5) tears down the earpiece/mic path; can we still hear the call?
+        if (args.length > 0 && args[0].equals("redirect")) {
+            try {
+                am.setMode(5);
+                Thread.sleep(800);
+                System.out.println("redirect: mode now " + am.getMode());
+                AudioRecord r = new AudioRecord.Builder().setContext(ctx).setAudioSource(MediaRecorder.AudioSource.VOICE_DOWNLINK)
+                        .setAudioFormat(fmt).setBufferSizeInBytes(RATE * 2).build();
+                System.out.println("redirect source 3: " + level(r, 4));
+                Method m2 = AudioManager.class.getMethod("getCallDownlinkExtractionAudioRecord", AudioFormat.class);
+                try { System.out.println("redirect downlinkExtraction: " + level((AudioRecord) m2.invoke(am, fmt), 4)); }
+                catch (Throwable t) { System.out.println("redirect downlinkExtraction: " + rootCause(t)); }
+            } catch (Throwable t) { System.out.println("redirect: " + rootCause(t)); }
+        }
         // (2) inject a soft 440 Hz tone into the uplink for 3 s
         try {
             AudioFormat out = new AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
@@ -81,6 +95,10 @@ public class CallTap {
             System.out.println("uplinkInjection: wrote " + w + " samples, playState=" + t.getPlayState());
             t.stop(); t.release();
         } catch (Throwable t) { System.out.println("uplinkInjection: " + rootCause(t)); }
+        if (args.length > 0 && args[0].equals("redirect")) {
+            am.setMode(AudioManager.MODE_IN_CALL);
+            System.out.println("restored mode " + am.getMode());
+        }
     }
 
     static String level(AudioRecord r, int seconds) {
