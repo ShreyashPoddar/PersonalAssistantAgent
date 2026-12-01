@@ -246,6 +246,19 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/task_same":   # {title, due, existing:[{title, due}]} → {same: index | -1}
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import task_same
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    ex = [e for e in (b.get("existing") or []) if isinstance(e, dict)][:30]
+                    return self._send(200, {"same": task_same.same(llm, str(b.get("title") or ""), str(b.get("due") or ""), ex)})
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/self_reply":   # PAA's answer for "Message yourself" open in WhatsApp Desktop: {text}
                 n = int(self.headers.get("Content-Length") or 0)
                 try:

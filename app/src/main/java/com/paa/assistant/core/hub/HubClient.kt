@@ -148,6 +148,12 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
+    /** Index of the existing task that's the same work as [title] (laptop AI), or -1. */
+    suspend fun sameTask(title: String, due: String?, existing: List<Pair<String, String?>>): Result<Int> = runCatching {
+        val arr = org.json.JSONArray().apply { existing.forEach { (t, d) -> put(JSONObject().put("title", t).put("due", d ?: "")) } }
+        call("/task_same", JSONObject().put("title", title).put("due", due ?: "").put("existing", arr), readTimeoutMs = 30_000).getInt("same")
+    }
+
     /** PAA's answer for the owner's "Message yourself" chat open in WhatsApp Desktop → typed there by the laptop. */
     suspend fun selfReply(text: String): Result<Boolean> = runCatching {
         call("/self_reply", JSONObject().put("text", text), readTimeoutMs = 30_000).optBoolean("typed")

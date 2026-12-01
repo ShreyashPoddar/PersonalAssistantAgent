@@ -1,5 +1,7 @@
 package com.paa.assistant.data.repository
 
+import kotlinx.coroutines.sync.withLock
+
 import android.content.Context
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import com.paa.assistant.core.location.GeofenceManager
@@ -47,7 +49,48 @@ class TaskRepository @Inject constructor(
         p.edit().putBoolean("origins_v1", true).apply()
     }
 
+    private val dedupeLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Owner's rule (2026-12-02): the same task said 2-3 times in a chat, or by different people, is ONE task. Applies to
+     * everything PAA adds by itself (chats, calls, WhatsApp notes, Message yourself) — not to tasks the owner types into
+     * PAA. Quick word match first; otherwise the laptop's AI compares with recent open tasks. A match keeps the
+     * existing task (with the earlier real deadline) and returns its id.
+     */
+    private suspend fun findDuplicate(t: TaskEntity): TaskEntity? {
+        val since = System.currentTimeMillis() - 14L * 86_400_000L
+        val open = taskDao.getAllPending().filter { it.createdAt > since }.sortedByDescending { it.createdAt }.take(40)
+        if (open.isEmpty()) return null
+        open.firstOrNull { com.paa.assistant.services.ChatTaskScheduler.isSameTask(norm(it.title), norm(t.title)) }?.let { return it }
+        val s = com.paa.assistant.core.hub.HubSettings(context)
+        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) } ?: return null
+        val fmt = java.text.SimpleDateFormat("EEE d MMM h:mm a", java.util.Locale.ENGLISH)
+        val i = hub.sameTask(t.title, t.dueTimestamp?.let { fmt.format(java.util.Date(it)) },
+            open.take(30).map { it.title to it.dueTimestamp?.let { d -> fmt.format(java.util.Date(d)) } }).getOrNull() ?: return null
+        return open.getOrNull(i)
+    }
+
+    /** "500rs" / "Rs 500" / "₹500" → "500"; "send money" ≈ "pay". */
+    private fun norm(title: String) = title.lowercase()
+        .replace(Regex("(₹|rs\\.?|rupees?)\\s*(\\d+)"), "$2").replace(Regex("(\\d+)\\s*(rs|rupees?|/-)"), "$1")
+        .replace(Regex("\\bsend (money|amount)\\b"), "pay")
+
     suspend fun createTask(newTask: TaskEntity): Long {
+        val auto = newTask.sourceApp.isNotBlank() && !newTask.sourceApp.equals("paa", ignoreCase = true)
+        if (auto) dedupeLock.withLock {
+            val dup = runCatching { findDuplicate(newTask) }.getOrNull()
+            if (dup != null) {
+                val due = newTask.dueTimestamp?.takeIf { it > System.currentTimeMillis() }
+                if (due != null && (dup.dueTimestamp == null || due < dup.dueTimestamp)) updateTask(dup.copy(dueTimestamp = due))
+                com.paa.assistant.services.DetectionLog.add("system", "Tasks", "🔁 same task already listed — not added again")
+                return dup.id
+            }
+            return insertNew(newTask)
+        }
+        return insertNew(newTask)
+    }
+
+    private suspend fun insertNew(newTask: TaskEntity): Long {
         val task = com.paa.assistant.data.models.TaskOrigin.withOrigin(newTask)   // every task says where it was found
         val id = taskDao.insertTask(task)
         val createdTask = task.copy(id = id)
