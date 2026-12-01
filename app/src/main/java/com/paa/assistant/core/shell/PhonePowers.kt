@@ -73,6 +73,9 @@ object PhonePowers {
     @Volatile private var adb: Adb? = null
     private fun adb(ctx: Context): Adb = adb ?: synchronized(this) { adb ?: Adb(ctx.applicationContext).also { adb = it } }
 
+    /** Debug/self-check: can PAA make (or load) its adb key and certificate? */
+    fun keyCheck(ctx: Context): String = runCatching { adb(ctx); "key ok" }.getOrElse { "key error: ${it.javaClass.simpleName}: ${it.message}" }
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("paa_powers", Context.MODE_PRIVATE)
     fun isPaired(ctx: Context) = prefs(ctx).getBoolean("paired", false)
     fun canWriteSecure(ctx: Context) =

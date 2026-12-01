@@ -84,7 +84,7 @@ public final class ShellMain {
             extras.putString("token", token);   // the secret PAA started us with: proves the Binder is ours
             Intent i = new Intent(ACTION).setComponent(new ComponentName("com.paa.assistant",
                     "com.paa.assistant.core.shell.PowersBinderReceiver")).putExtras(extras)
-                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | 0x01000000 /* FLAG_RECEIVER_INCLUDE_BACKGROUND */);
+                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES | 0x01000000 /* FLAG_RECEIVER_INCLUDE_BACKGROUND */);
             ctx.sendBroadcast(i);
         } catch (Throwable ignored) {
         }

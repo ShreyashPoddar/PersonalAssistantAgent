@@ -173,6 +173,9 @@ dependencies {
     implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
 
     implementation("org.conscrypt:conscrypt-android:2.5.3")
+    // libadb pulls bcprov 1.81; keep the rest of BouncyCastle on the same version (1.72 pkix + 1.81 prov crashed pairing)
+    implementation("org.bouncycastle:bcpkix-jdk15to18:1.81")
+    implementation("org.bouncycastle:bcutil-jdk15to18:1.81")
 
     // SQLCipher encrypted Room database
     implementation(libs.sqlcipher.android)

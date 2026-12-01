@@ -159,7 +159,7 @@ class DebugInjectReceiver : BroadcastReceiver() {
                 }
                 var ok = false
                 repeat(20) { if (!ok) { ok = com.paa.assistant.core.shell.PhonePowers.helperAlive(context); if (!ok) Thread.sleep(500) } }
-                java.io.File(context.filesDir, "powers.txt").writeText("helper=$ok paired=${com.paa.assistant.core.shell.PhonePowers.isPaired(context)}")
+                java.io.File(context.filesDir, "powers.txt").writeText("helper=$ok paired=${com.paa.assistant.core.shell.PhonePowers.isPaired(context)} ${com.paa.assistant.core.shell.PhonePowers.keyCheck(context)}")
             }
             return
         }
