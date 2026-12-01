@@ -32,6 +32,20 @@ class MoneyIntake @Inject constructor(
         return true
     }
 
+    /** A bank statement's text (P2-T6) → rows not already known from SMS/notifications are stored.
+     *  @return (new rows, rows in the statement). Nothing is logged but the count. */
+    suspend fun importStatement(lines: List<String>, bank: String): Pair<Int, Int> {
+        val rows = StatementImporter.parse(lines, bank)
+        if (rows.isEmpty()) return 0 to 0
+        val from = rows.minOf { it.at } - 3 * 86_400_000L
+        val fresh = StatementImporter.newRows(rows, dao.since(from).map { it.toTxn() })
+        val rules = dao.rules().associate { it.counterpartyKey to it.category }
+        var n = 0
+        for (t in fresh) if (dao.insert(TransactionEntity.of(t, Categorizer.categorize(t, rules))) != -1L) n++
+        DetectionLog.add("money", "statement", "💰 statement: $n new of ${rows.size}")
+        return n to rows.size
+    }
+
     /** SMS history (needs READ_SMS): bank senders only, last [days] days. @return how many were new. */
     suspend fun backfill(days: Int = 180): Int {
         var n = 0

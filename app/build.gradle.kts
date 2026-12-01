@@ -167,6 +167,7 @@ dependencies {
 
     // Reading Kaggle's .tar.gz model downloads reliably
     implementation("org.apache.commons:commons-compress:1.28.0")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")   // bank statement PDFs: text + password, on the phone only
 
     // SQLCipher encrypted Room database
     implementation(libs.sqlcipher.android)

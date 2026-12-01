@@ -311,6 +311,13 @@
                 android:resource="@xml/glance_widget_info" />
         </receiver>
 
+        <!-- Shared PDFs: bank statements are imported on the phone (P2-T6) -->
+        <activity
+            android:name=".ui.main.StatementImportActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.PAA.Overlay" />
+
         <!-- ====== SHARE TARGET (receive WhatsApp files & docs) ====== -->
         <activity
             android:name=".ui.main.ShareIntakeActivity"

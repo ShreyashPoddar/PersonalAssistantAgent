@@ -37,7 +37,7 @@ task's commit. "Owner" tasks need the phone owner; "Agent" tasks the AI model do
 - [~] P2-T3 Email (share-intent) — "write an email to … saying …" opens Gmail filled in; phone check pending
 - [~] P2-T4 Bank SMS + UPI notification parser (+ DB v7) — code + synthetic tests; phone Test 14 pending
 - [~] P2-T5 Expense categoriser (in DB v7) — code + tests; phone check pending
-- [~] P2-T6 Statement PDF import (optional) — StatementImporter: statement text → rows (balance-delta debit/credit, wrapped rows, Dr/Cr), dedupe vs SMS rows (ref or ±36 h, one-to-one); 6 tests. PDF open + password + share-intent hookup pending
+- [~] P2-T6 Statement PDF import (optional) — StatementImporter: statement text → rows (balance-delta debit/credit, wrapped rows, Dr/Cr), dedupe vs SMS rows (ref or ±36 h, one-to-one); 6 tests. PDF open (pdfbox-android, on the phone) + one-time password dialog (not stored) + share hookup done: shared PDFs go to StatementImportActivity first; statements and protected PDFs never reach the cloud overlay. Phone check pending (owner shares one statement)
 - [~] P2-T7 IOU ledger (in DB v7) — code + tests; phone check pending
 - [~] P2-T8 Ask-anything about money (local) — code + tests; phone check pending
 - [x] P2-T9 Privacy audit (MoneyPrivacyTest: no money in cloud code or logs; money answers kept out of cloud history)

@@ -16,6 +16,21 @@ import dagger.hilt.android.AndroidEntryPoint
  */
 @AndroidEntryPoint
 class ShareIntakeActivity : ComponentActivity() {
+    companion object {
+        fun overlayIntent(ctx: android.content.Context, sharedUri: Uri?, sharedText: String?) =
+            Intent(ctx, VoiceOverlayActivity::class.java).apply {
+                action = Intent.ACTION_SEND
+                sharedUri?.let { uri ->
+                    data = uri
+                    clipData = ClipData.newRawUri(null, uri)
+                    putExtra("shared_uri", uri.toString())
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                putExtra("auto_listen", false)
+                putExtra("shared_text", sharedText)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,19 +46,17 @@ class ShareIntakeActivity : ComponentActivity() {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
                 ?: intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
 
-            val overlayIntent = Intent(this, VoiceOverlayActivity::class.java).apply {
-                action = Intent.ACTION_SEND
-                sharedUri?.let { uri ->
-                    data = uri
-                    clipData = ClipData.newRawUri(null, uri)
-                    putExtra("shared_uri", uri.toString())
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                putExtra("auto_listen", false)
-                putExtra("shared_text", sharedText)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // PDFs are read on the phone first: bank statements stay local (P2-T6); other PDFs go on to the overlay
+            if (sharedUri != null && (intent.type == "application/pdf" || sharedUri.toString().lowercase().endsWith(".pdf"))) {
+                startActivity(Intent(this, StatementImportActivity::class.java).apply {
+                    data = sharedUri
+                    clipData = ClipData.newRawUri(null, sharedUri)
+                    putExtra("shared_text", sharedText)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                })
+                return
             }
-            startActivity(overlayIntent)
+            startActivity(overlayIntent(this, sharedUri, sharedText))
         } catch (e: Exception) {
             Log.e("ShareIntakeActivity", "Error processing shared content", e)
         } finally {
