@@ -38,32 +38,59 @@ def snapshot() -> dict | None:
     return d if d.get("ok") else None
 
 
+CLOCK = re.compile(r"^\s*(?:\d{1,2}[:.]\d{2}\s*(?:[ap]\.?\s?m\.?)?|yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}/\d{1,2}/\d{2,4})\s*$", re.I)
+
+
+def pane_left(d: dict) -> int:
+    """Where the chat pane begins: just right of the chat list's time column (12:46 / Yesterday …), else ~35%."""
+    W = d["w"]
+    ends = [l["x"] + l["w"] for l in d.get("lines") or [] if l["x"] < 0.45 * W and CLOCK.match(l.get("t", ""))]
+    if len(ends) >= 2:
+        return int(max(ends) + 0.012 * W)
+    return int(0.35 * W)
+
+
 def layout(d: dict) -> dict | None:
     """Open chat → {chat, empty_box, msgs: [(text, mine)]} (top to bottom), or None when no chat is open."""
     W, H = d["w"], d["h"]
     lines = [l for l in d.get("lines") or [] if l.get("t", "").strip()]
-    pane = [l for l in lines if l["x"] > 0.27 * W]
+    left = pane_left(d)
+    pane = [l for l in lines if l["x"] >= left]
     if not pane:
         return None
-    left = min(l["x"] for l in pane)                       # where the chat pane begins
-    box = [l for l in pane if PLACEHOLDER.match(l["t"]) and l["y"] > 0.75 * H]
-    bottom = [l for l in pane if l["y"] > 0.86 * H]       # typing area: placeholder or the owner's draft
-    header = sorted([l for l in pane if l["y"] < 0.14 * H], key=lambda l: (l["y"], l["x"]))
-    if not header or not bottom:
-        return None                                        # no chat open (no typing area)
+    box = [l for l in pane if PLACEHOLDER.match(l["t"]) and l["y"] > 0.8 * H]
+    bottom = [l for l in pane if l["y"] > 0.88 * H]       # typing area: placeholder or the owner's draft
+    header = sorted([l for l in pane if l["y"] < 0.12 * H and not CLOCK.match(l["t"])], key=lambda l: (l["y"], l["x"]))
+    if not header or not (box or bottom):
+        return None                                        # no chat open
     chat = TIME.sub("", header[0]["t"]).strip()
-    top = header[0]["y"] + header[0]["h"] + 0.02 * H
-    floor = min(l["y"] for l in bottom)
+    top = header[0]["y"] + header[0]["h"] + 0.03 * H
+    floor = min(l["y"] for l in (box or bottom)) - 0.005 * H
+    width = W - left
     msgs = []
     for l in sorted([l for l in pane if top < l["y"] < floor], key=lambda l: (l["y"], l["x"])):
         text = TIME.sub("", l["t"]).strip()
-        if not text or NOISE.match(text):
+        if not text or NOISE.match(text) or CLOCK.match(text):
             continue
-        mine = l["x"] + l["w"] > W - 0.12 * (W - left) and l["x"] - left > 0.25 * (W - left)
-        theirs = l["x"] - left < 0.12 * (W - left)
+        start, end = (l["x"] - left) / width, (l["x"] + l["w"] - left) / width
+        mine = end > 0.80 and start > 0.30                 # right-aligned bubble
+        theirs = start < 0.30 and end < 0.80               # left-aligned bubble
         if mine or theirs:
             msgs.append((text, mine))
     return {"chat": chat, "empty_box": bool(box), "msgs": msgs}
+
+
+def same_chat(a: str, b: str) -> bool:
+    """OCR reads a name slightly differently from one look to the next ("Ahana ECE" / "Ahana ECF")."""
+    import difflib
+    na, nb = re.sub(r"[^a-z0-9]", "", a.lower()), re.sub(r"[^a-z0-9]", "", b.lower())
+    return na == nb or (len(na) >= 3 and difflib.SequenceMatcher(None, na, nb).ratio() >= 0.8)
+
+
+def same_text(a: str, b: str) -> bool:
+    import difflib
+    na, nb = re.sub(r"\s+", " ", a.lower()).strip(), re.sub(r"\s+", " ", b.lower()).strip()
+    return na == nb or (len(na) > 6 and difflib.SequenceMatcher(None, na, nb).ratio() >= 0.9)
 
 
 class DesktopReader:
@@ -77,15 +104,20 @@ class DesktopReader:
     def step(self):
         d = snapshot()
         v = layout(d) if d else None
+        status({"window": bool(d), "chat_open": bool(v), "msgs": len(v["msgs"]) if v else 0,
+                "mine": sum(m for _, m in v["msgs"]) if v else 0, "empty_box": bool(v and v["empty_box"]),
+                "pending_pa": len(self.pending)})
         if not v:
             return
         chat, msgs = v["chat"], v["msgs"]
+        chat = next((k for k in self.seen if same_chat(k, chat)), chat)   # same chat despite OCR wobble
+        v["chat"] = chat
         before = self.seen.get(chat)
         texts = [t for t, _ in msgs]
         if before is None:                                 # first look at this chat: history, not new
             self.seen[chat] = texts[-40:]
             return
-        new = [(t, mine) for t, mine in msgs[-8:] if t not in before]
+        new = [(t, mine) for t, mine in msgs[-8:] if not any(same_text(t, b) for b in before)]
         self.seen[chat] = (before + [t for t, _ in new])[-60:]
         for t, mine in new:
             if mine:
@@ -104,7 +136,7 @@ class DesktopReader:
         for p in list(self.pending):
             if now - p["at"] > 180:
                 self.pending.remove(p); continue
-            if now - p["at"] < REPLY_WAIT or p["chat"] != v["chat"]:
+            if now - p["at"] < REPLY_WAIT or not same_chat(p["chat"], v["chat"]):
                 continue
             msgs = v["msgs"]
             idx = max((i for i, (t, mine) in enumerate(msgs) if t == p["text"] and not mine), default=-1)
@@ -133,7 +165,7 @@ class DesktopReader:
             time.sleep(1.0)
             d2 = snapshot()
             v = layout(d2) if d2 else None
-            if v and v["chat"] == chat and v["empty_box"]:   # still that chat, nothing half-typed
+            if v and same_chat(v["chat"], chat) and v["empty_box"]:   # still that chat, nothing half-typed
                 type_reply(chat, r["message"])
 
     def run_forever(self):
@@ -143,6 +175,17 @@ class DesktopReader:
             except Exception:
                 pass
             time.sleep(EVERY)
+
+
+STATUS = Path.home() / ".paa-hub" / "wa_desktop_status.json"
+
+
+def status(d: dict):
+    """What the reader last saw — counts only, never text (for debugging 'sometimes it works')."""
+    try:
+        STATUS.write_text(json.dumps({"at": time.strftime("%H:%M:%S")} | d))
+    except Exception:
+        pass
 
 
 def type_reply(chat: str, text: str) -> bool:

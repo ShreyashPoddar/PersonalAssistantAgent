@@ -272,22 +272,41 @@ class ChatTaskAccessibilityService : AccessibilityService() {
          * open chat is [chat], and the owner's message box is empty (never touches their draft). Main thread.
          */
         fun replyInOpenChat(pkg: String, chat: String, text: String): Boolean {
-            val svc = running ?: return false
-            val root = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: return false
-            if (root.packageName?.toString() != pkg) return false
-            val open = svc.findText(root, "$pkg:id/conversation_contact_name") ?: return false
-            if (!open.equals(chat, ignoreCase = true)) return false
-            val box = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")?.firstOrNull() ?: return false
-            if (!box.text.isNullOrBlank() && box.text.toString() != box.hintText?.toString()) return false
-            val args = android.os.Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-            }
-            if (!box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
-            // the Send button appears once there is text: look again
+            val why = typeInOpenChat(pkg, chat, text) ?: return true
+            DetectionLog.add("system", "PA reply", "open chat: couldn't type ($why)")
+            return false
+        }
+
+        /** null = sent; otherwise which step failed (logged, no message text). */
+        private fun typeInOpenChat(pkg: String, chat: String, text: String): String? {
+            val svc = running ?: return "accessibility off"
+            val root = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: return "no window"
+            if (root.packageName?.toString() != pkg) return "WhatsApp not in front"
+            val open = svc.findText(root, "$pkg:id/conversation_contact_name") ?: return "no chat open"
+            val a = open.lowercase().filter { it.isLetterOrDigit() }; val b = chat.lowercase().filter { it.isLetterOrDigit() }
+            if (a.isEmpty() || !(a == b || a.contains(b) || b.contains(a))) return "a different chat is open"
+            val box = root.findAccessibilityNodeInfosByViewId("$pkg:id/entry")?.firstOrNull()
+                ?: findFirst(root) { it.className?.toString() == "android.widget.EditText" && it.isEditable }
+                ?: return "no message box"
+            val shown = box.text?.toString().orEmpty()
+            val empty = shown.isBlank() || box.isShowingHintText || shown == box.hintText?.toString() ||
+                shown.equals("Message", ignoreCase = true)
+            if (!empty) return "your message box isn't empty"
+            val args = android.os.Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
+            if (!box.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "couldn't fill the box"
+            Thread.sleep(250)   // the Send button appears once there's text
             val fresh = try { svc.rootInActiveWindow } catch (e: Exception) { null } ?: root
             val send = SEND_IDS.firstNotNullOfOrNull { fresh.findAccessibilityNodeInfosByViewId("$pkg:id/$it")?.firstOrNull() }
-                ?: return false
-            return send.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                ?: findFirst(fresh) { n -> n.isClickable && n.contentDescription?.toString()?.equals("Send", ignoreCase = true) == true }
+                ?: return "no send button"
+            return if (send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) null else "send tap refused"
+        }
+
+        private fun findFirst(n: AccessibilityNodeInfo, depth: Int = 0, ok: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+            if (depth > 40) return null
+            if (ok(n)) return n
+            for (i in 0 until n.childCount) n.getChild(i)?.let { c -> findFirst(c, depth + 1, ok)?.let { return it } }
+            return null
         }
 
         /**

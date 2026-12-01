@@ -10,9 +10,11 @@ public static class PW {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 "@
+[void][PW]::SetProcessDPIAware()   # real pixels: at 150% scaling the window is 2582 wide, not 1721 (half the chat was cut off)
 $p = Get-Process | Where-Object { $_.ProcessName -like '*WhatsApp*' -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { '{"ok":false,"why":"not running"}'; exit }
 $h = $p.MainWindowHandle
