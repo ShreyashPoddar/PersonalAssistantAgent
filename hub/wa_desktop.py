@@ -122,6 +122,9 @@ class DesktopReader:
         new = [(t, mine) for t, mine in msgs[-8:] if not any(same_text(t, b) for b in before)]
         self.seen[chat] = (before + [t for t, _ in new])[-60:]
         for t, mine in new:
+            if mine and not t.lstrip().startswith("🤖"):   # the owner wrote here: tell the phone (PA steps back)
+                self.inbox.add({"chat": chat, "sender": None, "text": t, "outgoing": True, "group": False, "self": False,
+                                "src": "desktop"})
             if mine:
                 if MENTION.search(t):   # the owner mentioned PA; wrote "PA, …" here: PA acts in this chat if it was really asked to
                     self._owner_pa(chat, t, msgs)

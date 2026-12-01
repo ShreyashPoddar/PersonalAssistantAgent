@@ -171,11 +171,16 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             if (seen.containsKey(key)) continue
             seen[key] = true
             val mine = isMine(bubble, pkg)
-            val forPa = !mine && guestChat.wants(pkg, isGroup, text)
+            if (mine) guestChat.ownerActive(chat, text)   // the owner wrote here: PA steps back until asked again
+            val forPa = !mine && guestChat.wants(pkg, isGroup, text, chat)
             // Only messages that just arrived (or that came while the chat was closed). A bubble that appears while
             // the chat is already open is new even if its time can't be read.
             val time = stamp?.let(::parseClockTime)
             val fresh = if (time != null) time >= since - 60_000L && time - now <= 60_000L else !firstLook
+            // opening a chat: "PA" messages from before were answered from their notification already — only reply
+            // to ones from the last 2 minutes (or that arrive while it's open)
+            val paFresh = !firstLook || (time != null && now - time < 2 * 60_000L)
+            if (forPa && !paFresh) { DetectionLog.add("system", "PA reply", "open chat: older PA message, already handled"); continue }
             if (forPa) DetectionLog.add("system", "PA reply", "open chat: PA message seen (${if (fresh) "new" else "old"}, time ${if (time != null) "read" else "unreadable"})")
             if (!fresh || time == null && !forPa) continue
             val context = allTexts.takeWhile { it != text }.takeLast(4)

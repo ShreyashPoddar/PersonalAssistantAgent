@@ -85,9 +85,10 @@ class NotificationListener : NotificationListenerService() {
             if (last < after) { after = 0; prefs.edit().putLong("laptop_seq", 0).apply(); continue }  // hub restarted
             for (m in items) {
                 if (m.self) { runCatching { selfChat.handle(m.text) }; continue }   // "Message yourself" = PAA's inbox
+                if (m.outgoing) { guestChat.ownerActive(m.chat, m.text); continue }   // the owner wrote on the laptop: PA steps back
                 // "PA …" seen on the laptop (e.g. a chat open in WhatsApp Desktop, where the phone gets no notification):
                 // the phone answers if it can (its notification); otherwise the laptop types PAA's reply as a fallback
-                if (guestChat.wants("com.whatsapp", m.group, m.text))
+                if (guestChat.wants("com.whatsapp", m.group, m.text, m.chat))
                     scope.launch { runCatching { guestChat.handle("com.whatsapp", m.chat, if (m.group) m.sender ?: m.chat else m.chat, m.text) } }
                 val msg = ChatMessage(text = m.text, app = ChatApp.WHATSAPP, outgoing = false, chatName = m.chat,
                     sender = if (m.group) m.sender else m.chat, isGroup = m.group)
@@ -176,7 +177,8 @@ class NotificationListener : NotificationListenerService() {
             if (m.text.isBlank() || systemText.containsMatchIn(m.text.trim())) continue
             val mine = m.fromSelf || (selfName != null && m.sender == selfName)
             // PAA on WhatsApp for others ("PA …" messages, or PAA's own number): answered in the background
-            if (!mine && chatName != null && guestChat.wants(sbn.packageName, isGroup, m.text)) {
+            if (mine) guestChat.ownerActive(chatName, m.text)   // the owner wrote here: PA steps back
+            if (!mine && chatName != null && guestChat.wants(sbn.packageName, isGroup, m.text, chatName)) {
                 val who = (if (isGroup) m.sender else null) ?: chatName
                 val action = com.paa.assistant.core.messaging.WhatsAppSender.replyAction(notification)
                 scope.launch { runCatching { guestChat.handle(sbn.packageName, chatName, who, m.text, action) } }

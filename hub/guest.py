@@ -35,9 +35,10 @@ Rules:
 - Never agree to anything on {owner}'s behalf; never promise payments or times.
 - wants_call: true only if they ask PAA to phone/call THEM ("PA, call me", "mujhe call karo", "can you ring me"); then
   reply that you'll call them in a moment. Otherwise false.
-- for_pa: is this message meant for you (PA)? true if they ask or tell PA something, wherever "PA" appears ("can you
-  check this PA?", "hey PA what's 2+2", "PA bolo usse"). false if PA is only mentioned in passing or the message is
-  for someone else ("my PA set that reminder", "the PA system is loud", "tell PA later"). If false: reply = "".
+- for_pa: is this message meant for you (PA)? true if they ask or tell PA anything, wherever "PA" appears ("can you
+  check this PA?", "hey PA what's 2+2", "PA bolo usse", "what do you think PA"). When unsure, true. false ONLY if PA
+  is clearly mentioned in passing, as a third party ("my PA set that reminder", "the PA system is loud"). If false:
+  reply = "".
 Reply as JSON: {{"for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ...}}"""
 
 # Never let these out, whatever the model wrote
@@ -48,7 +49,7 @@ LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the lapto
 
 
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
-          status: str | None = None) -> dict:
+          status: str | None = None, continuing: bool = False) -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
@@ -57,6 +58,9 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
                                                         status=(status or "unknown — say you'll let him know")[:80])}]
     for h in (history or [])[-8:]:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
+    if continuing:
+        msgs.append({"role": "system", "content": "They are in an ongoing chat with you (PA): treat this message as meant "
+                     f"for you (for_pa=true) unless it is clearly for {owner} himself or someone else."})
     msgs.append({"role": "user", "content": text[:1000]})
     body = json.dumps({
         "messages": msgs, "temperature": 0.7, "max_tokens": 220,

@@ -94,7 +94,8 @@ class HubClient(private val pairing: HubPairing) {
 
     /** One WhatsApp Desktop chat-list change the laptop saw (a preview: never the full chat; the laptop never opens chats). */
     /** [self]: the owner's own "Message yourself" chat — PAA's WhatsApp inbox. */
-    data class LaptopMessage(val seq: Long, val chat: String, val sender: String?, val text: String, val group: Boolean, val self: Boolean = false)
+    data class LaptopMessage(val seq: Long, val chat: String, val sender: String?, val text: String, val group: Boolean, val self: Boolean = false,
+                             val outgoing: Boolean = false)
 
     /** Laptop WhatsApp messages after [after] → (messages, last seq). */
     suspend fun messages(after: Long): Result<Pair<List<LaptopMessage>, Long>> = runCatching {
@@ -102,7 +103,7 @@ class HubClient(private val pairing: HubPairing) {
         val arr = o.getJSONArray("items")
         val items = (0 until arr.length()).map { arr.getJSONObject(it) }.map {
             LaptopMessage(it.getLong("seq"), it.getString("chat"), it.optString("sender").takeIf { s -> s.isNotBlank() && s != "null" },
-                it.getString("text"), it.optBoolean("group"), it.optBoolean("self"))
+                it.getString("text"), it.optBoolean("group"), it.optBoolean("self"), it.optBoolean("outgoing"))
         }
         items to o.optLong("last", after)
     }
@@ -155,9 +156,10 @@ class HubClient(private val pairing: HubPairing) {
 
     data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean, val forPa: Boolean = true)
 
-    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null): Result<GuestReply> = runCatching {
+    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null,
+                      continuing: Boolean = false): Result<GuestReply> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history)
-            .put("status", status ?: ""), readTimeoutMs = 45_000)
+            .put("status", status ?: "").put("continuing", continuing), readTimeoutMs = 45_000)
         GuestReply(o.optString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"),
             o.optBoolean("for_pa", true))
     }

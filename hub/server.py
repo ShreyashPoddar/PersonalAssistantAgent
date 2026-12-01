@@ -275,7 +275,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 try:
                     hist = [h for h in (b.get("history") or []) if isinstance(h, dict)]
                     return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist,
-                                                       status=str(b.get("status") or "") or None))
+                                                       status=str(b.get("status") or "") or None,
+                                                       continuing=bool(b.get("continuing"))))
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/call/assist":   # "Oyee PA" during the owner's own call: {command, transcript, owner, now}

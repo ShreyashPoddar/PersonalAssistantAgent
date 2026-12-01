@@ -40,10 +40,26 @@ class GuestChat @Inject constructor(
     private fun norm(t: String) = t.lowercase().filter { it.isLetterOrDigit() }
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
-    fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
+    fun wants(pkg: String, isGroup: Boolean, text: String, chat: String? = null): Boolean = when {
+        text.trimStart().startsWith("🤖") -> false                                      // PA's own words
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
         pkg == "com.whatsapp" && trigger(ctx) && MENTION.containsMatchIn(text) -> true   // PA anywhere; the laptop decides
+        pkg == "com.whatsapp" && trigger(ctx) && !isGroup && chat != null && inConversation(chat) -> true
         else -> false
+    }
+
+    // ── an ongoing chat with PA (1:1): their follow-ups go to PA without "PA" until the owner writes or 20 min pass ──
+    private val conversations = HashMap<String, Long>()
+    private fun convKey(chat: String) = chat.lowercase().filter { it.isLetterOrDigit() }
+    fun inConversation(chat: String): Boolean = synchronized(conversations) {
+        (conversations[convKey(chat)] ?: 0L) > System.currentTimeMillis() - 20 * 60_000L
+    }
+    private fun converse(chat: String) = synchronized(conversations) { conversations[convKey(chat)] = System.currentTimeMillis() }
+
+    /** The owner wrote in [chat] (not PA's own 🤖 message): PA steps back until it's asked again. */
+    fun ownerActive(chat: String?, text: String) {
+        if (chat == null || text.trimStart().startsWith("🤖")) return
+        synchronized(conversations) { conversations.remove(convKey(chat)) }
     }
 
     /** Messages to PAA's own number are PAA's, not the owner's chats: they skip chat-task detection. */
@@ -65,7 +81,8 @@ class GuestChat @Inject constructor(
                 // WhatsApp re-posts the notification after PAA's reply, sometimes under a different title: the same
                 // words within 2 min count as the same message whatever the chat name says
                 seenMsgs.any { (c, m, t) ->
-                    (m == n && (c == chatN || now - t < 120_000L)) ||
+                    // same words = same message for 15 min, whatever the chat name reads as (notification vs screen)
+                    (m == n && (c == chatN || now - t < 15 * 60_000L)) ||
                         (now - t < 30_000L && (m.startsWith(n) || n.startsWith(m)))
                 } -> "same message"
                 else -> null
@@ -103,7 +120,8 @@ class GuestChat @Inject constructor(
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
         // other people only ever get a busy/free category, never details (OwnerContext.status)
         val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
-        val g = hub?.guest(ownerName, sender, q, hist, status)?.getOrNull()
+        val continuing = inConversation(chat)
+        val g = hub?.guest(ownerName, sender, q, hist, status, continuing)?.getOrNull()
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
         if (!g.forPa) { DetectionLog.add("system", "PA reply", "PA only mentioned in passing — no reply"); return }
         val (reply, note) = g.reply to g.forOwner
@@ -116,7 +134,7 @@ class GuestChat @Inject constructor(
                 return
             }
         }
-        if (send(reply)) countReply(chat)
+        if (send(reply)) { countReply(chat); if (sender == chat) converse(chat) }
         past.addLast("them" to q.take(300)); past.addLast("paa" to reply)
         while (past.size > 8) past.removeFirst()
         if (note != null) {
