@@ -30,11 +30,11 @@ object Shopper {
                             onDone(it.text)
                             val zepto = ShopApp.ALL.first { a -> a.key == "zepto" }
                             com.paa.assistant.services.ChatTaskAccessibilityService.shop(req.copy(app = zepto, compareOnly = false)) { t ->
-                                lastShop = "zepto"; lastShopAt = System.currentTimeMillis(); onDone(t)
+                                lastShop = "zepto"; lastShopAt = System.currentTimeMillis(); lastAdded = req; onDone(t)
                             }
                             return@onSuccess
                         }
-                        if (it.added && it.shop != null) { lastShop = it.shop; lastShopAt = System.currentTimeMillis() }
+                        if (it.added && it.shop != null) { lastShop = it.shop; lastShopAt = System.currentTimeMillis(); lastAdded = req }
                         if (req.compareOnly) { lastCompare = req; lastCompareAt = System.currentTimeMillis() }
                         onDone(when {
                             req.compareOnly -> it.text + " Say \"add it\" to put it in the cart."
@@ -72,7 +72,7 @@ object Shopper {
      * phrasing, Hindi in either script) and the request runs as usual. Returns the immediate reply, or null.
      */
     fun startFromText(context: Context, input: String, onDone: (String) -> kotlin.Unit): String? {
-        if (!SHOPPY.containsMatchIn(input.lowercase())) return null
+        if (!SHOPPY.containsMatchIn(input.lowercase()) || com.paa.assistant.core.money.SavedOrders.isUsualCommand(input)) return null
         val pairing = pairing(context) ?: return null
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             val o = HubClient(pairing).parseShop(input).getOrNull()
@@ -112,6 +112,10 @@ object Shopper {
     }
 
     @Volatile private var lastShop: String? = null
+    /** The last list put in a cart (for "save this as my usual groceries"); with [lastShopAt]. */
+    @Volatile private var lastAdded: ShopRequest? = null
+    fun lastAddedList(withinMs: Long = 6 * 3600_000L): ShopRequest? =
+        lastAdded?.takeIf { System.currentTimeMillis() - lastShopAt < withinMs }
     @Volatile private var lastShopAt = 0L
     private data class PendingOrder(val app: String, val total: Double, val at: Long)
     @Volatile private var pending: PendingOrder? = null
@@ -139,7 +143,7 @@ object Shopper {
             }
             return "Placing the order with cash on delivery…"
         }
-        if (!ORDER.containsMatchIn(said)) return null
+        if (!ORDER.containsMatchIn(said) || com.paa.assistant.core.money.SavedOrders.isUsualCommand(said)) return null
         if (ShopRequest.parse(said) != null) return null   // "order atta 5kg on blinkit…": shop first; ordering is asked after
         val named = ShopApp.ALL.firstOrNull { a -> a.key != "all" && a.names.any { Regex("\\b" + Regex.escape(it) + "\\b").containsMatchIn(said) } }?.key
         val app = named ?: lastShop?.takeIf { now - lastShopAt < 30 * 60_000 }

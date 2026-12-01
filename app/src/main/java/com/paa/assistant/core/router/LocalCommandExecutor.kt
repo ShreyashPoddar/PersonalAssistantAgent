@@ -28,6 +28,12 @@ class LocalCommandExecutor @Inject constructor(
 ) {
     /** "Save this as my usual breakfast" → remembers the last order PAA handed off (within 6 h). */
     suspend fun saveUsualOrder(label: String?): String {
+        // a shopping list PAA just put in a cart ("save this as my usual groceries")
+        com.paa.assistant.core.shop.Shopper.lastAddedList()?.let { req ->
+            val s = com.paa.assistant.core.money.SavedOrders.saveShop(req.app.key, req.toJson(), label ?: "", System.currentTimeMillis())
+            savedOrders.upsert(com.paa.assistant.data.models.SavedOrderEntity.of(s))
+            return "Saved ${req.items.joinToString(", ") { it.query }} as your usual ${s.label}. Say \"order my usual ${s.label}\" next time."
+        }
         val order = orders.lastHandedOff()
             ?: return "I don't have a recent order to save. Place the order with me first, then say \"save this as my usual …\"."
         val saved = com.paa.assistant.core.money.SavedOrders.save(order, label ?: "", System.currentTimeMillis())
@@ -38,12 +44,20 @@ class LocalCommandExecutor @Inject constructor(
 
     /** "Order my usual breakfast" → a fresh PlaceOrder through the Executor (Guard + fingerprint on the amount). */
     suspend fun reorderUsual(
-        label: String?, source: com.paa.assistant.core.agent.CommandSource, voiceVerified: Boolean = false
+        label: String?, source: com.paa.assistant.core.agent.CommandSource, voiceVerified: Boolean = false,
+        shop: ((com.paa.assistant.core.shop.ShopRequest) -> String)? = null,
     ): String {
         val all = savedOrders.all().map { it.toSaved() }
         val wanted = label ?: com.paa.assistant.core.money.SavedOrders.DEFAULT_LABEL
         val s = com.paa.assistant.core.money.SavedOrders.find(all, wanted)
             ?: return com.paa.assistant.core.money.SavedOrders.notFound(all, wanted)
+        if (com.paa.assistant.core.money.SavedOrders.isShop(s)) {   // a shopping list: fill the cart again at today's prices
+            val req = com.paa.assistant.core.shop.ShopRequest.fromJson(s.cartSummary)
+                ?: return "I couldn't read your usual ${s.label}. Save it again after your next order."
+            if (shop == null) return "Say it to PAA's voice or chat to fill your usual ${s.label}."
+            savedOrders.markUsed(s.label)
+            return shop(req)
+        }
         val r = executor.get().submit(com.paa.assistant.core.money.SavedOrders.rebuild(s), source, voiceVerified = voiceVerified)
         if (r.ok) savedOrders.markUsed(s.label)
         return r.message

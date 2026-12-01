@@ -55,4 +55,24 @@ class SavedOrdersTest {
         // Round trip through the DB row keeps every field.
         assertEquals(saved, SavedOrderEntity.of(saved).toSaved())
     }
+
+    @Test
+    fun shoppingListUsualRoundTripsAndKeepsLimits() {
+        val req = com.paa.assistant.core.shop.ShopRequest.parse("get aashirvaad brand atta 5 kg and 2 amul milk 500 ml on blinkit")!!
+        val s = SavedOrders.saveShop(req.app.key, req.toJson(), "my Groceries", 1L)
+        assertEquals("groceries", s.label)
+        assertTrue(SavedOrders.isShop(s))
+        val back = com.paa.assistant.core.shop.ShopRequest.fromJson(SavedOrderEntity.of(s).toSaved().cartSummary)!!
+        assertEquals(req.app.key, back.app.key)
+        assertEquals(req.items, back.items)
+        assertNull(com.paa.assistant.core.shop.ShopRequest.fromJson("{not json"))
+    }
+
+    @Test
+    fun usualCommandsAreNotShoppingRequests() {
+        assertTrue(SavedOrders.isUsualCommand("order my usual groceries"))
+        assertTrue(SavedOrders.isUsualCommand("save this as my usual groceries"))
+        assertNull(com.paa.assistant.core.shop.ShopRequest.parse("order my usual groceries"))
+        assertTrue(!SavedOrders.isUsualCommand("order atta 5 kg on blinkit"))
+    }
 }

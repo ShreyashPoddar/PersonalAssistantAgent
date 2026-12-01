@@ -376,7 +376,7 @@ class MainViewModel @Inject constructor(
             return
         }
         // The command brain (laptop model) reads it first; what it can't run goes through the rules below
-        if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not()) {
+        if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(trimmed)) {
             viewModelScope.launch {
                 _isProcessing.value = true
                 val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, trimmed)
@@ -531,7 +531,9 @@ class MainViewModel @Inject constructor(
             }
             LocalIntent.SAVE_PLACE -> localExecutor.savePlace(result.locationName)
             LocalIntent.SAVE_USUAL_ORDER -> localExecutor.saveUsualOrder(result.taskTitle)
-            LocalIntent.REORDER_USUAL -> localExecutor.reorderUsual(result.taskTitle, com.paa.assistant.core.agent.CommandSource.OWNER_UI)
+            LocalIntent.REORDER_USUAL -> localExecutor.reorderUsual(result.taskTitle, com.paa.assistant.core.agent.CommandSource.OWNER_UI) { req ->
+                com.paa.assistant.core.shop.Shopper.start(repository.context, req) { msg -> _aiResponse.value = msg }
+            }
             LocalIntent.SEND_MESSAGE -> "Say it to the voice assistant (🎙️) — it shows the message so you can confirm before it's sent."
             LocalIntent.UNKNOWN -> "I didn't recognize that command."
         }

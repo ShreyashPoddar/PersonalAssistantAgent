@@ -35,6 +35,9 @@ object SavedOrders {
         return t.ifEmpty { DEFAULT_LABEL }
     }
 
+    /** "save this as my usual …" / "order my usual …": handled by the usual-order rules, not the shopper or the brain. */
+    fun isUsualCommand(text: String): Boolean = parseSave(text) != null || parseReorder(text) != null
+
     /** "save this as my usual breakfast" → "breakfast"; null when it isn't a save command. */
     fun parseSave(text: String): String? = SAVE.matchEntire(clean(text))?.let { normalizeLabel(it.groupValues[1]) }
 
@@ -58,6 +61,14 @@ object SavedOrders {
         if (order.amountPaise <= 0 || order.amountPaise > PaymentHandoff.MAX_PAISE || order.cartSummary.isBlank()) return null
         return Saved(normalizeLabel(label), order.app, order.cartSummary.trim(), order.amountPaise, order.upiApp, now)
     }
+
+    /** A shopping list saved as a usual: app "shop:<shop>", the list as JSON in cartSummary, no amount (prices change). */
+    const val SHOP_PREFIX = "shop:"
+
+    fun saveShop(appKey: String, listJson: String, label: String, now: Long): Saved =
+        Saved(normalizeLabel(label), SHOP_PREFIX + appKey, listJson, 0, null, now)
+
+    fun isShop(s: Saved) = s.app.startsWith(SHOP_PREFIX)
 
     /** Rebuild the order from memory; the summary says the price is last time's (the merchant shows today's). */
     fun rebuild(s: Saved): Action.PlaceOrder =

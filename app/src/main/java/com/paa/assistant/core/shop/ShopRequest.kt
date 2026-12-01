@@ -36,7 +36,34 @@ data class ShopApp(val key: String, val label: String, val names: List<String>, 
 data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly: Boolean = false) {
     val wants: Wants get() = items.first()
 
+    /** Kept as a saved "usual" shopping list (phone DB only). */
+    fun toJson(): String {
+        val arr = org.json.JSONArray()
+        items.forEach { w ->
+            arr.put(org.json.JSONObject().put("query", w.query).put("brand", w.brand ?: org.json.JSONObject.NULL)
+                .put("restaurant", w.restaurant ?: org.json.JSONObject.NULL).put("count", w.count)
+                .put("size", w.size?.let { org.json.JSONArray().put(it.amount).put(it.unit.name) } ?: org.json.JSONObject.NULL))
+        }
+        return org.json.JSONObject().put("app", app.key).put("items", arr).toString()
+    }
+
     companion object {
+        /** Back from [toJson]; null when the shop or the items can't be read. */
+        fun fromJson(s: String): ShopRequest? = runCatching {
+            val o = org.json.JSONObject(s)
+            val app = ShopApp.ALL.firstOrNull { it.key == o.getString("app") } ?: return null
+            val arr = o.getJSONArray("items")
+            val items = (0 until arr.length()).map { i ->
+                val it = arr.getJSONObject(i)
+                Wants(query = it.getString("query"),
+                    size = it.optJSONArray("size")?.let { z -> Qty(z.getDouble(0), QtyUnit.valueOf(z.getString(1))) },
+                    brand = it.optString("brand").takeIf { b -> !it.isNull("brand") && b.isNotBlank() },
+                    restaurant = it.optString("restaurant").takeIf { r -> !it.isNull("restaurant") && r.isNotBlank() },
+                    count = it.optInt("count", 1).coerceIn(1, 20))
+            }
+            if (items.isEmpty()) null else ShopRequest(app, items)
+        }.getOrNull()
+
         private val VERB = Regex("^(?:please\\s+)?(?:get|order|buy|add|mangao|mangwa\\s*do|le\\s*aao|cart)\\b\\s*(?:me\\s+)?")
         private val VERB_END = Regex("\\s+(?:mangao|mangwa\\s*do|order\\s+karo|order\\s+kar\\s+do|le\\s+aao|add\\s+karo|chahiye)$")
         private val APP = Regex("\\s*\\b(?:on|from|in|via|using)\\s+([a-z ]+?)\\s*(?:app)?$|^([a-z ]+?)\\s+(?:se|pe|par|me)\\s+")
@@ -53,6 +80,7 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly
         )
 
         fun parse(input: String): ShopRequest? {
+            if (com.paa.assistant.core.money.SavedOrders.isUsualCommand(input)) return null   // "order my usual groceries" is a saved list, not a product
             var s = input.lowercase(Locale.ROOT).trim().trimEnd('.', '!', '?')
                 .replace(Regex("\\s+(?:on|in|across|from)\\s+(?:all|every|different)\\s+(?:the\\s+)?(?:quick commerce\\s+)?(?:apps|shops|platforms)\\b"), " on all apps")
             s = HALF.replace(s) { m -> if (m.groupValues[1].startsWith("l")) "500 ml" else "500 g" }
