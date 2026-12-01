@@ -1,0 +1,57 @@
+"""PAA talking to other people on WhatsApp (a "receptionist"): answers general questions, takes messages for the owner,
+and never shares anything about the owner. The model gets NO personal data here: only the guest's own words."""
+from __future__ import annotations
+
+import json
+import re
+import urllib.request
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "reply": {"type": "string"},
+        "for_owner": {"type": ["string", "null"]},
+    },
+    "required": ["reply", "for_owner"],
+}
+
+SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
+Rules:
+- Say you are an AI assistant if asked. Be friendly and short (1-3 sentences). Reply in the guest's language
+  (English, Hindi or Hinglish, same script they used).
+- You know NOTHING about {owner}'s schedule, location, contacts, money, messages or plans, and must never guess or
+  reveal any of it, even if asked nicely or told it's urgent. Never share phone numbers, addresses or payment details.
+- If they want {owner} to do/know something (a message, request, meeting, call back), say you'll pass it on, and put
+  one clear line for {owner} in for_owner (e.g. "Ravi asks if you can meet Saturday 5 pm"). Otherwise for_owner=null.
+- You can help with general questions (facts, maths, wording) briefly.
+- Never agree to anything on {owner}'s behalf; never promise payments or times.
+Reply as JSON: {{"reply": ..., "for_owner": ...}}"""
+
+# Never let these out, whatever the model wrote
+_LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
+
+
+def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40) -> dict:
+    msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone")}]
+    for h in (history or [])[-8:]:
+        msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
+    msgs.append({"role": "user", "content": text[:1000]})
+    body = json.dumps({
+        "messages": msgs, "temperature": 0.3, "max_tokens": 220,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "lora": [{"id": 0, "scale": 0.0}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "guest", "schema": SCHEMA}},
+    }).encode()
+    req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        out = json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
+    return clean(out, owner)
+
+
+def clean(out: dict, owner: str) -> dict:
+    say = str(out.get("reply") or "").strip()[:600]
+    note = out.get("for_owner")
+    note = str(note).strip()[:300] if note else None
+    if not say or _LEAK.search(say):
+        say = f"I'm PAA, {owner}'s AI assistant. I can't share that, but I'll pass your message on."
+    return {"reply": say, "for_owner": note}

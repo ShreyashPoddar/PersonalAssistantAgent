@@ -38,6 +38,7 @@ class PAAApplication : Application(), Configuration.Provider {
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             runCatching { auditDao.deleteOlderThan(System.currentTimeMillis() - 90L * 24 * 60 * 60 * 1000) }
             runCatching { com.paa.assistant.core.agent.AutoReplyRules.sync(contactRuleDao, com.paa.assistant.core.profile.UserProfile.autoReplyContacts) }
+            runCatching { taskRepository.backfillOrigins() }
         }
         // Re-apply current alarm rules (e.g. the 7 AM–7 PM ringing window) to all pending tasks
         WorkManager.getInstance(this).enqueueUniqueWork(
@@ -46,6 +47,9 @@ class PAAApplication : Application(), Configuration.Provider {
             androidx.work.OneTimeWorkRequestBuilder<com.paa.assistant.workers.RescheduleAlarmsWorker>().build()
         )
     }
+
+    @Inject
+    lateinit var taskRepository: com.paa.assistant.data.repository.TaskRepository
 
     @Inject
     lateinit var auditDao: com.paa.assistant.data.db.AuditDao

@@ -423,6 +423,26 @@ fun MainScreen(viewModel: MainViewModel = hiltViewModel()) {
                                 Text("Skip the AI for messages with no task (saves battery)", color = textSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                 Switch(checked = gateOn, onCheckedChange = { gateOn = it; viewModel.setTaskGate(it) })
                             }
+                            // PAA on WhatsApp for other people (replies in the background through notifications)
+                            val gc = com.paa.assistant.services.GuestChat
+                            var paTrigger by remember { mutableStateOf(gc.trigger(context)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("PAA answers WhatsApp messages that start with \"PA\" (never shares anything about you)",
+                                    color = textSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = paTrigger, onCheckedChange = { paTrigger = it; gc.set(context, trigger = it) })
+                            }
+                            var paaNum by remember { mutableStateOf(gc.paaNumber(context)) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("PAA's own number: WhatsApp Business on this phone is PAA's (answers every chat there)",
+                                    color = textSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                                Switch(checked = paaNum, onCheckedChange = { paaNum = it; gc.set(context, paaNumber = it) })
+                            }
+                            if (paaNum) {
+                                var ownerChat by remember { mutableStateOf(gc.ownerChat(context)) }
+                                OutlinedTextField(value = ownerChat, onValueChange = { ownerChat = it; gc.set(context, ownerChat = it) },
+                                    label = { Text("Your chat's name in PAA's WhatsApp (full access)", fontSize = 11.sp) },
+                                    singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
                         }
                         TextButton(
                             onClick = { com.paa.assistant.services.CallAudioProbeService.start(context) },
@@ -1131,6 +1151,11 @@ private fun TaskCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(task.title, color = Color(0xFFE2E8F0), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                // Where it was found (first line of the description)
+                task.description?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = Color(0xFF94A3B8), fontSize = 11.sp, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
                 Spacer(Modifier.height(4.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

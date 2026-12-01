@@ -30,4 +30,13 @@ class CallRequestsTest {
         assertTrue(Guard.decide(a, CommandSource.SYSTEM_EVENT, false, false, false, false, null) is Verdict.Deny)
         assertTrue(Guard.decide(a, CommandSource.OWNER_UI, false, true, false, false, null) is Verdict.Deny)   // lockdown
     }
+
+    @Test fun `more ways of asking for an AI call`() {
+        assertEquals("Rahul", CallRequests.parseAiCall("PA, can you call Rahul and ask if he's free tomorrow")?.who)
+        assertEquals("ask him if he's free", CallRequests.parseAiCall("Call Rahul, ask him if he's free")?.brief)
+        assertEquals("ask whether the shop is open", CallRequests.parseAiCall("call the shop to ask whether the shop is open")?.brief)
+        assertEquals("Mummy", CallRequests.parseAiCall("Mummy ko call karo aur pucho khana bana kya")?.who)
+        assertNull(CallRequests.parseAiCall("call Rahul"))
+        assertNull(CallRequests.parseAiCall("call me back later"))
+    }
 }

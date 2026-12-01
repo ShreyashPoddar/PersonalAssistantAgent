@@ -24,7 +24,7 @@ class SelfChatInbox @Inject constructor(
     private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
     private val processor: ChatMessageProcessor,
 ) {
-    suspend fun handle(text: String) {
+    suspend fun handle(text: String, respond: (String) -> Unit = ::notify) {
         val t = text.trim()
         if (t.isEmpty()) return
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
@@ -37,14 +37,14 @@ class SelfChatInbox @Inject constructor(
             }
             a.intent == "ask_phone" -> phoneAsk.ask(t)
             a.intent in setOf("shop_buy", "shop_compare") -> CommandBrain.toShop(a)?.let { req ->
-                com.paa.assistant.core.shop.Shopper.start(ctx, req) { msg -> notify(msg) }
+                com.paa.assistant.core.shop.Shopper.start(ctx, req) { msg -> respond(msg) }
             }
             a.intent in setOf("task_add", "other", "web_question", "message", "call", "email") && looksForwarded(t) -> null
             a.intent in setOf("message", "call", "email", "shop_order_cod", "alarm") ->
                 "I can't do that from WhatsApp — say it to PAA on the phone (it needs your confirmation there)."
             else -> null
         }
-        if (reply != null) { notify(reply); return }
+        if (reply != null) { respond(reply); return }
         // A forwarded message (or the brain is unreachable): find tasks in it as if it were sent to the owner
         // (read with the chat's burst a few seconds later; tasks it finds show up as usual)
         processor.process(ChatMessage(text = t, app = ChatApp.WHATSAPP, outgoing = false,

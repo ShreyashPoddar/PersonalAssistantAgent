@@ -484,7 +484,7 @@ class VoiceOverlayViewModel @Inject constructor(
                     }
                     if (geminiResponse == null || geminiResponse.failed) {
                         val local = localExecutor.interpretWithGemma(input)
-                        deliverResponse(local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I'm offline and couldn't understand that.")
+                        deliverResponse(local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline.")
                         return@launch
                     }
 

@@ -25,6 +25,7 @@ class NotificationListener : NotificationListenerService() {
 
     @Inject lateinit var processor: ChatMessageProcessor
     @Inject lateinit var selfChat: SelfChatInbox
+    @Inject lateinit var guestChat: GuestChat
     @Inject lateinit var callRecordings: CallRecordingProcessor
     @Inject lateinit var executor: com.paa.assistant.core.agent.Executor
     @Inject lateinit var moneyIntake: com.paa.assistant.core.money.MoneyIntake
@@ -170,6 +171,12 @@ class NotificationListener : NotificationListenerService() {
         for (m in newMessages) {
             if (m.text.isBlank() || systemText.containsMatchIn(m.text.trim())) continue
             val mine = m.fromSelf || (selfName != null && m.sender == selfName)
+            // PAA on WhatsApp for others ("PA …" messages, or PAA's own number): answered in the background
+            if (!mine && chatName != null && guestChat.wants(sbn.packageName, isGroup, m.text)) {
+                val who = (if (isGroup) m.sender else null) ?: chatName
+                scope.launch { runCatching { guestChat.handle(sbn.packageName, chatName, who, m.text) } }
+            }
+            if (guestChat.isPaaOnly(sbn.packageName)) continue
             val msg = ChatMessage(
                 text = m.text,
                 app = app,

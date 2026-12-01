@@ -493,7 +493,7 @@ class MainViewModel @Inject constructor(
                         }
                         if (geminiResponse == null || geminiResponse.failed) {
                             val local = localExecutor.interpretWithGemma(trimmed)
-                            _aiResponse.value = local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I'm offline and couldn't understand that."
+                            _aiResponse.value = local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline."
                             return@launch
                         }
                         val toolReply = geminiResponse.toolCall?.let { executeGeminiToolCall(it) }

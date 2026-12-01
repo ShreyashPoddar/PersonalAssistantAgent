@@ -38,7 +38,17 @@ class TaskRepository @Inject constructor(
 
     // ── TASK CRUD ─────────────────────────────────────────────────────────────
 
-    suspend fun createTask(task: TaskEntity): Long {
+    /** Once: pending tasks made before origins existed get their "where it was found" line. */
+    suspend fun backfillOrigins() {
+        val p = context.getSharedPreferences("paa_migrations", android.content.Context.MODE_PRIVATE)
+        if (p.getBoolean("origins_v1", false)) return
+        taskDao.getAllPending().filter { it.description.isNullOrBlank() }
+            .forEach { taskDao.updateTask(com.paa.assistant.data.models.TaskOrigin.withOrigin(it)) }
+        p.edit().putBoolean("origins_v1", true).apply()
+    }
+
+    suspend fun createTask(newTask: TaskEntity): Long {
+        val task = com.paa.assistant.data.models.TaskOrigin.withOrigin(newTask)   // every task says where it was found
         val id = taskDao.insertTask(task)
         val createdTask = task.copy(id = id)
         // Schedule alarm if due time is set

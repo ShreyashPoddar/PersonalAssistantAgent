@@ -16,9 +16,12 @@ import java.util.Locale
 object CallRequests {
     data class AiCall(val who: String, val brief: String)
 
-    private val EN = Regex("^(?:please |pls |paa,? |oyee pa,? )?(?:call|phone|ring) (.{2,40}?) and (?:then )?((?:tell|ask|say|let|inform|remind|check|confirm|book|find out)\\b.{3,300})$",
+    // "PA, can you call Rahul and ask…", "call Rahul, tell him…", "call Rahul to ask…", "phone up Rahul then say…"
+    private const val LEAD = "^(?:(?:hey |ok |oye+ |oyee )?pa+[,!.]? +)?(?:please |pls |can you |could you |kindly )?"
+    private val EN = Regex(LEAD + "(?:call|phone|ring)(?: up)? (.{2,40}?)(?: and| to|,|\\.| then)+ +(?:then )?" +
+        "((?:tell|ask|say|let|inform|remind|check|confirm|book|find out|request|see|know|cancel|reschedule)\\b.{3,300})$",
         RegexOption.IGNORE_CASE)
-    private val HI = Regex("^(?:paa,? |oyee pa,? )?(.{2,40}?) ko (?:call|phone|fone) (?:karke|kar ke|karo aur|kar aur|kr ke) (.{3,300})$",
+    private val HI = Regex(LEAD + "(.{2,40}?) ko (?:call|phone|fone) (?:karke|kar ke|karo aur|kar aur|kr ke|kro aur|karo or|karo,|karna aur|lagao aur|lagake|laga ke) +(.{3,300})$",
         RegexOption.IGNORE_CASE)
     private val ALLOW = Regex("^(?:allow|enable) (?:ai|a\\.i\\.|pa|paa) calls? (?:to|for) (.{2,40})$", RegexOption.IGNORE_CASE)
     private val DISALLOW = Regex("^(?:stop|disallow|disable|block) (?:ai|a\\.i\\.|pa|paa) calls? (?:to|for) (.{2,40})$", RegexOption.IGNORE_CASE)

@@ -65,18 +65,19 @@ object WhatsAppSender {
     private fun autoKey(chatName: String) = "auto_" + chatName.lowercase().hashCode()
 
     /** Reply in a chat through its notification only (no phone number, no screen needed). */
-    fun replyInChat(context: Context, chatName: String, text: String, logResult: String = "📤 sent by PAA"): Boolean {
-        if (sentToday(context) >= DAILY_LIMIT || !replyViaNotification(context, chatName, text)) return false
-        countSent(context)
+    fun replyInChat(context: Context, chatName: String, text: String, logResult: String = "📤 sent by PAA",
+                    pkg: String? = null, counted: Boolean = true): Boolean {
+        if ((counted && sentToday(context) >= DAILY_LIMIT) || !replyViaNotification(context, chatName, text, pkg)) return false
+        if (counted) countSent(context)
         DetectionLog.add("→ $chatName", text, logResult)
         return true
     }
 
     /** Way 1: WhatsApp's notification for this chat has a "Reply" action we can fill in. */
-    private fun replyViaNotification(context: Context, chatName: String, text: String): Boolean {
+    private fun replyViaNotification(context: Context, chatName: String, text: String, pkg: String? = null): Boolean {
         val listener = NotificationListener.instance ?: return false
         val sbn = runCatching { listener.activeNotifications }.getOrNull()?.firstOrNull { n ->
-            n.packageName.startsWith("com.whatsapp") &&
+            (if (pkg != null) n.packageName == pkg else n.packageName.startsWith("com.whatsapp")) &&
                 (n.notification.extras.getCharSequence(android.app.Notification.EXTRA_CONVERSATION_TITLE)
                     ?: n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
                     ?.toString()?.equals(chatName, ignoreCase = true) == true

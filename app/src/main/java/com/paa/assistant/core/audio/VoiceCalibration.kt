@@ -27,14 +27,31 @@ object VoiceCalibration {
     /** Why a recording can't be used, or null if it can. */
     fun recordingProblem(pcm: ShortArray, frames: Int): String? {
         if (pcm.isEmpty()) return "Nothing was recorded — check the microphone permission."
-        val rms = sqrt(pcm.sumOf { it.toDouble() * it } / pcm.size)
+        val rms = speechLevel(pcm)
         val clipped = pcm.count { abs(it.toInt()) >= 32000 }.toDouble() / pcm.size
         return when {
-            rms < 300 -> "Too quiet — hold the phone like a call and speak normally."
+            rms < 1 -> "The microphone gave only silence — another app may be using it. Close it and try again."
+            rms < QUIET -> "Too quiet — hold the phone like a call and speak normally."
             clipped > 0.01 -> "Too loud or too close — the sound was distorted. Hold it a little further away."
             frames < ENROL_MIN_FRAMES -> "Didn't hear enough speech — read the whole sentence without pausing."
             else -> null
         }
+    }
+
+    /**
+     * Loudness of the speech itself: RMS of the loudest third of 100 ms windows (pauses before/after the sentence
+     * don't count). Some phones' recognition microphone is quiet (no gain), so the bar is low; the voiceprint
+     * normalises loudness anyway (fbank mean removal).
+     */
+    const val QUIET = 120.0
+    fun speechLevel(pcm: ShortArray, win: Int = 1600): Double {
+        if (pcm.isEmpty()) return 0.0
+        val e = (0 until (pcm.size + win - 1) / win).map { w ->
+            val a = w * win; val b = minOf(pcm.size, a + win)
+            (a until b).sumOf { pcm[it].toDouble() * pcm[it] } / (b - a)
+        }.sortedDescending()
+        val top = e.take(maxOf(1, e.size / 3))
+        return sqrt(top.average())
     }
 
     /** Each sample's similarity to the average of all the others. */

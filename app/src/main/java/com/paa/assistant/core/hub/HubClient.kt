@@ -145,6 +145,12 @@ class HubClient(private val pairing: HubPairing) {
         o.getString("id") to o.optString("text")
     }
 
+    /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
+    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray): Result<Pair<String, String?>> = runCatching {
+        val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history), readTimeoutMs = 45_000)
+        o.getString("reply") to o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }
+    }
+
     /** An AI call's state ("waiting", "talking", "done") and, when done, its result {outcome, success, transcript}. */
     suspend fun callStatus(id: String): Result<JSONObject> = runCatching { call("/call/$id") }
 

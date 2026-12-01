@@ -246,6 +246,23 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/guest":   # PAA chatting with someone else on WhatsApp: {owner, guest, text, history}; no personal data
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import guest
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                text = str(b.get("text") or "").strip()
+                if not text:
+                    return self._send(400, {"error": "no text"})
+                try:
+                    hist = [h for h in (b.get("history") or []) if isinstance(h, dict)]
+                    return self._send(200, guest.reply(llm, str(b.get("owner") or ""), str(b.get("guest") or ""), text, hist))
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path in ("/call/start", "/call/simulate"):   # P4-T3 AI call: {brief, owner, number?, replies?}
                 import voice_agent
                 n = int(self.headers.get("Content-Length") or 0)
