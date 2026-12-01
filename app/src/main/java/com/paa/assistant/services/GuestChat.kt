@@ -33,6 +33,7 @@ class GuestChat @Inject constructor(
 ) {
     private val history = HashMap<String, ArrayDeque<Pair<String, String>>>()
     private val recent = HashMap<String, Long>()
+    private val sentTexts = ArrayDeque<String>()
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun wants(pkg: String, isGroup: Boolean, text: String): Boolean = when {
@@ -46,13 +47,25 @@ class GuestChat @Inject constructor(
 
     suspend fun handle(pkg: String, chat: String, sender: String, text: String, action: android.app.Notification.Action? = null) {
         // WhatsApp shows the same message to PAA more than once (notification re-posts): answer it once
+        // Also: at most one answer per chat every 10 s (WhatsApp re-posts the notification when PAA's reply lands, and
+        // the open-chat reader sees the same message), and never react to PAA's own words.
         val dupKey = "$pkg|$chat|${text.trim()}"
+        val chatKey = "chat|$pkg|${chat.lowercase()}"
+        val path = if (action != null) "notif" else "screen"
         synchronized(recent) {
             val now = System.currentTimeMillis()
             recent.entries.removeAll { now - it.value > 10 * 60_000L }
-            if (recent.containsKey(dupKey)) return
-            recent[dupKey] = now
+            val t = text.trim()
+            val why = when {
+                recent.containsKey(dupKey) -> "same message"
+                (recent[chatKey] ?: 0L) > now - 10_000L -> "answered <10 s ago"
+                sentTexts.any { it == t } -> "PAA's own reply"
+                else -> null
+            }
+            if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${t.hashCode() and 0xfff})"); return }
+            recent[dupKey] = now; recent[chatKey] = now
         }
+        DetectionLog.add("system", "PA reply", "answering ($path, #${text.trim().hashCode() and 0xfff})")
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         suspend fun send(reply: String): Boolean {
             val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
@@ -62,6 +75,7 @@ class GuestChat @Inject constructor(
                     ChatTaskAccessibilityService.replyInOpenChat(pkg, chat, reply)
                 }
             DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
+            if (ok) synchronized(recent) { sentTexts.addLast(reply.trim()); while (sentTexts.size > 20) sentTexts.removeFirst() }
             return ok
         }
         val owner = ownerChat(ctx)
