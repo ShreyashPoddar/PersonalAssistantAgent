@@ -37,8 +37,14 @@ class Guard @Inject constructor(private val settings: AgentSettings, private val
             if (lockdown && a.tier != RiskTier.READ && a.tier != RiskTier.PRIVATE_REVERSIBLE) {
                 return Verdict.Deny("Lockdown is on")
             }
-            // An AI speaking for the owner: only on the owner's own command, and always the fingerprint
-            if (a is Action.AiCall) return if (s in OWNER) Verdict.Confirm(biometric = true) else Verdict.Deny("AI calls only on the owner's command")
+            // An AI speaking for the owner: only on the owner's own command. Owner's choice 2026-12-02: no fingerprint —
+            // typed in PAA goes straight through; spoken only when the voice lock recognised the owner's voice
+            if (a is Action.AiCall) return when {
+                s == CommandSource.OWNER_UI -> Verdict.Allow
+                s == CommandSource.OWNER_VOICE && voiceVerified -> Verdict.Allow
+                s == CommandSource.OWNER_VOICE -> Verdict.Confirm(biometric = true)
+                else -> Verdict.Deny("AI calls only on the owner's command")
+            }
             return when (a.tier) {
                 RiskTier.READ, RiskTier.PRIVATE_REVERSIBLE -> Verdict.Allow
                 RiskTier.OUTWARD -> outward(a, s, preConfirmed, voiceVerified, rule, trustAll)

@@ -24,9 +24,11 @@ class CallRequestsTest {
     }
 
     @Test
-    fun everyAiCallNeedsTheFingerprintAndTheOwner() {
+    fun aiCallsOnlyOnTheOwnersCommand() {
         val a = Action.AiCall("123", "Rahul", "tell him I'm late")
-        assertEquals(Verdict.Confirm(biometric = true), Guard.decide(a, CommandSource.OWNER_UI, true, false, false, true, null, true))
+        assertEquals(Verdict.Allow, Guard.decide(a, CommandSource.OWNER_UI, false, false, false, false, null))           // typed: no fingerprint
+        assertEquals(Verdict.Allow, Guard.decide(a, CommandSource.OWNER_VOICE, false, false, false, true, null))        // owner's voice
+        assertEquals(Verdict.Confirm(biometric = true), Guard.decide(a, CommandSource.OWNER_VOICE, false, false, false, false, null))  // unknown voice
         assertTrue(Guard.decide(a, CommandSource.SYSTEM_EVENT, false, false, false, false, null) is Verdict.Deny)
         assertTrue(Guard.decide(a, CommandSource.OWNER_UI, false, true, false, false, null) is Verdict.Deny)   // lockdown
     }
