@@ -226,7 +226,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
             if self.path in ("/ask/plan", "/ask/answer"):   # ask-my-phone: {question, now[, snippets]} (laptop model only)
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})
-                import ask
+                import ask as ask_phone   # not "ask": that name is the /extract model call in this handler
                 n = int(self.headers.get("Content-Length") or 0)
                 try:
                     b = json.loads(self.rfile.read(n)) if 0 < n <= 4 * MAX_BODY else {}
@@ -237,9 +237,9 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "no question"})
                 try:
                     if self.path == "/ask/plan":
-                        return self._send(200, ask.plan(llm, q, now))
+                        return self._send(200, ask_phone.plan(llm, q, now))
                     snips = [s for s in (b.get("snippets") or [])[:80] if isinstance(s, dict)]
-                    return self._send(200, {"text": ask.answer(llm, q, now, snips)})
+                    return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path in ("/call/start", "/call/simulate"):   # P4-T3 AI call: {brief, owner, number?, replies?}
