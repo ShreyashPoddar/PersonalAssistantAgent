@@ -104,8 +104,10 @@ class ChatTaskScheduler @Inject constructor(
         val now = System.currentTimeMillis()
         // Serialize so two notifications arriving together can't both create the task
         mutex.withLock {
-            // Pending chat tasks too: tasks with no deadline aren't "upcoming", and were created twice
-            val existing = (repository.getUpcomingTasks(200) + repository.pendingChatTasks()).firstOrNull { isSameTask(it.title, title) }
+            // Duplicates are decided by the laptop's AI inside repository.createTask (owner's choice); this word match
+            // only runs when the laptop can't be reached
+            val existing = if (com.paa.assistant.core.hub.HubSettings(context).let { it.enabled && it.pairing != null }) null
+                else (repository.getUpcomingTasks(200) + repository.pendingChatTasks()).firstOrNull { isSameTask(it.title, title) }
             if (existing != null) {
                 // Already scheduled — only move it up if this message gives an earlier real deadline
                 val oldDue = existing.dueTimestamp

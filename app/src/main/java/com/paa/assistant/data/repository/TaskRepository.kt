@@ -61,13 +61,14 @@ class TaskRepository @Inject constructor(
         val since = System.currentTimeMillis() - 14L * 86_400_000L
         val open = taskDao.getAllPending().filter { it.createdAt > since }.sortedByDescending { it.createdAt }.take(40)
         if (open.isEmpty()) return null
-        open.firstOrNull { com.paa.assistant.services.ChatTaskScheduler.isSameTask(norm(it.title), norm(t.title)) }?.let { return it }
+        // Owner's choice: the laptop's AI decides (word matching only if the laptop can't be reached)
         val s = com.paa.assistant.core.hub.HubSettings(context)
-        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) } ?: return null
+        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }
         val fmt = java.text.SimpleDateFormat("EEE d MMM h:mm a", java.util.Locale.ENGLISH)
-        val i = hub.sameTask(t.title, t.dueTimestamp?.let { fmt.format(java.util.Date(it)) },
-            open.take(30).map { it.title to it.dueTimestamp?.let { d -> fmt.format(java.util.Date(d)) } }).getOrNull() ?: return null
-        return open.getOrNull(i)
+        val i = hub?.sameTask(t.title, t.dueTimestamp?.let { fmt.format(java.util.Date(it)) },
+            open.take(30).map { it.title to it.dueTimestamp?.let { d -> fmt.format(java.util.Date(d)) } })?.getOrNull()
+        if (i != null) return open.getOrNull(i)
+        return open.firstOrNull { com.paa.assistant.services.ChatTaskScheduler.isSameTask(norm(it.title), norm(t.title)) }
     }
 
     /** "500rs" / "Rs 500" / "₹500" → "500"; "send money" ≈ "pay". */
