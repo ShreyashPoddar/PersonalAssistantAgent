@@ -38,6 +38,18 @@ object CallRequests {
     }
 
     /** "allow AI calls to Rahul" → (true, "rahul"); "stop AI calls to Rahul" → (false, "rahul"). */
+    /** "allow AI calls to everyone / all my contacts" → true; "stop AI calls to everyone" → false. */
+    fun parseAllowAll(text: String): Boolean? {
+        val t = text.trim().trimEnd('.', '!').lowercase(Locale.ROOT)
+        val all = Regex("(?:ai|a\\.i\\.|pa|paa) calls? (?:to|for) (?:everyone|everybody|all(?: of)?(?: my)? contacts|all)$")
+        if (!all.containsMatchIn(t)) return null
+        return when {
+            Regex("^(?:allow|enable)").containsMatchIn(t) -> true
+            Regex("^(?:stop|disallow|disable|block)").containsMatchIn(t) -> false
+            else -> null
+        }
+    }
+
     fun parseAllow(text: String): Pair<Boolean, String>? {
         val t = text.trim().trimEnd('.', '!')
         ALLOW.matchEntire(t)?.let { return true to key(it.groupValues[1]) }
@@ -57,7 +69,10 @@ object CallRequests {
         val s = allowed(ctx).toMutableSet().apply { if (on) add(key(who)) else remove(key(who)) }
         prefs(ctx).edit().putStringSet("allowed", s).apply()
     }
-    fun mayAiCall(ctx: Context, who: String): Boolean = dictatedNumber(who) != null || key(who) in allowed(ctx)
+    /** Owner's choice 2026-12-02: AI calls to any saved contact (each one still needs the fingerprint). */
+    fun allowAll(ctx: Context) = prefs(ctx).getBoolean("allow_all", false)
+    fun setAllowAll(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("allow_all", on).apply()
+    fun mayAiCall(ctx: Context, who: String): Boolean = dictatedNumber(who) != null || allowAll(ctx) || key(who) in allowed(ctx)
 
     /** The best-matching contact's (name, number), or null (no permission / no match). */
     fun findContact(ctx: Context, name: String): Pair<String, String>? {

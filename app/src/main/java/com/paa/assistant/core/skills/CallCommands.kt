@@ -8,6 +8,10 @@ import com.paa.assistant.core.agent.ActionResult
 object CallCommands {
     /** "allow AI calls to X" or "call X and tell him …" (rules, before the brain); null = not one of these. */
     suspend fun handle(ctx: Context, text: String, submit: suspend (Action) -> ActionResult): String? {
+        CallRequests.parseAllowAll(text)?.let { on ->
+            CallRequests.setAllowAll(ctx, on)
+            return if (on) "Okay: PAA may make AI calls to any of your contacts (each one still needs your fingerprint)." else "Okay: AI calls only to the contacts you allowed one by one."
+        }
         CallRequests.parseAllow(text)?.let { (on, who) ->
             CallRequests.setAllowed(ctx, who, on)
             return if (on) "Okay: PAA may make AI calls to $who (each one still needs your fingerprint)." else "Okay: no AI calls to $who."

@@ -42,4 +42,11 @@ class CallRequestsTest {
         assertEquals("stuti di", CallRequests.parseAiCall("call stuti di and introduce yourself")?.who)
         assertNull(CallRequests.parseAiCall("call mom and dad"))
     }
+
+    @Test fun `allow AI calls to everyone`() {
+        assertEquals(true, CallRequests.parseAllowAll("allow AI calls to all my contacts"))
+        assertEquals(true, CallRequests.parseAllowAll("Allow AI calls to everyone."))
+        assertEquals(false, CallRequests.parseAllowAll("stop AI calls to everyone"))
+        assertNull(CallRequests.parseAllowAll("allow AI calls to Rahul"))
+    }
 }

@@ -99,8 +99,18 @@ class GuestChat @Inject constructor(
         val hist = org.json.JSONArray().apply { past.forEach { put(org.json.JSONObject().put("who", it.first).put("text", it.second)) } }
         val s = HubSettings(ctx)
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
-        val (reply, note) = hub?.guest(ownerName, sender, q, hist)?.getOrNull()
-            ?: ("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on." to "$sender: ${q.take(200)}")
+        val g = hub?.guest(ownerName, sender, q, hist)?.getOrNull()
+            ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
+        val (reply, note) = g.reply to g.forOwner
+        // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits
+        if (g.wantsCall && hub != null) {
+            val why = com.paa.assistant.core.skills.GuestCalls.request(ctx, hub, chat, sender, ownerName)
+            if (why != null) {   // not possible right now: say so instead of promising a call
+                send("Sorry, I can't call right now ($why). I've told $ownerName.")
+                notifyOwner("📞 $sender asked PAA to call", "Couldn't: $why")
+                return
+            }
+        }
         if (send(reply)) countReply(chat)
         past.addLast("them" to q.take(300)); past.addLast("paa" to reply)
         while (past.size > 8) past.removeFirst()

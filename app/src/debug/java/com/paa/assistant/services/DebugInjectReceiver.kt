@@ -150,6 +150,12 @@ class DebugInjectReceiver : BroadcastReceiver() {
             }
             return
         }
+        // --ez ai_calls_all true|false: the owner's "allow AI calls to all my contacts" (set on their instruction)
+        if (intent.hasExtra("ai_calls_all")) {
+            com.paa.assistant.core.skills.CallRequests.setAllowAll(context, intent.getBooleanExtra("ai_calls_all", false))
+            java.io.File(context.filesDir, "powers.txt").writeText("allow_all=" + com.paa.assistant.core.skills.CallRequests.allowAll(context))
+            return
+        }
         // --ez powers_up true: what the "PAA powers" tile does → files/powers.txt
         if (intent.getBooleanExtra("powers_up", false)) {
             CoroutineScope(Dispatchers.IO).launch {

@@ -11,8 +11,9 @@ SCHEMA = {
     "properties": {
         "reply": {"type": "string"},
         "for_owner": {"type": ["string", "null"]},
+        "wants_call": {"type": "boolean"},
     },
-    "required": ["reply", "for_owner"],
+    "required": ["reply", "for_owner", "wants_call"],
 }
 
 SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
@@ -28,7 +29,9 @@ Rules:
   one clear line for {owner} in for_owner (e.g. "Ravi asks if you can meet Saturday 5 pm"). Otherwise for_owner=null.
 - You can help with general questions (facts, maths, wording) briefly.
 - Never agree to anything on {owner}'s behalf; never promise payments or times.
-Reply as JSON: {{"reply": ..., "for_owner": ...}}"""
+- wants_call: true only if they ask PAA to phone/call THEM ("PA, call me", "mujhe call karo", "can you ring me"); then
+  reply that you'll call them in a moment. Otherwise false.
+Reply as JSON: {{"reply": ..., "for_owner": ..., "wants_call": ...}}"""
 
 # Never let these out, whatever the model wrote
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
@@ -57,4 +60,4 @@ def clean(out: dict, owner: str) -> dict:
     note = str(note).strip()[:300] if note else None
     if not say or _LEAK.search(say):
         say = f"I'm PAA, {owner}'s AI assistant. I can't share that, but I'll pass your message on."
-    return {"reply": say, "for_owner": note}
+    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call"))}

@@ -147,9 +147,11 @@ class HubClient(private val pairing: HubPairing) {
     }
 
     /** PAA's reply to someone else on WhatsApp (no personal data is sent or used) and an optional note for the owner. */
-    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray): Result<Pair<String, String?>> = runCatching {
+    data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean)
+
+    suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray): Result<GuestReply> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history), readTimeoutMs = 45_000)
-        o.getString("reply") to o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }
+        GuestReply(o.getString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"))
     }
 
     /** The laptop works out what the owner wants from an AI call: {goal, summary, language, ok, problem}. */
