@@ -41,7 +41,7 @@ class GuestChat @Inject constructor(
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     fun wants(pkg: String, isGroup: Boolean, text: String, chat: String? = null): Boolean = when {
-        text.trimStart().startsWith("🤖") -> false                                      // PA's own words
+        isPaWords(text) -> false                                                       // PA's own words
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
         pkg == "com.whatsapp" && trigger(ctx) && MENTION.containsMatchIn(text) -> true   // PA anywhere; the laptop decides
         pkg == "com.whatsapp" && trigger(ctx) && !isGroup && chat != null && inConversation(chat) -> true
@@ -151,7 +151,7 @@ class GuestChat @Inject constructor(
      * (not just talk about PA), PA posts its answer in that chat — made only from the chat's own recent messages.
      */
     suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>) {
-        if (!MENTION.containsMatchIn(text)) return
+        if (!MENTION.containsMatchIn(text) || isPaWords(text)) return
         val key = "owner|$pkg|${chat.lowercase()}|${text.lowercase().filter { it.isLetterOrDigit() }}"
         synchronized(recentOwner) {
             val now = System.currentTimeMillis()
@@ -208,6 +208,9 @@ class GuestChat @Inject constructor(
         private const val PREFS = "paa_guest_chat"
         private const val PER_CHAT_DAILY = 40
         /** "PA, …", "@PA …", "oyee PA …", "PAA: …" at the start of a message. */
+        /** PA's own words (its replies carry 🤖 / start with "PA:") — never a request to PA. */
+        fun isPaWords(text: String): Boolean = text.contains("🤖") || Regex("^\\s*PA\\s*:").containsMatchIn(text)
+
         /** "PA" anywhere in a message (whole word, or @PA); whether it's really for PA is the laptop's call. */
         val MENTION = Regex("(?:^|[^\\p{L}\\p{N}@])@?(?:pa|paa)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
         val TRIGGER = Regex("^\\s*(?:@|oye+ |oyee |hey )?paa?\\b[\\s,:!.-]*", RegexOption.IGNORE_CASE)

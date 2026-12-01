@@ -48,4 +48,6 @@ def decide(llm_url: str, owner: str, chat: str, text: str, recent: list[dict], t
         out = json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
     msg = str(out.get("message") or "").strip()
     ok = bool(out.get("addressed")) and bool(msg)
+    import re
+    msg = re.sub(r"^(?:\s*🤖?\s*PA\s*:\s*)+", "", msg)   # never "🤖 PA: 🤖 PA: …"
     return {"addressed": ok, "message": ("🤖 PA: " + msg[:900]) if ok else None}

@@ -208,7 +208,8 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             val context = allTexts.takeWhile { it != text }.takeLast(4)
             if (mine) {
                 // "PA, summarize this for her": the owner asking PA inside this chat (the laptop tells talk-about-PA apart)
-                if (GuestChat.MENTION.containsMatchIn(text) && !text.startsWith("🤖")) {
+                // only when just sent (reopening a chat must not re-run old requests), and never PA's own replies
+                if (GuestChat.MENTION.containsMatchIn(text) && !GuestChat.isPaWords(text) && paFresh) {
                     val recent = bubbles.mapNotNull { b ->
                         val bt = b.text?.toString()?.trim() ?: return@mapNotNull null
                         val bb = rowOf(b) ?: return@mapNotNull null
