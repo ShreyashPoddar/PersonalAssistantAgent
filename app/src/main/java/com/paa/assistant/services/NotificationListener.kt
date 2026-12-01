@@ -174,7 +174,8 @@ class NotificationListener : NotificationListenerService() {
             // PAA on WhatsApp for others ("PA …" messages, or PAA's own number): answered in the background
             if (!mine && chatName != null && guestChat.wants(sbn.packageName, isGroup, m.text)) {
                 val who = (if (isGroup) m.sender else null) ?: chatName
-                scope.launch { runCatching { guestChat.handle(sbn.packageName, chatName, who, m.text) } }
+                val action = com.paa.assistant.core.messaging.WhatsAppSender.replyAction(notification)
+                scope.launch { runCatching { guestChat.handle(sbn.packageName, chatName, who, m.text, action) } }
             }
             if (guestChat.isPaaOnly(sbn.packageName)) continue
             val msg = ChatMessage(

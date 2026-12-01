@@ -38,5 +38,8 @@ class CallRequestsTest {
         assertEquals("Mummy", CallRequests.parseAiCall("Mummy ko call karo aur pucho khana bana kya")?.who)
         assertNull(CallRequests.parseAiCall("call Rahul"))
         assertNull(CallRequests.parseAiCall("call me back later"))
+        assertEquals("introduce yourself", CallRequests.parseAiCall("call stuti di and introduce yourself")?.brief)
+        assertEquals("stuti di", CallRequests.parseAiCall("call stuti di and introduce yourself")?.who)
+        assertNull(CallRequests.parseAiCall("call mom and dad"))
     }
 }

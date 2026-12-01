@@ -41,10 +41,17 @@ class GuestChat @Inject constructor(
     /** Messages to PAA's own number are PAA's, not the owner's chats: they skip chat-task detection. */
     fun isPaaOnly(pkg: String) = pkg == PAA_PKG && paaNumber(ctx)
 
-    suspend fun handle(pkg: String, chat: String, sender: String, text: String) {
+    suspend fun handle(pkg: String, chat: String, sender: String, text: String, action: android.app.Notification.Action? = null) {
+        // The message's own Reply button (kept from its notification); else look for the chat's notification now
+        fun send(reply: String): Boolean {
+            val ok = (action != null && WhatsAppSender.sendWith(ctx, action, reply)) ||
+                WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → $chat", pkg, counted = false)
+            DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
+            return ok
+        }
         val owner = ownerChat(ctx)
         if (pkg == PAA_PKG && owner.isNotBlank() && chat.equals(owner, ignoreCase = true)) {
-            selfChat.handle(text) { reply -> WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → owner", pkg, counted = false) }
+            selfChat.handle(text) { reply -> send(reply) }
             return
         }
         if (!underDailyLimit(chat)) return
@@ -57,7 +64,7 @@ class GuestChat @Inject constructor(
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
         val (reply, note) = hub?.guest(ownerName, sender, q, hist)?.getOrNull()
             ?: ("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on." to "$sender: ${q.take(200)}")
-        if (WhatsAppSender.replyInChat(ctx, chat, reply, "📤 PAA → $chat", pkg, counted = false)) countReply(chat)
+        if (send(reply)) countReply(chat)
         past.addLast("them" to q.take(300)); past.addLast("paa" to reply)
         while (past.size > 8) past.removeFirst()
         if (note != null) {

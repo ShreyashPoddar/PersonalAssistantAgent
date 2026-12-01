@@ -80,9 +80,22 @@ object WhatsAppSender {
             (if (pkg != null) n.packageName == pkg else n.packageName.startsWith("com.whatsapp")) &&
                 (n.notification.extras.getCharSequence(android.app.Notification.EXTRA_CONVERSATION_TITLE)
                     ?: n.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE))
-                    ?.toString()?.equals(chatName, ignoreCase = true) == true
+                    ?.toString()?.let(::cleanTitle)?.equals(chatName, ignoreCase = true) == true
         } ?: return false
-        val action = sbn.notification.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true } ?: return false
+        val action = replyAction(sbn.notification) ?: return false
+        return sendWith(context, action, text)
+    }
+
+    /** "Stuti Di (2 messages)" / "Group: Rahul" → the chat's name, as the listener stores it. */
+    fun cleanTitle(t: String) = t.replace(Regex("\\s*\\(\\d+ (?:new )?messages?\\)\\s*$"), "").substringBefore(": ").trim()
+
+    /** The notification's "Reply" action (some WhatsApp versions only put it in the wearable actions). */
+    fun replyAction(n: android.app.Notification): android.app.Notification.Action? =
+        n.actions?.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }
+            ?: android.app.Notification.WearableExtender(n).actions.firstOrNull { a -> a.remoteInputs?.isNotEmpty() == true }
+
+    /** Fill a saved reply action and fire it (works after the notification is gone too). */
+    fun sendWith(context: Context, action: android.app.Notification.Action, text: String): Boolean {
         return runCatching {
             val fill = Intent()
             val results = Bundle().apply { action.remoteInputs.forEach { putCharSequence(it.resultKey, text) } }
