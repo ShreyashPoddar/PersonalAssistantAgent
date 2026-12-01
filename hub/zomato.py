@@ -542,31 +542,47 @@ def food(items: list[dict], dry: bool = False, z: Zomato | None = None) -> dict:
         picked = full[rest]
         if dry:
             return {"status": "dry", "app": "zomato", "items": items, "restaurant": rest, "picked": picked, "choices": len(full)}
-        added = {}
-        z.home()
-        z.search(items[0]["query"], pages=0)
-        if not z.open_restaurant(items[0]["query"], rest):
+        return _add_locked(z, items, rest, picked, len(full))
+
+
+def add_picked(items: list[dict], rest: str, picked: dict, choices: int = 1, z: Zomato | None = None) -> dict:
+    """Add dishes a dry food() run already chose (no second comparison): picked {i: {name, price}} at restaurant rest."""
+    z = z or ZOMATO
+    with z.lock:
+        err = z.home(fresh=True)
+        if err:
             return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
-                    "choices": len(full), "added": {0: {"status": "error", "reason": f"couldn't open {rest}"}}}
-        shut = _find(z.emu.nodes(), CLOSED)
-        if shut:   # the restaurant can't deliver right now
-            return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
-                    "choices": len(full), "added": {0: {"status": "error", "reason": f"{rest} isn't delivering right now ({label(shut)[:60]})"}}}
-        for i, o in picked.items():
-            try:
-                added[i] = z.add_dish(o["name"], items[i].get("count", 1))
-            except SafetyError as ex:
-                added[i] = {"status": "error", "reason": str(ex)}
-                break
-        n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
-        final = None
-        if n_ok:
-            try:
-                final = z.read_cart()
-            except SafetyError:
-                final = None
-        return {"status": "added" if n_ok else "error", "app": "zomato", "items": items, "restaurant": rest,
-                "picked": picked, "added": added, "choices": len(full), "final": final}
+                    "choices": choices, "added": {0: {"status": "error", "reason": err}}}
+        return _add_locked(z, items, rest, picked, choices)
+
+
+def _add_locked(z: Zomato, items: list[dict], rest: str, picked: dict, choices: int) -> dict:
+    """Open rest's menu and add each picked dish with its count, then read the bill. Caller holds z.lock."""
+    added = {}
+    z.home()
+    z.search(items[0]["query"], pages=0)
+    if not z.open_restaurant(items[0]["query"], rest):
+        return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
+                "choices": choices, "added": {0: {"status": "error", "reason": f"couldn't open {rest}"}}}
+    shut = _find(z.emu.nodes(), CLOSED)
+    if shut:   # the restaurant can't deliver right now
+        return {"status": "error", "app": "zomato", "items": items, "restaurant": rest, "picked": picked,
+                "choices": choices, "added": {0: {"status": "error", "reason": f"{rest} isn't delivering right now ({label(shut)[:60]})"}}}
+    for i, o in picked.items():
+        try:
+            added[i] = z.add_dish(o["name"], items[i].get("count", 1))
+        except SafetyError as ex:
+            added[i] = {"status": "error", "reason": str(ex)}
+            break
+    n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
+    final = None
+    if n_ok:
+        try:
+            final = z.read_cart()
+        except SafetyError:
+            final = None
+    return {"status": "added" if n_ok else "error", "app": "zomato", "items": items, "restaurant": rest,
+            "picked": picked, "added": added, "choices": choices, "final": final}
 
 
 ZOMATO = Zomato()

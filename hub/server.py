@@ -263,6 +263,9 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 app = str(b.get("app") or "")
                 if app not in shop.APPS:
                     return self._send(400, {"error": "bad request"})
+                if app == "zomato":   # its cart is in the laptop's emulator; ordering there gets mapped live with the owner
+                    return self._send(200, {"status": "unsupported", "total": None,
+                                            "text": "Ordering on Zomato from PAA isn't set up yet — it gets mapped during your next real order. Nothing was ordered."})
                 if not shop.ensure_extension(jobs):
                     return self._send(503, {"error": "PAA Shopper isn't running in Chrome on the laptop"})
                 if self.path == "/shop/order/preview":
@@ -293,6 +296,32 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                 items = [x for x in (item(d) for d in (b.get("items") or [])[:8] if isinstance(d, dict)) if x]
                 here = b.get("here")   # the phone's location [lat, lng]: each shop is put on the nearest saved address
                 here = (float(here[0]), float(here[1])) if isinstance(here, list) and len(here) == 2 else None
+                if app == "food":   # restaurant dishes on whichever of Swiggy / Zomato is cheaper
+                    items = items or ([item(b)] if item(b) else [])
+                    if not items:
+                        return self._send(400, {"error": "bad request"})
+                    import threading, zomato
+                    dry = bool(b.get("dry"))
+                    reads = {}
+                    def read_swiggy():
+                        if jobs is not None and shop.ensure_extension(jobs):
+                            reads["swiggy"] = shop.food(jobs, "swiggy", items, dry=True)
+                    def read_zomato():
+                        reads["zomato"] = zomato.food(items, dry=True)
+                    ts = [threading.Thread(target=f, daemon=True) for f in (read_swiggy, read_zomato)]
+                    for t in ts:
+                        t.start()
+                    for t in ts:
+                        t.join(420)
+                    reads = dict(reads)   # a thread still running past the wait is left out
+                    if not reads:
+                        return self._send(200, {"status": "error", "shop": app, "text": "Neither Swiggy nor Zomato answered on the laptop. Nothing was added."})
+                    def add(a, o):
+                        if a == "zomato":
+                            return zomato.add_picked(items, o["restaurant"], o["picked"], o["choices"])
+                        return shop.food_add(jobs, a, items, o["restaurant"], o["picked"], o["choices"])
+                    r = shop.food_best(reads, dry, add)
+                    return self._send(200, {"status": r["status"], "shop": r["winner"] or app, "text": shop.say_food_best(r)})
                 if app == "zomato":   # Zomato runs in the laptop's emulator (started for this, stopped when idle)
                     items = items or ([item(b)] if item(b) else [])
                     if not items:

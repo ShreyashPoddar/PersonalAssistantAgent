@@ -663,12 +663,48 @@ def food(jobs: "Jobs", app: str, items: list[dict], dry: bool = False) -> dict:
     picked = full[rest]
     if dry:
         return {"status": "dry", "app": app, "items": items, "restaurant": rest, "picked": picked, "choices": len(full)}
+    return food_add(jobs, app, items, rest, picked, len(full))
+
+
+def food_add(jobs: "Jobs", app: str, items: list[dict], rest: str, picked: dict, choices: int = 1) -> dict:
+    """Add dishes a dry food() run already chose: picked {i: {name, price}} at restaurant rest; then read the bill."""
     adds = {i: jobs.submit(app, items[i]["query"], None, None, restaurant=rest, count=items[i].get("count", 1)) for i in picked}
     added = _wait_all(jobs, adds, 45 + 30 * max(1, -(-len(adds) // 4)))
     n_ok = sum(r.get("status") in ("added", "already") for r in added.values())
     final = read_cart(jobs, app) if n_ok and app in CARTS else None
     return {"status": "added" if n_ok else "error", "app": app, "items": items, "restaurant": rest, "picked": picked,
-            "added": added, "choices": len(full), "final": final}
+            "added": added, "choices": choices, "final": final}
+
+
+def food_cost(out: dict) -> float | None:
+    """The food total of a dry food() result (dish prices × counts), None when it found nothing."""
+    if out.get("status") != "dry" or not out.get("picked"):
+        return None
+    return sum(o["price"] * out["items"][i].get("count", 1) for i, o in out["picked"].items())
+
+
+def food_best(reads: dict, dry: bool, add) -> dict:
+    """Swiggy against Zomato. reads: {app: dry food() result}; add(app, out) adds a winner's picked dishes.
+    The cheaper food total wins (fees aren't known before the cart, so they aren't compared)."""
+    costs = {a: c for a, c in ((a, food_cost(o)) for a, o in reads.items()) if c is not None}
+    if not costs:
+        first = next(iter(reads.values()))
+        return {"status": first.get("status", "nomatch"), "app": "food", "reads": reads, "costs": {}, "winner": None, "out": first}
+    win = min(costs, key=lambda a: (costs[a], a != "swiggy"))   # a tie goes to Swiggy (faster to add)
+    out = reads[win] if dry else add(win, reads[win])
+    return {"status": out["status"], "app": "food", "reads": reads, "costs": costs, "winner": win, "out": out}
+
+
+def say_food_best(r: dict) -> str:
+    if not r["winner"]:
+        reads = list(r["reads"].values())
+        if all(o.get("status") == "nomatch" for o in reads):
+            what = " and ".join(it["query"] for it in reads[0].get("items", []))
+            return f"Neither Swiggy nor Zomato has an open restaurant with {what} — I added nothing."
+        return " ".join(say_food({"picked": {}, **o}) for o in reads if o.get("status") != "nomatch")
+    cmp = " vs ".join(f"{APPS[a][0]} {_rs(c)} ({r['reads'][a]['restaurant']})" for a, c in sorted(r["costs"].items(), key=lambda x: x[1]))
+    head = f"Food only: {cmp}. " if len(r["costs"]) > 1 else f"Only {APPS[r['winner']][0]} had it. "
+    return head + say_food(r["out"])
 
 
 def say_food(out: dict) -> str:

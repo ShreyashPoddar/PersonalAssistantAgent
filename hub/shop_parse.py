@@ -11,7 +11,7 @@ import json
 import re
 import urllib.request
 
-APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "all", "none"]
+APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "food", "all", "none"]
 
 SCHEMA = {
     "type": "object",
@@ -38,12 +38,12 @@ SCHEMA = {
 SYSTEM = """You turn the owner's shopping request (English, Hinglish or Hindi in Devanagari) into JSON for a shopping assistant.
 - shopping: false if this is not about buying groceries/food or checking their prices.
 - compare: true if they only ask prices / which is cheapest / how much (kitne ka, kitna, daam, rate, sasta kahan, कितने का, दाम, सबसे सस्ता); false if they want it bought or put in the cart (mangao, mangwa do, le aao, kharid lo, order karo, daal do, add karo, chahiye, मंगाओ, खरीदो).
-- app: zepto, blinkit, instamart (Swiggy Instamart), minutes (Flipkart Minutes), swiggy (Swiggy FOOD, restaurant dishes), zomato (Zomato, restaurant dishes), all (every grocery app, or "sab jagah", or no app named while comparing prices), none (buying with no app named).
+- app: zepto, blinkit, instamart (Swiggy Instamart), minutes (Flipkart Minutes), swiggy (Swiggy FOOD, restaurant dishes), zomato (Zomato, restaurant dishes), food (a restaurant dish — biryani, dosa, paneer butter masala, pizza — with no app named, or "swiggy ya zomato": whichever of the two is cheaper), all (every grocery app, or "sab jagah", or no app named while comparing prices), none (buying with no app named).
 - items: each thing to buy. query = the product as an Indian grocery app would name it IN ENGLISH (doodh -> milk, chini/shakkar -> sugar, namak -> salt, lal mirch -> red chilli powder when it is a powder, haldi -> turmeric powder, dhaniya powder -> coriander powder, jeera -> cumin, atta -> atta, chawal -> rice, dal stays dal with its kind (toor dal, moong dal), tel -> oil (sarson ka tel -> mustard oil), makhan -> butter, dahi -> curd, anda -> eggs, pyaz/pyaaz -> onion, aloo -> potato, tamatar -> tomato, safed matar -> white peas, kala chana -> black chana, sabun -> soap). Keep brand words out of query.
 - amount + unit: pack size in g / ml / pc (aadha kilo = 500 g, pav/paav kilo = 250 g, ek kilo = 1000 g, aadha litre = 500 ml, 1 litre = 1000 ml, 6 ande = 6 pc); null if not said.
 - brand: only if the owner named one (amul, aashirvaad, tata...), else null.
 - count: how many packs (do = 2, teen = 3, char = 4, ek/one = 1); default 1.
-- restaurant: for swiggy or zomato food only, the restaurant named, else null.
+- restaurant: for swiggy, zomato or food only, the restaurant named, else null.
 Reply with the JSON only."""
 
 EXAMPLES = [
@@ -60,6 +60,19 @@ EXAMPLES = [
     ("kal meeting hai yaad dila dena",
      {"shopping": False, "compare": False, "app": "none", "restaurant": None, "items": []}),
 ]
+
+
+# restaurant dishes: with no shop named these go to the cheaper of Swiggy / Zomato, not the grocery apps
+DISH = re.compile(r"\b(biryani|biriyani|butter masala|tikka masala|masala dosa|dosa|idli|vada|uttapam|naan|roti|paratha|kulcha|"
+                  r"fried rice|hakka noodles|manchurian|momos?|pizza|burger|shawarma|kathi roll|(?:egg|paneer|chicken|veg) roll|"
+                  r"thali|kebab|tandoori|tikka|pav bhaji|chole bhature|dal makhani|korma|chaap|chowmein|french fries)\b|बिरयानी|डोसा|इडली|नान|पिज़्ज़ा|पिज्जा|बर्गर|मोमो|थाली|पाव भाजी")
+# …unless it's clearly a grocery pack (biryani masala, dosa batter, frozen naan, pizza base)
+GROCERY_WORDS = re.compile(r"\b(masala powder|biryani masala|batter|mix|frozen|base|sauce|premix|ready to cook|instant|packet|pack|kg|gram|grams|g|ml|litre)\b|\d+\s*(g|kg|ml)\b")
+
+
+def is_dish(text: str) -> bool:
+    t = text.lower()
+    return bool(DISH.search(t)) and not GROCERY_WORDS.search(t)
 
 
 def _messages(text: str) -> list:
@@ -95,9 +108,11 @@ def clean(raw: dict) -> dict | None:
     if not items:
         return None
     compare = bool(raw.get("compare"))
+    if app in ("none", "all") and is_dish(" ".join(i["query"] for i in items)):
+        app = "food"
     if app == "none":
         app = "all" if compare else "none"
-    rest = str(raw.get("restaurant")).strip().lower()[:60] if raw.get("restaurant") and app in ("swiggy", "zomato") else None
+    rest = str(raw.get("restaurant")).strip().lower()[:60] if raw.get("restaurant") and app in ("swiggy", "zomato", "food") else None
     if rest:
         for i in items:
             i["restaurant"] = rest

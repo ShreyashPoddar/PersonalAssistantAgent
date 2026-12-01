@@ -130,8 +130,8 @@ class HubClient(private val pairing: HubPairing) {
         here?.let { body.put("here", org.json.JSONArray().put(it.first).put(it.second)) }
         if (compareOnly) body.put("dry", true).put("compare", true)   // report prices, add nothing
         if (phoneApps.isNotEmpty()) body.put("phone_apps", org.json.JSONArray(phoneApps))
-        // comparing a list across shops takes a few minutes; Zomato (laptop emulator, may need to boot) a bit more
-        val o = call("/shop", body, readTimeoutMs = if (app == "zomato") 480_000 else 300_000)
+        // comparing a list across shops takes a few minutes; Zomato (laptop emulator, may need to boot) more; both food apps most
+        val o = call("/shop", body, readTimeoutMs = when (app) { "food" -> 720_000; "zomato" -> 480_000; else -> 300_000 })
         ShopReply(o.getString("text"), o.optString("shop").takeIf { it.isNotBlank() && it != "null" },
             o.optString("status") in setOf("added", "already"), o.optString("status") == "phone")
     }

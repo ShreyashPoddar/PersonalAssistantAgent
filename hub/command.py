@@ -14,7 +14,7 @@ import urllib.request
 INTENTS = ["task_add", "task_complete", "task_delete", "tasks_delete_all", "tasks_complete_all", "tasks_list",
            "shop_buy", "shop_compare", "shop_add_compared", "shop_order_cod", "alarm", "message", "call", "email",
            "web_question", "other"]
-APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "all", "none"]
+APPS = ["zepto", "blinkit", "instamart", "minutes", "swiggy", "zomato", "food", "all", "none"]
 
 SCHEMA = {
     "type": "object",
@@ -47,7 +47,7 @@ intents:
 - tasks_delete_all: remove/clear ALL tasks ("remove all tasks", "saare tasks hata do", "clear my list"). scope = "chat" if only the ones from chats/WhatsApp, "today" if only today's, else "all".
 - tasks_complete_all: mark all done ("sab kaam ho gaye").
 - tasks_list: what's pending / today's agenda ("aaj kya kya karna hai", "show my tasks"). when = the day asked about, if any.
-- shop_buy: buy groceries / food, put in cart (mangao, mangwa do, le aao, order karo, get, buy). app as named (zepto, blinkit, instamart = Swiggy Instamart, minutes = Flipkart Minutes, swiggy = Swiggy FOOD from restaurants, zomato = Zomato food from restaurants, all = every grocery app / sab jagah / cheapest anywhere, none = no app named).
+- shop_buy: buy groceries / food, put in cart (mangao, mangwa do, le aao, order karo, get, buy). app as named (zepto, blinkit, instamart = Swiggy Instamart, minutes = Flipkart Minutes, swiggy = Swiggy FOOD from restaurants, zomato = Zomato food from restaurants, food = a restaurant dish (biryani, dosa, pizza...) with no app named, or "swiggy ya zomato", all = every grocery app / sab jagah / cheapest anywhere, none = no app named).
 - shop_compare: only asking prices / where it's cheapest / how much (kitne ka, daam, sasta kahan, price of, compare). app all unless one is named.
 - shop_add_compared: "add it", "haan add karo", "cart me daal do" right after a price comparison.
 - shop_order_cod: place the order with cash on delivery ("order it cash on delivery", "COD se order kar do"). app if named.
@@ -154,6 +154,12 @@ def fix(out: dict, text: str) -> dict:
     t = text.lower()
     if out["intent"] in ("shop_buy", "shop_compare", "shop_order_cod"):
         named = next((app for w, app in _NAMED if w in t), None)
+        if not named and out["app"] in ("none", "all") and out["intent"] != "shop_order_cod":
+            import shop_parse
+            if shop_parse.is_dish(text) and not re.search(r"\b(all apps|sab apps|sab jagah|grocery)\b", t):
+                out["app"] = "food"
+        if named == "zomato" and ("swiggy" in t or "स्विगी" in t):
+            out["app"] = named = "food"   # "swiggy ya zomato": the cheaper of the two
         if named and not (out["app"] == "swiggy" and named != "instamart" and "swiggy" in t):
             out["app"] = named
         if out["intent"] == "shop_compare" and _BUY.search(t) and not re.search(r"\b(price|rate|kitne|kitna|how much|compare|daam)\b|कितने|दाम", t):

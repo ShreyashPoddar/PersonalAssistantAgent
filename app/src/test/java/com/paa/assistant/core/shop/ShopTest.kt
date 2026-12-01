@@ -59,6 +59,9 @@ class ShopRequestTest {
         val z = ShopRequest.parse("order 2 veg fried rice from anjappar on zomato")!!
         assertEquals("zomato", z.app.key)
         assertEquals("anjappar", z.wants.restaurant)
+        val both = ShopRequest.parse("order chicken biryani on swiggy or zomato")!!
+        assertEquals("food", both.app.key)
+        assertEquals("chicken biryani", both.wants.query)
         assertNull(ShopRequest.parse("get biryani"))
     }
 }
