@@ -154,6 +154,12 @@ class HubClient(private val pairing: HubPairing) {
             readTimeoutMs = 45_000).getString("reply")
     }
 
+    /** One person's finished chat (or older notes) shrunk into a short note for their context window (laptop AI). */
+    suspend fun compact(kind: String, name: String, notes: List<String>, turns: org.json.JSONArray): Result<String> = runCatching {
+        call("/compact", JSONObject().put("kind", kind).put("name", name).put("notes", org.json.JSONArray(notes)).put("turns", turns),
+            readTimeoutMs = 45_000).getString("summary")
+    }
+
     /** Index of the existing task that's the same work as [title] (laptop AI), or -1. */
     suspend fun sameTask(title: String, due: String?, existing: List<Pair<String, String?>>): Result<Int> = runCatching {
         val arr = org.json.JSONArray().apply { existing.forEach { (t, d) -> put(JSONObject().put("title", t).put("due", d ?: "")) } }

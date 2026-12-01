@@ -54,9 +54,15 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     if owner and owner != "the owner":
         LAST_OWNER = owner
     owner = owner or LAST_OWNER
-    msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
-                                                        status=(status or "unknown — say you'll let him know")[:80])}]
-    for h in (history or [])[-8:]:
+    import compact
+    notes, recent = compact.split_history(history)
+    sys_text = SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
+                             status=(status or "unknown — say you'll let him know")[:80])
+    if notes:
+        sys_text += ("\n\nWhat you remember from earlier chats with them (oldest first; don't repeat answers they "
+                     "already got unless asked):\n" + notes)
+    msgs = [{"role": "system", "content": sys_text}]
+    for h in recent:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
     if continuing:
         msgs.append({"role": "system", "content": "They are in an ongoing chat with you (PA): treat this message as meant "

@@ -16,8 +16,13 @@ Reply with plain text only."""
 
 
 def reply(llm_url: str, owner: str, text: str, about: str = "", history: list[dict] | None = None, timeout: float = 40) -> str:
-    msgs = [{"role": "system", "content": SYSTEM.format(owner=owner[:40] or "the owner", about=about[:3500] or "(nothing yet)")}]
-    for h in (history or [])[-8:]:
+    import compact
+    notes, recent = compact.split_history(history)
+    sys_text = SYSTEM.format(owner=owner[:40] or "the owner", about=about[:3500] or "(nothing yet)")
+    if notes:
+        sys_text += "\n\nEarlier chats with him (oldest first):\n" + notes
+    msgs = [{"role": "system", "content": sys_text}]
+    for h in recent:
         msgs.append({"role": "assistant" if h.get("who") == "pa" else "user", "content": str(h.get("text", ""))[:500]})
     msgs.append({"role": "user", "content": text[:1500]})
     body = json.dumps({"messages": msgs, "temperature": 0.6, "max_tokens": 300,

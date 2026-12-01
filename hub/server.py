@@ -260,6 +260,23 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "bad json"})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/compact":   # {kind, name, notes, turns} → {summary}: one person's chat shrunk into a note
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import compact
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    turns = [t for t in (b.get("turns") or []) if isinstance(t, dict)][-40:]
+                    notes = [str(x) for x in (b.get("notes") or [])][:6]
+                    if not turns and not notes:
+                        return self._send(400, {"error": "nothing to compact"})
+                    return self._send(200, {"summary": compact.compact(llm, str(b.get("kind") or "guest"), str(b.get("name") or ""),
+                                                                       notes, turns)})
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/task_same":   # {title, due, existing:[{title, due}]} → {same: index | -1}
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

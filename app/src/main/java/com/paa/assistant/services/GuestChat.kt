@@ -31,7 +31,6 @@ class GuestChat @Inject constructor(
     private val repository: TaskRepository,
     private val selfChat: SelfChatInbox,
 ) {
-    private val history = HashMap<String, ArrayDeque<Pair<String, String>>>()
     private val recent = HashMap<String, Long>()
     private val sentTexts = ArrayDeque<String>()
     private val seenMsgs = ArrayList<Triple<String, String, Long>>()   // (chat, message, when) — normalised
@@ -60,6 +59,12 @@ class GuestChat @Inject constructor(
     fun ownerActive(chat: String?, text: String) {
         if (chat == null || text.trimStart().startsWith("🤖")) return
         synchronized(conversations) { conversations.remove(convKey(chat)) }
+        // the owner took over: PA's conversation with them is over → shrink it into their context window now
+        bg.launch {
+            val s = HubSettings(ctx)
+            com.paa.assistant.core.messaging.ChatMemory.end(ctx, com.paa.assistant.core.messaging.ChatMemory.id("g", chat),
+                s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }, "guest", WhatsAppSender.cleanTitle(chat))
+        }
     }
 
     /** Messages to PAA's own number are PAA's, not the owner's chats: they skip chat-task detection. */
@@ -93,6 +98,12 @@ class GuestChat @Inject constructor(
             if (why != null) { DetectionLog.add("system", "PA reply", "skipped duplicate ($why, $path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})"); return }
             seenMsgs.add(Triple(chatN, n, now))
         }
+        // their context window remembers what PA already answered — also after the app restarted
+        val memId = com.paa.assistant.core.messaging.ChatMemory.id("g", WhatsAppSender.cleanTitle(chat))
+        if (com.paa.assistant.core.messaging.ChatMemory.seen(ctx, memId, text.replace(TRIGGER, "").trim().ifEmpty { text },
+                30 * 60_000L, setOf("paa"))) {
+            DetectionLog.add("system", "PA reply", "skipped duplicate (already answered, $path)"); return
+        }
         DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})")
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         suspend fun send(raw: String): Boolean {
@@ -116,17 +127,18 @@ class GuestChat @Inject constructor(
         if (!underDailyLimit(chat)) return
         val ownerName = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
         val q = text.replace(TRIGGER, "").trim().ifEmpty { text }
-        val key = "$pkg|$chat"
-        val past = history.getOrPut(key) { ArrayDeque() }
-        val hist = org.json.JSONArray().apply { past.forEach { put(org.json.JSONObject().put("who", it.first).put("text", it.second)) } }
         val s = HubSettings(ctx)
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) }
+        val mem = com.paa.assistant.core.messaging.ChatMemory
+        val hist = mem.history(ctx, memId, hub, "guest", sender)   // notes from earlier chats + recent messages
+        val said = if (sender != chat) "$sender: ${q.take(400)}" else q.take(400)
         // other people only ever get a busy/free category, never details (OwnerContext.status)
         val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
         val continuing = inConversation(chat)
         val g = hub?.guest(ownerName, sender, q, hist, status, continuing)?.getOrNull()
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
         if (!g.forPa) { DetectionLog.add("system", "PA reply", "PA only mentioned in passing — no reply"); return }
+        mem.add(ctx, memId, "them", said, hub, "guest", sender)
         val (reply, note) = g.reply to g.forOwner
         // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits
         if (g.wantsCall && hub != null) {
@@ -137,9 +149,15 @@ class GuestChat @Inject constructor(
                 return
             }
         }
-        if (send(reply)) { countReply(chat); if (sender == chat) converse(chat) }
-        past.addLast("them" to q.take(300)); past.addLast("paa" to reply)
-        while (past.size > 8) past.removeFirst()
+        if (send(reply)) {
+            countReply(chat); if (sender == chat) converse(chat)
+            mem.add(ctx, memId, "paa", reply, hub, "guest", sender)
+            // quiet for 20 min = the conversation ended: shrink it then (also done the next time they write)
+            bg.launch {
+                kotlinx.coroutines.delay(mem.END_GAP_MS + 60_000L)
+                if (!inConversation(chat)) mem.history(ctx, memId, HubSettings(ctx).let { x -> x.pairing?.takeIf { x.enabled }?.let { HubClient(it) } }, "guest", sender)
+            }
+        }
         if (note != null) {
             repository.createTask(TaskEntity(title = note.take(120), sourceApp = "WhatsApp (via PAA)", sourceMessage = q.take(500)))
             notifyOwner("📨 $sender, via PAA", note)
