@@ -38,6 +38,7 @@ class MainViewModel @Inject constructor(
     private val calendarManager: CalendarManager,
     private val geofenceManager: GeofenceManager,
     private val executor: com.paa.assistant.core.agent.Executor,
+    private val moneyDao: com.paa.assistant.data.db.MoneyDao,
 ) : ViewModel() {
 
     val pendingTasks = repository.observePendingTasks()
@@ -408,6 +409,25 @@ class MainViewModel @Inject constructor(
         }
         com.paa.assistant.core.shop.Shopper.startFromText(repository.context, trimmed) { msg -> _aiResponse.value = msg }?.let {
             _aiResponse.value = it
+            return
+        }
+        // Money, answered from the phone's own data only — never the cloud (P2-T7/T8), same as the voice popup
+        com.paa.assistant.core.money.Ledger.parseNote(trimmed)?.let { (person, paise, dir) ->
+            viewModelScope.launch {
+                moneyDao.addIou(com.paa.assistant.data.models.LedgerEntryEntity(person = person, amountPaise = paise, direction = dir,
+                    reason = null, sourceChat = null, createdAt = System.currentTimeMillis()))
+                _aiResponse.value = if (dir == "OWED_TO_ME") "Noted: $person owes you ₹${paise / 100}." else "Noted: you owe $person ₹${paise / 100}."
+            }
+            return
+        }
+        if (com.paa.assistant.core.money.MoneyQuery.isMoneyQuestion(trimmed)) {
+            viewModelScope.launch {
+                val rows = moneyDao.since(System.currentTimeMillis() - 400L * 86_400_000L)
+                _aiResponse.value = com.paa.assistant.core.money.MoneyQuery.answer(
+                    trimmed, rows.map { it.toTxn() }, rows.associate { it.id to (it.category ?: "Uncategorised") },
+                    moneyDao.openIous().map { it.toIou() }, System.currentTimeMillis()
+                ) ?: "I couldn't answer that from your bank messages yet. Try \"how much did I spend this month\"."
+            }
             return
         }
         com.paa.assistant.core.router.BulkTasks.parse(trimmed)?.let { bulk ->
