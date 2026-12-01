@@ -92,6 +92,15 @@ fun MoneyCard(surfaceColor: Color, accentColor: Color, textPrimary: Color, textS
     val askSms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res[Manifest.permission.READ_SMS] == true) vm.importSms() else vm.status.value = "SMS permission refused — bank SMS can't be read."
     }
+    // P2-T6 automatic: the folder bank e-statements land in (e.g. Download); new ones are imported every few hours
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            com.paa.assistant.workers.StatementAutoImportWorker.setFolder(ctx, uri)
+            androidx.work.WorkManager.getInstance(ctx).enqueue(androidx.work.OneTimeWorkRequestBuilder<com.paa.assistant.workers.StatementAutoImportWorker>().build())
+            vm.status.value = "Watching that folder: new bank statements are imported automatically."
+        }
+    }
     val debits = txns.filter { it.direction == "DEBIT" }
     Surface(shape = RoundedCornerShape(16.dp), color = surfaceColor, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -111,6 +120,10 @@ fun MoneyCard(surfaceColor: Color, accentColor: Color, textPrimary: Color, textS
                 TextButton(onClick = { askSms.launch(arrayOf(Manifest.permission.READ_SMS, Manifest.permission.RECEIVE_SMS)) }, contentPadding = PaddingValues(0.dp)) {
                     Text("Import bank SMS", color = accentColor, fontSize = 12.sp)
                 }
+            }
+            TextButton(onClick = { pickFolder.launch(null) }, contentPadding = PaddingValues(0.dp)) {
+                Text(if (com.paa.assistant.workers.StatementAutoImportWorker.folder(ctx) == null) "Auto-import bank statements (pick the Download folder)"
+                    else "Statements auto-import: on (change folder)", color = accentColor, fontSize = 12.sp)
             }
             if (status.isNotBlank()) Text(status, color = textSecondary, fontSize = 11.sp)
             if (expanded) {

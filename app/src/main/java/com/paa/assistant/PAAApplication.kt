@@ -82,6 +82,13 @@ class PAAApplication : Application(), Configuration.Provider {
             PeriodicWorkRequestBuilder<com.paa.assistant.workers.FollowUpWorker>(2, TimeUnit.HOURS).build()
         )
 
+        // New bank statement PDFs in the owner's chosen folder → imported on the phone (no-op until a folder is picked)
+        workManager.enqueueUniquePeriodicWork(
+            "paa_statement_auto_import",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<com.paa.assistant.workers.StatementAutoImportWorker>(6, TimeUnit.HOURS).build()
+        )
+
         val eveningDelay = calculateInitialDelay(21, 0)
         val eveningWork = PeriodicWorkRequestBuilder<EveningRetrospectiveWorker>(24, TimeUnit.HOURS)
             .setInitialDelay(eveningDelay, TimeUnit.MILLISECONDS)

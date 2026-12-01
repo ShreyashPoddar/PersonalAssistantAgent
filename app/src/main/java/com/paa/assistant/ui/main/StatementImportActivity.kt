@@ -25,12 +25,13 @@ class StatementImportActivity : ComponentActivity() {
     @Inject lateinit var money: MoneyIntake
     private lateinit var uri: Uri
     private var sharedText: String? = null
+    private var pending: String? = null   // password to remember once it opens a statement
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         uri = intent.data ?: return finish()
         sharedText = intent.getStringExtra("shared_text")
-        open(null)
+        open(com.paa.assistant.core.money.SecretStore.get(this, com.paa.assistant.workers.StatementAutoImportWorker.PASSWORD))
     }
 
     private fun open(password: String?) {
@@ -38,10 +39,13 @@ class StatementImportActivity : ComponentActivity() {
             val r = withContext(Dispatchers.IO) { StatementPdf.read(this@StatementImportActivity, uri, password) }
             when (r) {
                 StatementPdf.Read.NeedsPassword -> askPassword(false)
-                StatementPdf.Read.WrongPassword -> askPassword(true)
+                StatementPdf.Read.WrongPassword -> askPassword(password != null && password == saved())
                 is StatementPdf.Read.Failed -> say("I couldn't read that PDF (${r.why}).")
                 is StatementPdf.Read.Text -> when {
                     StatementPdf.looksLikeStatement(r.lines) -> {
+                        // the password opened a real statement: keep it if the owner said so
+                        pending?.let { com.paa.assistant.core.money.SecretStore.put(this@StatementImportActivity, com.paa.assistant.workers.StatementAutoImportWorker.PASSWORD, it) }
+                        pending = null
                         val (new, all) = withContext(Dispatchers.IO) { money.importStatement(r.lines, StatementPdf.bankOf(r.lines)) }
                         say(when {
                             all == 0 -> "This looks like a bank statement, but I couldn't read its rows. Nothing was imported."
@@ -56,16 +60,26 @@ class StatementImportActivity : ComponentActivity() {
         }
     }
 
-    private fun askPassword(wrong: Boolean) {
+    private fun saved() = com.paa.assistant.core.money.SecretStore.get(this, com.paa.assistant.workers.StatementAutoImportWorker.PASSWORD)
+
+    private fun askPassword(savedWasWrong: Boolean) {
         val field = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             hint = "PDF password"
         }
+        val keep = android.widget.CheckBox(this).apply { text = "Remember it (encrypted on this phone) so statements import automatically"; isChecked = true }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; setPadding(48, 8, 48, 0); addView(field); addView(keep)
+        }
         AlertDialog.Builder(this)
-            .setTitle(if (wrong) "Wrong password — try again" else "Bank statement password")
-            .setMessage("PAA reads the statement on this phone only. The password isn't saved.")
-            .setView(field)
-            .setPositiveButton("Import") { _, _ -> open(field.text.toString()) }
+            .setTitle(if (savedWasWrong) "The saved password didn't open it" else "Bank statement password")
+            .setMessage("PAA reads the statement on this phone only.")
+            .setView(box)
+            .setPositiveButton("Import") { _, _ ->
+                val pw = field.text.toString()
+                pending = pw.takeIf { keep.isChecked }
+                open(pw)
+            }
             .setNegativeButton("Cancel") { _, _ -> finish() }
             .setOnCancelListener { finish() }
             .show()
