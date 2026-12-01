@@ -165,13 +165,19 @@ class ChatTaskAccessibilityService : AccessibilityService() {
         for (node in if (firstLook) bubbles else bubbles.takeLast(8)) {
             val text = node.text?.toString()?.trim() ?: continue
             val bubble = node.parent?.parent ?: node.parent ?: continue
-            val key = "$chat|$text"
+            val stamp = findText(bubble, "$pkg:id/date")
+            // the time is part of the key: the same words sent again later are a new message
+            val key = "$chat|$text|${stamp.orEmpty()}"
             if (seen.containsKey(key)) continue
             seen[key] = true
             val mine = bubble.findAccessibilityNodeInfosByViewId("$pkg:id/status")?.isNotEmpty() == true
-            // Only messages that just arrived (or that came while the chat was closed)
-            val time = findText(bubble, "$pkg:id/date")?.let(::parseClockTime) ?: continue
-            if (time < since - 60_000L || time - now > 60_000L) continue
+            val forPa = !mine && guestChat.wants(pkg, isGroup, text)
+            // Only messages that just arrived (or that came while the chat was closed). A bubble that appears while
+            // the chat is already open is new even if its time can't be read.
+            val time = stamp?.let(::parseClockTime)
+            val fresh = if (time != null) time >= since - 60_000L && time - now <= 60_000L else !firstLook
+            if (forPa) DetectionLog.add("system", "PA reply", "open chat: PA message seen (${if (fresh) "new" else "old"}, time ${if (time != null) "read" else "unreadable"})")
+            if (!fresh || time == null && !forPa) continue
             val context = allTexts.takeWhile { it != text }.takeLast(4)
             if (mine) {
                 // Sent-tick marker = the owner's message: read from the bubble, however it was sent
@@ -182,7 +188,7 @@ class ChatTaskAccessibilityService : AccessibilityService() {
 
             val sender = if (isGroup) findText(bubble, "$pkg:id/name_in_group_tv") else chat
             // "PA …" in the chat the owner has open (WhatsApp posts no notification then): PAA answers here
-            if (guestChat.wants(pkg, isGroup, text)) {
+            if (forPa) {
                 val who = sender ?: chat
                 scope.launch(Dispatchers.IO) { runCatching { guestChat.handle(pkg, chat, who, text) } }
                 if (guestChat.isPaaOnly(pkg)) continue
