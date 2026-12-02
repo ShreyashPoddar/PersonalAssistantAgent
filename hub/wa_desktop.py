@@ -167,6 +167,14 @@ class DesktopReader:
     def _owner_pa(self, chat: str, text: str, msgs: list):
         if not self.llm:
             return
+        # an edited version of a message PA just handled is not a new request
+        now = time.time()
+        self._owner_seen = [(c, w, at) for c, w, at in getattr(self, "_owner_seen", []) if now - at < 180]
+        words = set(re.findall(r"\w+", text.lower()))
+        for c, w, at in self._owner_seen:
+            if same_chat(c, chat) and words and len(words & w) / len(words | w) >= 0.6:
+                return
+        self._owner_seen.append((chat, words, now))
         import guest, owner_pa
         try:
             r = owner_pa.decide(self.llm, self.owner or guest.LAST_OWNER, chat, text,
@@ -174,10 +182,14 @@ class DesktopReader:
         except Exception:
             return
         if r.get("addressed") and r.get("message"):
-            time.sleep(1.0)
+            time.sleep(4.0)   # the phone usually answers first: give it time
             d2 = snapshot()
             v = layout(d2) if d2 else None
             if v and same_chat(v["chat"], chat) and v["empty_box"]:   # still that chat, nothing half-typed
+                later = v["msgs"]
+                idx = max((i for i, (t, mine) in enumerate(later) if mine and t == text), default=-1)
+                if any(mine and t.lstrip().startswith("🤖") for t, mine in later[idx + 1:]):
+                    return                                            # PA already answered from the phone
                 type_reply(chat, r["message"])
 
     def run_forever(self):

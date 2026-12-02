@@ -4,6 +4,7 @@ message for that chat, made from the chat's recent messages only (nothing else a
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 
 SCHEMA = {
@@ -21,8 +22,10 @@ Recent messages in this chat (oldest first; "Me" = {owner}):
 1) addressed = true if {owner} is telling PA to do or say something now in this chat — any request to PA, e.g.
    "PA, summarize this for her", "PA, introduce yourself to Ahana", "PA say hi to him", "PA batao isko kal ka plan",
    "PA explain this to him", "@PA translate that", "PA, tell her what you can do".
-   addressed = false only when {owner} is talking ABOUT PA to the other person, not to PA: describing it ("PA can
-   summarize chats", "my PA is an AI"), praising or joking about it, or "PA will remind me later".
+   addressed = false when {owner} is talking ABOUT PA to the other person, not to PA: describing it ("PA can
+   summarize chats", "my PA is an AI"), praising or joking about it, or "PA will remind me later" — and when {owner}
+   tells the OTHER person to talk to PA: "ask PA who you are", "suno, ask PA ...", "PA se pooch", "message PA",
+   "try PA", "tell PA what you need". Then THEY will write to PA themselves; PA must wait for them.
    A message that starts with "PA," followed by a request or command is addressed.
 2) If addressed: message = what PA posts in this chat to do it, addressed to the people in the chat, using ONLY the
    chat messages above (no other facts about {owner}). To introduce yourself: you are PA, {owner}'s AI assistant;
@@ -32,7 +35,14 @@ Recent messages in this chat (oldest first; "Me" = {owner}):
 Reply as JSON."""
 
 
+# "ask PA …", "suno, ask PA", "PA se pooch", "message PA", "try PA": the owner tells the OTHER person to use PA
+TELLS_THEM = re.compile(r"\b(?:ask|tell|message|msg|ping|try|use|text|dm)\s+(?:the\s+|my\s+)?@?paa?\b"
+                        r"|\bpaa?\s+(?:se|ko)\s+(?:pooch|puch|pooc|bol|bata|message|msg|keh|kah)", re.I)
+
+
 def decide(llm_url: str, owner: str, chat: str, text: str, recent: list[dict], timeout: float = 40) -> dict:
+    if TELLS_THEM.search(text):
+        return {"addressed": False, "message": None}
     lines = "\n".join(f"{'Me' if r.get('me') else (str(r.get('who') or chat))[:30]}: {str(r.get('text', ''))[:400]}"
                       for r in recent[-25:]) or "(none visible)"
     body = json.dumps({

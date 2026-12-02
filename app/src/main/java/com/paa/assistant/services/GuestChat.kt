@@ -216,12 +216,22 @@ class GuestChat @Inject constructor(
      */
     suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>) {
         if (!MENTION.containsMatchIn(text) || isPaWords(text)) return
+        // "ask PA who you are", "PA se pooch": the owner tells the OTHER person to use PA — they'll write to PA themselves
+        if (TELLS_THEM.containsMatchIn(text)) { DetectionLog.add("system", "PA reply", "you told them to ask PA — waiting for them"); return }
         val key = "owner|$pkg|${chat.lowercase()}|${text.lowercase().filter { it.isLetterOrDigit() }}"
+        val words = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotBlank() }.toSet()
         synchronized(recentOwner) {
             val now = System.currentTimeMillis()
             recentOwner.entries.removeAll { now - it.value > 10 * 60_000L }
             if (recentOwner.containsKey(key)) return
+            // an edited version of a request PA just handled (same chat, mostly the same words, within 3 min)
+            val edited = recentOwner.entries.any { (k, at) ->
+                now - at < 3 * 60_000L && k.startsWith("owner|$pkg|${chat.lowercase()}|") &&
+                    (recentWords[k] ?: emptySet()).let { w -> w.isNotEmpty() && (w intersect words).size.toDouble() / (w union words).size >= 0.6 }
+            }
+            if (edited) { DetectionLog.add("system", "PA reply", "edited message — already handled"); return }
             recentOwner[key] = now
+            recentWords[key] = words
         }
         val s = HubSettings(ctx)
         val hub = s.pairing?.takeIf { s.enabled }?.let { HubClient(it) } ?: return
@@ -243,6 +253,7 @@ class GuestChat @Inject constructor(
     }
 
     private val recentOwner = HashMap<String, Long>()
+    private val recentWords = HashMap<String, Set<String>>()
 
     private fun prefs() = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun day() = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
@@ -292,6 +303,9 @@ class GuestChat @Inject constructor(
                 Regex("""^\s*($n)\s+(?:bhai|bro|yaar|ji)\b""", o).containsMatchIn(text) ||               // "Riya bhai notes bhej de"                     // "hi Riya kab aayega"
                 Regex(""",\s*(?:$greet\s+)?($n)$tail\s*[?!.]*\s*$""", o).containsMatchIn(text)        // "..., Riya?"
         }
+
+        /** "ask PA …", "message PA", "PA se pooch": the owner telling the OTHER person to talk to PA. */
+        val TELLS_THEM = Regex("""\b(?:ask|tell|message|msg|ping|try|use|text|dm)\s+(?:the\s+|my\s+)?@?paa?\b|\bpaa?\s+(?:se|ko)\s+(?:pooch|puch|pooc|bol|bata|message|msg|keh|kah)""", RegexOption.IGNORE_CASE)
 
         /** "PA" anywhere in a message (whole word, or @PA); whether it's really for PA is the laptop's call. */
         val MENTION = Regex("(?:^|[^\\p{L}\\p{N}@])@?(?:pa|paa)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
