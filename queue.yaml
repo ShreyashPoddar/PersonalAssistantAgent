@@ -95,4 +95,5 @@ jobs:
   - {id: data-v17-r8, step: gen_data, ref: 83ac53e9ea18, out: data-v17-r7, gpus: 2, resume: true, args: "--n 25000 --seed 17"}
   - {id: data-v18, step: gen_data, ref: f91576e0d85b, out: data-v18, gpus: 2, args: "--n 25000 --seed 18"}
   - {id: lora-12b-v18b, step: train, ref: 06a0c895f88a, out: train-12b-v18b, after: data-v17-r7, gpus: 2, args: "--lora --base google/gemma-4-12B-it --extra-data data-v16 --epochs 2"}
+  - {id: lora-12b-v18u, step: train, ref: d94f3886d7e0, out: train-12b-v18u, after: data-v17-r7, args: "--lora --base google/gemma-4-12B-it --extra-data data-v16 --epochs 2 --upsample in.pieces:3,spread.over.several:2,own.name.or.nickname:3,polite.question:2,only.states.what:2,no.name.or.@mention:2,others.to.pay.the.owner:3"}
 control: {status: 110, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12]}
