@@ -29,8 +29,7 @@ otherwise task = null. Never invent details that aren't in the transcript; if un
 Reply in the language {owner} used (English / Hindi / Hinglish; Hindi in Devanagari). Reply as JSON."""
 
 
-ASK_OWNER = "{owner} is the one asking you now.
-{about}"
+ASK_OWNER = "{owner} is the one asking you now.\n{about}"
 ASK_OTHER = ("The OTHER person on the call is asking you now, not {owner}. Help them politely, but never share anything about "
              "{owner} beyond what was said on this call (no plans, location, contacts, money); about {owner}'s availability "
              "you may only say: {status}. If they want {owner} to "
@@ -47,8 +46,7 @@ def assist(llm_url: str, owner: str, command: str, transcript: list[dict], now: 
             owner=owner[:40] or "the owner", now=now[:40], transcript=lines,
             asker_rule=(ASK_OTHER if asker == "other" else ASK_OWNER).format(
                 owner=owner[:40] or "the owner", status=(status or "that you'll let him know")[:80],
-                about=("What you know about " + (owner[:40] or "the owner") + " (private, for helping him only):
-" + about[:3500]) if about else ""))},
+                about=("What you know about " + (owner[:40] or "the owner") + " (private, for helping him only):\n" + about[:3500]) if about else ""))},
                      {"role": "user", "content": command[:400]}],
         "temperature": 0.2, "max_tokens": 220, "chat_template_kwargs": {"enable_thinking": False},
         "lora": [{"id": 0, "scale": 0.0}],
