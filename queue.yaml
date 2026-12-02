@@ -101,4 +101,4 @@ jobs:
   - {id: data-v19, step: gen_data, ref: da9f32783367, out: data-v19, gpus: 1, args: "--n 25000 --seed 19"}
   - {id: data-v20, step: gen_data, ref: 417d51f1a522, out: data-v20, gpus: 2, args: "--n 25000 --seed 20"}
   - {id: data-v21, step: gen_data, ref: a916778a374c, out: data-v21, gpus: 1, args: "--n 25000 --seed 21"}
-control: {status: 115, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12]}
+control: {status: 116, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12]}
