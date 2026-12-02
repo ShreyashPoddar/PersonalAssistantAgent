@@ -121,6 +121,24 @@ class SrmTest(unittest.TestCase):
         self.assertEqual(out["exams"][1]["time"], "AN")
         self.assertEqual(out["reports"][0]["tables"][0]["headers"][0], "Course Code")
 
+    def test_student_portal_edges(self):
+        # a results page (not exam-ish) only yields rows that carry a course code; repeats and bad dates are dropped
+        res = ("<table><tr><td>Code</td><td>Title</td><td>Published</td></tr>"
+               "<tr><td>21ECC303J</td><td>Microprocessors</td><td>05-01-2027</td></tr>"
+               "<tr><td>21ECC303J</td><td>Microprocessors</td><td>05-01-2027</td></tr>"
+               "<tr><td>Note</td><td>Revaluation window</td><td>02-01-2027</td></tr>"
+               "<tr><td>21ECC304T</td><td>Antennas</td><td>31-02-2027</td></tr></table>")
+        sched = ("<table><tr><td>Date</td><td>Paper</td></tr>"
+                 "<tr><td>20 Dec 2026</td><td>Viva voce</td></tr></table>")
+        one_row = "<table><tr><td>only header</td></tr></table>"
+        out = srm.sp_build([{"label": "Results", "name": "r.jsp", "html": res},
+                            {"label": "Exam Schedule", "name": "s.jsp", "html": sched},
+                            {"label": "Fee", "name": "f.jsp", "html": one_row}])
+        self.assertEqual([(e["date"], e["code"]) for e in out["exams"]],
+                         [("2026-12-20", ""), ("2027-01-05", "21ECC303J")])
+        self.assertEqual([r["label"] for r in out["reports"]], ["Results", "Exam Schedule"])
+        self.assertEqual(srm.sp_build([]), {"reports": [], "exams": []})
+
     def test_term_for_year(self):
         def day(o, ev=""): return {"weekday": "", "day_order": o, "event": ev, "holiday": o is None}
         days = {"2026-11-20": day(1, "Last Working Day - B. Tech - II,III,IV / M. Tech (Int) - II,III,IV,V / M. Tech - I,II"),
