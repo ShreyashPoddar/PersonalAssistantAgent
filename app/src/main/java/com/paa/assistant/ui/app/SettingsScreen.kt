@@ -54,12 +54,9 @@ import com.paa.assistant.services.DetectionLog
 import com.paa.assistant.services.FloatingPillService
 import com.paa.assistant.services.GuestChat
 import com.paa.assistant.services.WakeListenerService
-import com.paa.assistant.ui.main.AlarmsCard
 import com.paa.assistant.ui.main.IndexedFilesDialog
 import com.paa.assistant.ui.main.MainViewModel
 import com.paa.assistant.ui.main.MemoryGraphDialog
-import com.paa.assistant.ui.main.SafetyCard
-import com.paa.assistant.ui.main.ScreenReadingCard
 import com.paa.assistant.ui.theme.Paa
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -308,16 +305,6 @@ fun ChatChecksPage(onBack: () -> Unit) {
         }
     }
 }
-
-@Composable
-fun CardPage(title: String, sub: String?, onBack: () -> Unit, card: @Composable () -> Unit) = Page(title, sub, onBack) { Spacer(Modifier.height(8.dp)); card() }
-
-@Composable
-fun ScreenPage(onBack: () -> Unit) = CardPage("Screen reading", null, onBack) { ScreenReadingCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2) }
-@Composable
-fun AlarmsPage(onBack: () -> Unit) = CardPage("Alarms", null, onBack) { AlarmsCard(Paa.Surface, Paa.Text, Paa.Text2) }
-@Composable
-fun SafetyPage(onBack: () -> Unit) = CardPage("Safety rules", "What PA may do on its own, and what it must ask you first.", onBack) { SafetyCard(Paa.Surface, Paa.Text, Paa.Text2) }
 
 private data class PermState(val title: String, val why: String, val ok: Boolean, val key: String)
 

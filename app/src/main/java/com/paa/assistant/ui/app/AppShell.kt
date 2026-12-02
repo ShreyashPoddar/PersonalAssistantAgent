@@ -62,10 +62,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.paa.assistant.core.profile.UserProfile
 import com.paa.assistant.data.models.TaskEntity
-import com.paa.assistant.ui.main.ActivityCard
-import com.paa.assistant.ui.main.HubCard
-import com.paa.assistant.ui.main.MeReviewDialog
-import com.paa.assistant.ui.main.SosCard
 import com.paa.assistant.ui.overlay.VoiceOverlayActivity
 import com.paa.assistant.ui.theme.Paa
 import java.text.SimpleDateFormat
@@ -97,12 +93,13 @@ fun AppShell() {
                 composable("today") { TodayScreen(onTalk = talk, onOpenTask = { openTask = it; nav.navigate("task") }) }
                 composable("chats") { ChatsScreen(onOpen = { openChat = it; nav.navigate("chat") }, onActivity = { nav.navigate("activity") }) }
                 composable("chat") { openChat?.let { ChatDetailScreen(it, onBack = { nav.popBackStack() }) } }
-                composable("activity") { SubPage("What PA did", "Every action PA took, and who it may message on its own.", nav) { ActivityCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2) } }
+                composable("activity") { ActivityPage({ nav.popBackStack() }) }
                 composable("money") { MoneyScreen() }
                 composable("you") { YouScreen(nav) }
                 composable("task") { openTask?.let { TaskDetailScreen(it, onBack = { nav.popBackStack() }) } }
-                composable("laptop") { SubPage("Laptop link", "Your laptop does PA's thinking. Messages and calls stay between your phone and laptop.", nav) { HubCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2) } }
-                composable("sos") { SubPage("Emergency SOS", "Press power 5 times or say \"Oyee PA, help\".", nav) { SosCard(Paa.Surface, Paa.Text, Paa.Text2) } }
+                composable("laptop") { LaptopPage { nav.popBackStack() } }
+                composable("sos") { SosPage({ nav.popBackStack() }) }
+                composable("learned") { LearnedPage { nav.popBackStack() } }
                 composable("settings") { SettingsScreen(nav) }
                 val back = { nav.popBackStack(); Unit }
                 composable("set/voice") { VoiceLockPage(back) }
@@ -163,7 +160,6 @@ private fun SubPage(title: String, subtitle: String, nav: NavHostController, bod
 
 @Composable
 private fun YouScreen(nav: NavHostController) {
-    var showMe by remember { mutableStateOf(false) }
     val name = UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "You"
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp)) {
         item {
@@ -175,14 +171,13 @@ private fun YouScreen(nav: NavHostController) {
             }
         }
         item { SectionLabel("About you") }
-        item { LinkRow(Icons.Outlined.Lightbulb, "What PA knows about you", "Check what PA learned from your chats and screen") { showMe = true } }
+        item { LinkRow(Icons.Outlined.Lightbulb, "What PA knows about you", "Check what PA learned from your chats and screen") { nav.navigate("learned") } }
         item { SectionLabel("Safety") }
         item { LinkRow(Icons.Outlined.WarningAmber, "Emergency SOS", "Contacts and what PA does in an emergency") { nav.navigate("sos") } }
         item { SectionLabel("Devices") }
         item { LinkRow(Icons.Outlined.Laptop, "Laptop link", "Connect, test or disconnect your laptop") { nav.navigate("laptop") } }
         item { LinkRow(Icons.Outlined.Tune, "Settings", "Voice, replies, calls, permissions and diagnostics", last = true) { nav.navigate("settings") } }
     }
-    if (showMe) MeReviewDialog(onClose = { showMe = false })
 }
 
 @Composable
