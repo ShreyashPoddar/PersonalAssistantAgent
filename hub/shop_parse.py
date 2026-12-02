@@ -96,6 +96,8 @@ def fix_sizes(items: list, text: str) -> list:
         if not s or not said:
             continue
         a, u = s
+        if [float(a), u] in said:  # the owner really said this size ("2 g saffron" next to "2 kg atta")
+            continue
         for sa, su in said:
             if su == u and a * 1000 == sa:
                 it["size"] = [sa, su]

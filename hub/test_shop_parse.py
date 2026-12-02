@@ -86,5 +86,23 @@ class SameTest(unittest.TestCase):
                 self.assertEqual(task_same.same("http://x", 'DBMS "assignment"', "", self.TASKS), want, reply)
 
 
+
+class SizeTest(unittest.TestCase):
+    def test_said_sizes(self):
+        self.assertEqual(shop_parse.said_sizes("2 kg atta, 1.5 litre oil, 500 gm dahi, 200ml cream"),
+                         [[2000.0, "g"], [1500.0, "ml"], [500.0, "g"], [200.0, "ml"]])
+        self.assertEqual(shop_parse.said_sizes("ek kilo chini, 1 laddoo"), [])
+        self.assertEqual(shop_parse.said_sizes(None), [])
+
+    def test_fix_sizes_kg_written_as_g(self):
+        items = [{"query": "atta", "size": [1.0, "g"]}, {"query": "oil", "size": [1.0, "ml"]}, {"query": "salt", "size": None}]
+        shop_parse.fix_sizes(items, "1 kg atta, 1 litre oil, namak")
+        self.assertEqual([i["size"] for i in items], [[1000.0, "g"], [1000.0, "ml"], None])
+
+    def test_fix_sizes_keeps_right_and_said_sizes(self):
+        items = [{"query": "atta", "size": [2000.0, "g"]}, {"query": "saffron", "size": [2.0, "g"]}]
+        shop_parse.fix_sizes(items, "2 kg atta and 2 g saffron")
+        self.assertEqual([i["size"] for i in items], [[2000.0, "g"], [2.0, "g"]])
+
 if __name__ == "__main__":
     unittest.main()
