@@ -152,9 +152,11 @@ fun AlarmsPage(onBack: () -> Unit) {
             Text("to", style = Paa.T15.copy(color = Paa.Text2))
             SecondaryButton("Until ${hourLabel(end)}", { picking = "end" })
         }
+        if (start > end % 24 && end % 24 != start) Text("Overnight: ${hourLabel(start)} today until ${hourLabel(end)} the next morning.",
+            style = Paa.T15, modifier = Modifier.padding(top = 8.dp))
         Text("Outside these hours nothing rings. A task due later (say 9 pm) rings at the last ringing time before it, and its due-time alert arrives silently.",
             style = Paa.T13, modifier = Modifier.padding(top = 8.dp))
-        if (end < 22) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (start < end && end < 22) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Tasks after ${hourLabel(end)} won't ring at their time.", style = Paa.T15.copy(color = Paa.Accent))
             SecondaryButton("Ring from 7 am to 11 pm", { save(7, 23) })
         }
@@ -205,7 +207,8 @@ fun AlarmsPage(onBack: () -> Unit) {
                                 Text(hourLabel(h), style = Paa.T15.copy(color = if (sel) Paa.OnAccent else Paa.Text),
                                     modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (sel) Paa.Text else Paa.Surface)
                                         .clickable {
-                                            if (which == "start") save(h, maxOf(end, h + 1)) else save(minOf(start, h - 1), h)
+                                            // any window, also across midnight (6 pm → 8 am); same start and end = all day
+                                            if (which == "start") save(h, end) else save(start, h)
                                             picking = null
                                         }.padding(vertical = 10.dp),
                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)

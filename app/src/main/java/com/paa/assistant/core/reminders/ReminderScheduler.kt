@@ -103,20 +103,34 @@ object ReminderScheduler {
         setExact(am, at, pendingIntent(context, taskId, title, KIND_DUE, at))
     }
 
-    /** True if [time] is inside the daily ringing window (7 AM–7 PM by default). */
-    fun isRingTime(time: Long = System.currentTimeMillis()): Boolean {
-        val h = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.HOUR_OF_DAY)
-        return h in UserProfile.ALARM_START_HOUR until UserProfile.ALARM_END_HOUR
+    /**
+     * Hour [h] is inside the ringing window [start, end). The window may cross midnight: 18 → 8 means 6 pm to 8 am.
+     * [end] 24 = midnight; start == end means it rings all day.
+     */
+    fun inWindow(h: Int, start: Int, end: Int): Boolean {
+        val e = end % 24
+        return when {
+            start == e -> true
+            start < e -> h in start until e
+            else -> h >= start || h < e
+        }
     }
 
-    /** [time] if it can ring; otherwise the last ringable moment before it (6:30 PM that day or the day before). */
+    /** True if [time] is inside the daily ringing window (7 AM–7 PM by default; may cross midnight). */
+    fun isRingTime(time: Long = System.currentTimeMillis()): Boolean {
+        val h = Calendar.getInstance().apply { timeInMillis = time }.get(Calendar.HOUR_OF_DAY)
+        return inWindow(h, UserProfile.ALARM_START_HOUR, UserProfile.ALARM_END_HOUR)
+    }
+
+    /** [time] if it can ring; otherwise the last ringable moment before it (half past the window's last hour). */
     fun latestRingableAtOrBefore(time: Long): Long {
         if (isRingTime(time)) return time
-        val c = Calendar.getInstance().apply { timeInMillis = time }
-        if (c.get(Calendar.HOUR_OF_DAY) < UserProfile.ALARM_START_HOUR) c.add(Calendar.DAY_OF_YEAR, -1)
-        c.set(Calendar.HOUR_OF_DAY, UserProfile.ALARM_END_HOUR - 1)
-        c.set(Calendar.MINUTE, 30); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0)
-        return c.timeInMillis
+        val c = Calendar.getInstance().apply { timeInMillis = time; set(Calendar.MINUTE, 30); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        repeat(25) {
+            c.add(Calendar.HOUR_OF_DAY, -1)
+            if (inWindow(c.get(Calendar.HOUR_OF_DAY), UserProfile.ALARM_START_HOUR, UserProfile.ALARM_END_HOUR)) return c.timeInMillis
+        }
+        return time
     }
 
     /** The next window opening (7:00 AM) after [time]. */
