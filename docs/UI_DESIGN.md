@@ -33,16 +33,16 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
 
 ## 3. Tokens
 
-- **Palette: "Midnight Emerald"** (`#071D16` `#0E3B2E` `#174D38` `#2E7D5B` `#5EBE97` `#D6F7E8`).
+- **Palette: "Midnight Emerald", pushed to extreme shades.** The darks go nearly black and the lights go nearly white or vivid mint.
 - **Dark colours (default):**
-  - background `#071D16`, deepest `#04140F` (call screen, system surfaces);
-  - surface `#0B2A20`, plate `#0A251C`, raised `#0E3B2E`, raised 2 `#174D38`;
-  - chip border `#1A5540`, switch off `#245F47`, line `#133A2D`.
-- **Text:** `#D6F7E8`, text2 `#8DBFA8`, text3 `#6E9E89`.
+  - background `#020D09`, deepest `#000604` (call screen, system surfaces);
+  - surface `#041A12`, plate `#03150F`, raised `#072A1E`, raised 2 `#0B3D2B`;
+  - chip border `#0F5038`, switch off `#14603F`, line `#0A2A1E`.
+- **Text:** `#EBFFF6`, text2 `#9EE6C5`, text3 `#6FBF9C`.
 - **Accent:**
-  - mint `#5EBE97`, with `#071D16` for text or icons on the accent;
-  - deep accent `#2E7D5B` for handles, borders and the secondary emphasis.
-- **Primary button:** `#D6F7E8` fill with `#071D16` text.
+  - vivid mint `#3CF0A5`, with `#020D09` for text or icons on the accent;
+  - deep accent `#13A46A` for handles, borders and secondary emphasis.
+- **Primary button:** `#EBFFF6` fill with `#020D09` text.
 - **Status colours:** good is the accent, warn `#E8C547`, danger `#C9473A`, danger text `#E58A7B`.
 - **Type:** Anek at 13 / 15 / 17 / 21 / 28 / 40, with 96–132 for hero times.
   - Times and money use `wdth 75` (condensed) and tabular figures.
