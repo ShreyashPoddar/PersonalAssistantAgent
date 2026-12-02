@@ -102,7 +102,11 @@ CATEGORIES = [
     ("a request with no name or @mention in a one-to-one chat, very short and plain ('bhej de', 'pdf send kar', 'call "
      "me', 'check kar le', 'yaad se le aana') - a task", "received burst", 4),
     ("someone in a group asks the others to pay the owner or return the owner's money ('sab log <owner> ko 200 bhej do', "
-     "'<owner> ke paise de dena', 'pay <owner> for the cab') - not the owner's task", "received burst", 3),
+     "'<owner> ke paise de dena', 'pay <owner> for the cab') - not the owner's task", "received burst", 4),
+    # v21: 'others pay owner' still 0/1 on the real set (v18b); add the shape where the payer is named first
+    ("in a trip / flat / class group someone says the owner already paid for everyone ('<owner> ne cab ka pay kiya "
+     "hai', 'bill <owner> ne bhara') and then tells the others to send the owner their share ('sab 150 bhej do usko', "
+     "'apna apna share de dena') - not the owner's task (the owner only receives money)", "burst", 3),
     ("a question to the owner that only asks for information or opinion ('kahan busy ho?', 'pehle kuch karna padta hai "
      "kya?', 'game ke liye aa raha?') - not a task", "received burst", 3),
 ]
