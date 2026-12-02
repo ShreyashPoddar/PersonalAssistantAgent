@@ -287,17 +287,40 @@ class WakeListenerService : Service() {
         val needed = VoicePrint.threshold(this)
         Log.i(TAG, "voice lock: match %.2f, needs %.2f".format(score, needed))   // numbers only
         when {
-            print == null || frames < VoicePrint.MIN_FRAMES ->
+            print == null || frames < VoicePrint.MIN_FRAMES -> {
                 DetectionLog.add("system", "Oyee PA", "🔐 too little speech to check your voice — say \"Oyee PA\" and keep talking")
+                lockSaidNo("PA heard \"Oyee PA\" but too little speech to check your voice. Say it and keep talking: \"Oyee PA, what's next?\"")
+            }
             score >= needed -> {
                 // Scores only (no audio), so the accept line can be tuned from real use
                 DetectionLog.add("system", "Oyee PA", "🔐 your voice (match %.2f, needs %.2f)".format(score, needed))
                 verifiedWakeAt = System.currentTimeMillis()
                 onWake()
             }
-            else -> DetectionLog.add("system", "Oyee PA", "🔐 not your voice (match %.2f, needs %.2f) — ignored".format(score, needed))
+            else -> {
+                DetectionLog.add("system", "Oyee PA", "🔐 not your voice (match %.2f, needs %.2f) — ignored".format(score, needed))
+                lockSaidNo("PA heard \"Oyee PA\" but voice lock didn't recognise your voice. Teach it your voice again in Settings › Voice lock.")
+            }
         }
     }
+
+    /** Voice lock turned the owner away: say so (at most every 20 min) instead of failing silently. */
+    private fun lockSaidNo(text: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastLockNote < 20 * 60_000L) return
+        lastLockNote = now
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("paa_wake_off", "\"Oyee PA\" is off", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(this, 7314, Intent(this, com.paa.assistant.ui.main.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(7314, NotificationCompat.Builder(this, "paa_wake_off")
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
+            .setContentTitle("Voice lock didn't let you in")
+            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).build())
+    }
+
+    private var lastLockNote = 0L
 
     private fun stopListening() {
         listening = false
