@@ -56,7 +56,7 @@ object GuestCalls {
         scope.launch {
             delay(4_000)   // let PAA's WhatsApp reply ("calling you now") go first
             DetectionLog.add("system", "PA call-back", "📞 calling back on request")
-            val o = PhoneCallAgent.run(ctx, hub, number, brief, owner, "english")
+            val o = PhoneCallAgent.run(ctx, hub, number, brief, owner, "english", com.paa.assistant.core.messaging.ContactResolver.firstName(sender))
             notify(ctx, "📞 PAA called $name (they asked)", o.text)
         }
         return null

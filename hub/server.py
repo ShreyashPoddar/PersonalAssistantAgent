@@ -399,12 +399,12 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     if not brief:
                         return self._send(400, {"error": "brief needed"})
                     a = voice_agent.VoiceAgent(brief, str(b.get("owner") or "the owner")[:40], voice_agent.llama_llm(llm),
-                                               str(b.get("language") or "english"))
+                                               str(b.get("language") or "english"), str(b.get("contact") or "")[:40])
                     cid = _uuid.uuid4().hex[:12]
                     for k in sorted(agents, key=lambda k: agents[k][1])[:-5]:
                         agents.pop(k, None)
                     agents[cid] = (a, time.time())
-                    return self._send(200, {"id": cid, "say": a.opening()})
+                    return self._send(200, {"id": cid, "say": a.opening(llm)})
                 a = (agents.get(str(b.get("id") or "")) or (None,))[0]
                 if a is None:
                     return self._send(404, {"error": "no such call"})

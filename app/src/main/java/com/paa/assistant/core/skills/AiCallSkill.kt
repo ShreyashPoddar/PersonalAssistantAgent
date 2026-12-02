@@ -47,7 +47,8 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
         if (com.paa.assistant.core.shell.PhonePowers.helperAlive(ctx)) {
             scope.launch {
                 PaLive.start("On a call for you", "${action.contactName}: ${action.brief}")
-                val o = try { PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language) } finally { PaLive.end() }
+                val o = try { PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language,
+                    com.paa.assistant.core.messaging.ContactResolver.firstName(action.contactName)) } finally { PaLive.end() }
                 notify("AI call to ${action.contactName} " + if (o.success) "✓" else "", o.text)
             }
             return ActionResult(true, "Calling ${action.contactName} — PAA will talk silently (your mic is muted). I'll tell you what was agreed.")

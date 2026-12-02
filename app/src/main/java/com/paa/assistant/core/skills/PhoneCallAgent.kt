@@ -10,6 +10,7 @@ import com.paa.assistant.core.audio.VoskEngine
 import com.paa.assistant.core.hub.HubClient
 import com.paa.assistant.core.shell.PhonePowers
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -31,7 +32,9 @@ import kotlin.math.sqrt
 object PhoneCallAgent {
     private const val RATE = 8000
     private const val FRAME = 320                  // 20 ms of 16-bit PCM
-    private const val SILENCE_END_MS = 700
+    private const val SILENCE_END_MS = 550       // end of their sentence: quicker turn-taking
+    private const val BARGE_IN_MS = 450            // they talk over PA this long → PA stops and listens
+    private const val FILLER_AFTER_MS = 1000L      // the laptop is slower than this → a short "hmm / acha" first
     private const val QUIET_HANGUP_MS = 25_000L
     private const val MAX_CALL_MS = 5 * 60_000
     private const val WAIT_ANSWER_MS = 60_000L
@@ -44,23 +47,33 @@ object PhoneCallAgent {
     /** Speak [text] on the current call (Android's own voice; Hindi voice for Devanagari). */
     suspend fun say(ctx: Context, text: String, to: PhonePowers.To = PhonePowers.To.BOTH) {
         val tts = Tts(ctx, text.any { it in 'ऀ'..'ॿ' })
-        try { speak(tts, text, to) } finally { tts.close() }
+        try {
+            val pcm = tts.synth(text) ?: return
+            PhonePowers.speak(to)?.use { it.write(pcm) }
+            delay(pcm.size * 1000L / (2 * RATE) + 200)
+        } finally { tts.close() }
     }
 
-    suspend fun run(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String): Outcome =
-        try { active = true; runCall(ctx, hub, number, brief, owner, language) } finally { active = false }
+    /** @param contact who PA is calling, by first name ("Naman"), so PA can greet and talk to them by name. */
+    suspend fun run(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String, contact: String = ""): Outcome =
+        try { active = true; runCall(ctx, hub, number, brief, owner, language, contact) } finally { active = false }
 
-    private suspend fun runCall(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String): Outcome =
+    private suspend fun runCall(ctx: Context, hub: HubClient, number: String, brief: String, owner: String, language: String,
+                                contact: String): Outcome =
         withContext(Dispatchers.IO) {
             val hindi = language == "hindi" || language == "hinglish"
             val vosk = VoskEngine(ctx)
             val model: Model = (if (hindi) vosk.loadHindiModel() else null) ?: vosk.loadModel()
                 ?: return@withContext Outcome("The speech model isn't ready, so PAA didn't call.", false)
-            val (id, opening) = hub.agentStart(brief, owner, language).getOrElse {
+            val (id, opening) = hub.agentStart(brief, owner, language, contact).getOrElse {
                 return@withContext Outcome("PAA couldn't reach your laptop's AI, so it didn't call.", false)
             }
             val tts = Tts(ctx, hindi)
             val am = ctx.getSystemService(AudioManager::class.java)
+            // ready before dialing: the greeting plays the moment they say hello, and short fillers cover slow turns
+            val openingPcm = tts.synth(opening)
+            val fillers = (if (hindi) listOf("Acha.", "Haan.", "Theek hai.") else listOf("Okay.", "Mm-hmm.", "Right."))
+                .mapNotNull { tts.synth(it) }
 
             withContext(Dispatchers.Main) {
                 ctx.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -82,16 +95,17 @@ object PhoneCallAgent {
                 PhonePowers.mute(false); tts.close()
                 return@withContext Outcome("PAA powers aren't on, so PAA couldn't talk on the call. Tap the PAA powers tile.", false)
             }
+            var line: Line? = null
             try {
-                val line = Line(audio)
-                // 1) wait for them to answer and say something ("hello?")
-                val greeting = line.utterance(WAIT_ANSWER_MS)
+                line = Line(audio).also { it.start() }
+                // 1) wait for them to answer and say something ("hello?"), then greet at once
+                val greeting = line!!.utterance(WAIT_ANSWER_MS)
                 if (greeting == null || !inCall(am)) return@withContext Outcome("Nobody answered.", false)
-                speak(tts, opening, voiceTo)
-                line.drain()
-                // 2) conversation
+                if (openingPcm != null) play(openingPcm, line, voiceTo) else speak(tts, opening, line, voiceTo)
+                // 2) conversation: PA never stops listening; whatever they say while PA talks is kept for the next turn
                 val t0 = System.currentTimeMillis()
                 var result: JSONObject? = null
+                var turn = 0
                 while (System.currentTimeMillis() - t0 < MAX_CALL_MS && inCall(am)) {
                     var session: com.paa.assistant.core.audio.OnDeviceStt.Session? = null
                     val gain = com.paa.assistant.core.audio.RoomGain()
@@ -108,13 +122,18 @@ object PhoneCallAgent {
                         onFrame = { feed(it) })
                     if (pcm == null) { session?.cancel(); break }
                     val streamed = session?.finish()
-                    val heard = streamed ?: hear(ctx, model, pcm, hindi)
+                    val heard = streamed?.takeIf { it.isNotBlank() } ?: hear(ctx, model, pcm, hindi)
                     if (streamed != null) com.paa.assistant.services.DetectionLog.add("system", "AI call",
                         "turn: ${streamed.split(' ').size} words heard (live, android)")
                     if (heard.isBlank()) continue
-                    val r = hub.agentHear(id, heard).getOrNull() ?: break
+                    // ask the laptop; if it's slow, a short filler so the line isn't dead
+                    val ask = async { hub.agentHear(id, heard).getOrNull() }   // runs while PA decides whether a filler is needed
+                    val r = withTimeoutOrNull(FILLER_AFTER_MS) { ask.await() } ?: run {
+                        if (fillers.isNotEmpty()) play(fillers[turn++ % fillers.size], line, voiceTo)
+                        ask.await()
+                    } ?: break
                     result = r
-                    r.optString("say").takeIf { it.isNotBlank() }?.let { speak(tts, it, voiceTo); line.drain() }
+                    r.optString("say").takeIf { it.isNotBlank() }?.let { speak(tts, it, line, voiceTo) }
                     if (r.optBoolean("done")) break
                 }
                 val outcome = result?.optString("outcome")?.takeIf { it.isNotBlank() && it != "null" }
@@ -122,6 +141,7 @@ object PhoneCallAgent {
                 Outcome(outcome, result?.optBoolean("success") == true)
             } finally {
                 runCatching { audio.close() }
+                runCatching { line?.stop() }
                 if (!earbuds) runCatching { am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, oldVol, 0) }
                 PhonePowers.mute(false)
                 tts.close()
@@ -143,11 +163,29 @@ object PhoneCallAgent {
         runCatching { ctx.getSystemService(android.telecom.TelecomManager::class.java)?.endCall() }
     }
 
-    private suspend fun speak(tts: Tts, text: String, to: PhonePowers.To = PhonePowers.To.BOTH) {
+    private suspend fun speak(tts: Tts, text: String, line: Line, to: PhonePowers.To = PhonePowers.To.BOTH) {
         val pcm = tts.synth(text) ?: return
+        play(pcm, line, to)
+    }
+
+    /** Plays PCM into the call in 100 ms pieces; stops early if they start talking over PA (barge-in). */
+    private suspend fun play(pcm: ByteArray, line: Line, to: PhonePowers.To) {
         val out = PhonePowers.speak(to) ?: return
-        out.use { it.write(pcm) }
-        delay(pcm.size * 1000L / (2 * RATE) + 200)   // let it finish before listening again
+        val chunk = RATE * 2 / 10
+        val started = System.currentTimeMillis()
+        out.use { o ->
+            var i = 0
+            while (i < pcm.size) {
+                val n = minOf(chunk, pcm.size - i)
+                o.write(pcm, i, n); i += n
+                delay(n * 1000L / (2 * RATE))
+                if (System.currentTimeMillis() - started > 600 && line.talkingFor() >= BARGE_IN_MS) {
+                    com.paa.assistant.services.DetectionLog.add("system", "AI call", "they talked over PA: stopped to listen")
+                    return
+                }
+            }
+        }
+        delay(120)
     }
 
     /**
@@ -185,16 +223,39 @@ object PhoneCallAgent {
         return ShortArray(s.size * 2) { i -> val k = i / 2; if (i % 2 == 0 || k + 1 >= s.size) s[k] else ((s[k] + s[k + 1]) / 2).toShort() }
     }
 
-    /** Reads the other side's audio and cuts it into utterances (energy-based). */
+    /**
+     * Reads the other side's audio all the time on its own thread (nothing is dropped while PA talks) and cuts it
+     * into utterances (energy-based). [talkingFor] says how long they've been talking right now (for barge-in).
+     */
     private class Line(private val inp: InputStream) {
-        private val frame = ByteArray(FRAME)
+        private val queue = java.util.concurrent.LinkedBlockingQueue<ByteArray>()
         private val levels = ArrayDeque<Double>()
+        @Volatile private var running = true
+        @Volatile private var voicedSince = 0L
+        private var thread: Thread? = null
 
-        private fun read(): ByteArray? {
-            var got = 0
-            while (got < FRAME) { val n = inp.read(frame, got, FRAME - got); if (n < 0) return null; got += n }
-            return frame
+        fun start() {
+            thread = Thread {
+                val frame = ByteArray(FRAME)
+                while (running) {
+                    var got = 0
+                    while (got < FRAME) { val n = runCatching { inp.read(frame, got, FRAME - got) }.getOrDefault(-1); if (n < 0) { running = false; break }; got += n }
+                    if (!running) break
+                    val f = frame.copyOf()
+                    val lv = rms(f)
+                    synchronized(levels) { levels.addLast(lv); if (levels.size > 500) levels.removeFirst() }
+                    val now = System.currentTimeMillis()
+                    if (voiced(lv)) { if (voicedSince == 0L) voicedSince = now } else voicedSince = 0L
+                    queue.put(f)
+                }
+                queue.put(ByteArray(0))   // end of the call audio
+            }.apply { isDaemon = true; start() }
         }
+
+        fun stop() { running = false }
+
+        /** How long they've been talking without a pause, right now (0 = quiet). */
+        fun talkingFor(): Long = voicedSince.let { if (it == 0L) 0 else System.currentTimeMillis() - it }
 
         private fun rms(f: ByteArray): Double {
             var sum = 0.0
@@ -202,15 +263,13 @@ object PhoneCallAgent {
             return sqrt(sum / (FRAME / 2))
         }
 
-        private fun floor(): Double = levels.sorted().let { if (it.isEmpty()) 50.0 else it[it.size / 5] }
-
-        /** Skip what's buffered (e.g. while PAA was speaking). */
-        fun drain() { while (inp.available() >= FRAME) read() }
+        private fun floor(): Double = synchronized(levels) { levels.sorted().let { if (it.isEmpty()) 50.0 else it[it.size / 5] } }
+        private fun voiced(lv: Double) = lv > maxOf(2.2 * floor(), 90.0)
 
         /**
-         * Next stretch of speech, or null if nothing within [waitMs]. [onStart] fires at the first word (with ~0.3 s of
-         * lead-in), then [onFrame] for every frame while they talk, so speech-to-text can run as they speak.
-         * Sensitive to soft voices: anything clearly above the line's own background counts.
+         * Next stretch of speech, or null if nothing within [waitMs] (or the call audio ended). [onStart] fires at the
+         * first word (with ~0.3 s of lead-in), then [onFrame] for every frame while they talk, so speech-to-text runs
+         * as they speak. Sensitive to soft voices: anything clearly above the line's own background counts.
          */
         fun utterance(waitMs: Long, onStart: (List<ByteArray>) -> Unit = {}, onFrame: (ByteArray) -> Unit = {}): ByteArray? {
             val buf = java.io.ByteArrayOutputStream()
@@ -218,12 +277,16 @@ object PhoneCallAgent {
             val start = System.currentTimeMillis()
             var talking = false; var lastVoice = 0L
             while (true) {
-                val f = read()?.copyOf() ?: return null
-                val lv = rms(f)
-                levels.addLast(lv); if (levels.size > 500) levels.removeFirst()
+                val f = queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS)
                 val now = System.currentTimeMillis()
-                val voiced = lv > maxOf(2.2 * floor(), 90.0)
-                if (voiced) {
+                if (f == null) {
+                    if (!talking && now - start > waitMs) return null
+                    if (talking && now - lastVoice >= SILENCE_END_MS) { val u = buf.toByteArray(); if (u.size > RATE * 2 * 3 / 10) return u; buf.reset(); talking = false }
+                    continue
+                }
+                if (f.isEmpty()) return if (talking && buf.size() > RATE * 2 * 3 / 10) buf.toByteArray() else null
+                val lv = rms(f)
+                if (voiced(lv)) {
                     if (!talking) { talking = true; lead.forEach { buf.write(it) }; onStart(lead.toList()) }
                     lastVoice = now; buf.write(f); onFrame(f)
                 } else if (talking) {
@@ -249,7 +312,7 @@ object PhoneCallAgent {
 
         suspend fun synth(text: String): ByteArray? {
             if (!ready.await()) return null
-            tts.language = if (text.any { it in 'ऀ'..'ॿ' }) java.util.Locale("hi", "IN") else locale
+            tts.language = if (text.any { it in 'ऀ'..'ॿ' }) java.util.Locale("hi", "IN") else java.util.Locale("en", "IN")
             val f = File(ctx.cacheDir, "paa_call_tts.wav")
             val done = CompletableDeferred<Unit>()
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {

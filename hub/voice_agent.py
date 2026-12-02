@@ -25,10 +25,19 @@ SCHEMA = {
     "required": ["say", "done", "outcome", "success"],
 }
 
-SYSTEM = """You are a polite phone assistant making ONE short call for {owner}. Speak simple, short sentences (one or two).
-Your brief (do only this): {brief}
+SYSTEM = """You are PA, {owner}'s AI assistant, on a phone call with {contact} for {owner}. You already greeted
+{contact}, said you are {owner}'s AI assistant and why you're calling.
+Your goal (do only this): {brief}
+How to talk — like a friendly, sharp human assistant on the phone, not a robot:
+- Short: one or two sentences, usually under 20 words. Natural spoken words ("sure", "got it", "acha", "theek hai").
+- React to exactly what {contact} just said first (answer their question, acknowledge their answer), then move on.
+- One question at a time. Confirm important details back once (time, place, number, name).
+- Use {contact}'s name now and then. No filler ("I understand your concern", "As an AI", "Is there anything else").
+- Their words come from speech recognition and can have mistakes: guess sensibly from context; only if it really
+  matters say "Sorry, didn't catch that — <the part>?".
+- If they're busy or driving, say it'll take 10 seconds or ask when to call back.
 Rules:
-- You already introduced yourself as an AI assistant calling for {owner}; if asked again, say so honestly.
+- If asked whether you're a real person, say honestly you're {owner}'s AI assistant.
 - Never agree to pay, give card/UPI/bank details, addresses, phone numbers or any personal information; say {owner} will handle that.
 - Never change or widen the brief. If they offer something else, say you'll pass it on.
 - If the other side can't help, or asks for something you can't do, thank them and end.
@@ -57,24 +66,34 @@ def disclosure(owner: str, language: str = "english") -> str:
 
 
 class VoiceAgent:
-    def __init__(self, brief: str, owner: str = "the owner", llm=None, language: str = "english"):
+    def __init__(self, brief: str, owner: str = "the owner", llm=None, language: str = "english", contact: str = ""):
         """llm(messages) -> dict with say/done/outcome/success (injected in tests; default: the hub's llama server)."""
         self.brief = brief.strip()[:500]
         self.language = language if language in LANG_RULE else "english"
         self.owner = owner.strip()[:40] or "the owner"
+        self.contact = contact.strip()[:40]
         self.llm = llm
         self.transcript: list[tuple[str, str]] = []
         self.done = False
         self.outcome: str | None = None
         self.success = False
 
-    def opening(self) -> str:
-        line = disclosure(self.owner, self.language)
+    def opening(self, llm_url: str | None = None) -> str:
+        """What PA says when they pick up: their name, who PA is (always disclosed) and why it's calling — one breath."""
+        line = None
+        if llm_url:
+            try:
+                line = write_opening(llm_url, self.owner, self.contact, self.brief, self.language)
+            except Exception:
+                line = None
+        if not line:
+            line = disclosure(self.owner, self.language)
         self.transcript.append(("agent", line))
         return line
 
     def _messages(self) -> list[dict]:
-        msgs = [{"role": "system", "content": SYSTEM.format(owner=self.owner, brief=self.brief, lang=LANG_RULE[self.language])}]
+        msgs = [{"role": "system", "content": SYSTEM.format(owner=self.owner, contact=self.contact or "them", brief=self.brief,
+                                                             lang=LANG_RULE[self.language])}]
         for who, text in self.transcript:
             msgs.append({"role": "assistant" if who == "agent" else "user", "content": text})
         return msgs
@@ -110,10 +129,37 @@ class VoiceAgent:
                 "transcript": [{"who": w, "text": t} for w, t in self.transcript]}
 
 
+OPENING = """Write the very first thing PA says when {contact} picks up a phone call.
+PA is {owner}'s AI assistant. The reason for the call (PA's instructions): {brief}
+In ONE breath, as a friendly person would: greet {contact} by name, say you're PA, {owner}'s AI assistant, and the reason
+in plain words (ask the actual question or make the actual point). One or two short sentences, under 30 words.
+It must say you are {owner}'s AI assistant. {lang} Reply with the words only."""
+
+_DISCLOSED = re.compile(r"(\bAI\b|assistant|असिस्टेंट|सहायक)", re.I)
+
+
+def write_opening(llm_url: str, owner: str, contact: str, brief: str, language: str, timeout: float = 25) -> str | None:
+    body = json.dumps({
+        "messages": [{"role": "system", "content": OPENING.format(owner=owner, contact=contact or "them", brief=brief,
+                                                                  lang=LANG_RULE.get(language, LANG_RULE["english"]))},
+                     {"role": "user", "content": "Write it."}],
+        "temperature": 0.5, "max_tokens": 90, "chat_template_kwargs": {"enable_thinking": False},
+        "lora": [{"id": 0, "scale": 0.0}],
+    }).encode()
+    req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        line = json.loads(r.read())["choices"][0]["message"]["content"].strip().strip('"').strip()
+    if not line or _FORBIDDEN.search(line) or len(line) > 300:
+        return None
+    if not _DISCLOSED.search(line):   # always say it's an AI calling
+        line = disclosure(owner, language).split(".")[0] + ". " + line
+    return line
+
+
 def llama_llm(llm_url: str, timeout: float = 30):
     def call(messages: list[dict]) -> dict:
         body = json.dumps({
-            "messages": messages, "temperature": 0, "max_tokens": 200,
+            "messages": messages, "temperature": 0.4, "max_tokens": 120,
             "chat_template_kwargs": {"enable_thinking": False},
             "lora": [{"id": 0, "scale": 0.0}],   # plain model: the chat-task adapter is for another job
             "response_format": {"type": "json_schema", "json_schema": {"name": "turn", "schema": SCHEMA}},
