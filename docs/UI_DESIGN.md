@@ -77,7 +77,7 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
   - the Money total counts up in about 300 ms;
   - list items animate in and out (a finished task folds away);
   - the live card expands in and out.
-- **Logo:** a woman in profile (left) and PA's own robot head (right, one antenna with an orange tip) joined by one cream ribbon that grows from her shoulders and crosses in the middle. An orange spark (AI) sits in the right loop, orange threads (chats and calls) run behind, and a small orange shield with a chat bubble stands for privacy, on emerald `#0F4A38`. The threads are on the background layer; there is a monochrome version.
+- **Logo:** the owner's own illustration: a woman in profile and PA's robot head joined by a cream ribbon, with an orange spark, orange threads and a shield with a chat bubble. The robot is replaced by PA's own head (one antenna with an orange tip), and the green is darkened to emerald `#041A12`. It ships as PNG mipmaps with a monochrome layer generated from the cream and orange parts.
 - With **Less motion** on, there are no springs, only fades, and the voice line becomes a static level bar.
 
 ## 5. Screens
