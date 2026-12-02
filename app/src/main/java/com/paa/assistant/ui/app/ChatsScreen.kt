@@ -64,31 +64,80 @@ import javax.inject.Inject
 /** One chat on the phone (from the encrypted chat_history table). */
 data class ChatSummary(val key: String, val app: String, val name: String, val last: String, val at: Long, val group: Boolean, val paReply: String?, val paAt: Long?)
 
+/** One line of what PA saw in a chat, already attributed. */
+data class SeenLine(val who: Who, val name: String, val text: String, val at: Long)
+enum class Who { THEM, YOU, PA }
+
 @HiltViewModel
 class ChatsViewModel @Inject constructor(private val history: ChatHistoryDao) : ViewModel() {
     val chats = MutableStateFlow<List<ChatSummary>>(emptyList())
+    private var byChat: Map<String, List<SeenLine>> = emptyMap()
 
     fun refresh() = viewModelScope.launch {
         val from = System.currentTimeMillis() - 4 * 86_400_000L
-        val lines = withContext(Dispatchers.IO) { runCatching { history.since(from, 3000) }.getOrDefault(emptyList()) }
-        // PA's own replies, from the reply log: source "→ <chat>"
+        val rows = withContext(Dispatchers.IO) { runCatching { history.since(from, 4000) }.getOrDefault(emptyList()) }
+        // one chat per app + cleaned name: "Rohan" and "Rohan (2 messages)" are the same chat
         val replies = DetectionLog.entries.value.filter { it.source.startsWith("→ ") && it.result.startsWith("📤") }
             .groupBy { norm(it.source.removePrefix("→ ")) }.mapValues { (_, v) -> v.maxBy { it.time } }
-        chats.value = lines.groupBy { it.chatKey }.map { (key, ls) ->
-            val newest = ls.maxBy { it.createdAt }
-            val name = key.substringAfter("|")
-            val r = replies[norm(name)]
-            ChatSummary(key, key.substringBefore("|"), name, newest.line, newest.createdAt, newest.isGroup, r?.snippet, r?.time)
-        }.sortedByDescending { maxOf(it.at, it.paAt ?: 0) }
+        val groups = rows.groupBy { r -> r.chatKey.substringBefore("|") + "|" + norm(r.chatKey.substringAfter("|")) }
+        val lines = HashMap<String, List<SeenLine>>()
+        chats.value = groups.map { (key, rs) ->
+            val name = rs.maxBy { it.createdAt }.chatKey.substringAfter("|").let { WhatsAppSender.cleanTitle(it) }
+            val group = rs.any { it.isGroup }
+            val seen = attribute(rs.sortedBy { it.createdAt }, name, group)
+            lines[key] = seen
+            val last = seen.lastOrNull()
+            // PA's replies from before they were saved in the history: from PA's reply log
+            val logged = replies[norm(name)]
+            val lastPa = seen.lastOrNull { it.who == Who.PA } ?: logged?.let { SeenLine(Who.PA, "PA", it.snippet.removePrefix("🤖").trim(), it.time) }
+            ChatSummary(key, key.substringBefore("|").lowercase(), name, last?.let { (if (it.who == Who.THEM && !group) "" else it.name + ": ") + it.text } ?: "",
+                last?.at ?: 0L, group, lastPa?.text, lastPa?.at)
+        }.sortedByDescending { it.at }
+        byChat = lines
     }
 
-    suspend fun thread(key: String): List<String> = withContext(Dispatchers.IO) { runCatching { history.recent(key, 40).reversed() }.getOrDefault(emptyList()) }
+    fun thread(key: String): List<SeenLine> = byChat[key].orEmpty().takeLast(60)
 
     private fun memId(c: ChatSummary) = ChatMemory.id(if (c.group) "grp" else "g", WhatsAppSender.cleanTitle(c.name))
     suspend fun memory(ctx: Context, c: ChatSummary): String = ChatMemory.brief(ctx, memId(c), 0)
     fun forget(ctx: Context, c: ChatSummary) = ChatMemory.writeText(ctx, memId(c), null)
 
-    companion object { fun norm(s: String) = WhatsAppSender.cleanTitle(s).lowercase().filter { it.isLetterOrDigit() } }
+    companion object {
+        fun norm(s: String) = WhatsAppSender.cleanTitle(s).lowercase().filter { it.isLetterOrDigit() }
+
+        /**
+         * "Name: text" lines → who said it. PA's replies go out from the owner's account, so "You: 🤖 …" is PA.
+         * In a group, a line saved under the group's own name had no readable sender. The same message seen twice
+         * (notification and screen) within 3 minutes is shown once.
+         */
+        fun attribute(rows: List<com.paa.assistant.data.models.ChatLineEntity>, chat: String, group: Boolean): List<SeenLine> {
+            val out = ArrayList<SeenLine>()
+            for (r in rows) {
+                val l = r.line
+                val rawWho = l.substringBefore(": ", "").trim()
+                val text = (if (rawWho.isEmpty()) l else l.substringAfter(": ")).trim()
+                if (text.isEmpty()) continue
+                val pa = rawWho.equals("PA", true) || rawWho.equals("PAA", true) || text.startsWith("🤖")
+                val who = when {
+                    pa -> Who.PA
+                    rawWho.equals("You", true) || rawWho.equals("Me", true) -> Who.YOU
+                    else -> Who.THEM
+                }
+                val name = when (who) {
+                    Who.PA -> "PA"; Who.YOU -> "You"
+                    else -> when {
+                        rawWho.isEmpty() -> if (group) "Someone" else chat
+                        group && norm(rawWho) == norm(chat) -> "Someone"
+                        else -> WhatsAppSender.cleanTitle(rawWho)
+                    }
+                }
+                val clean = text.removePrefix("🤖").trim().removePrefix("PA:").trim()
+                val dup = out.any { it.who == who && it.text == clean && kotlin.math.abs(it.at - r.createdAt) < 3 * 60_000L }
+                if (!dup) out += SeenLine(who, name, clean, r.createdAt)
+            }
+            return out
+        }
+    }
 }
 
 private val hma = SimpleDateFormat("h:mm a", Locale.ENGLISH)
@@ -164,9 +213,9 @@ private fun ChatRow(c: ChatSummary, paLine: Boolean, onClick: () -> Unit) {
 fun ChatDetailScreen(c: ChatSummary, onBack: () -> Unit, vm: ChatsViewModel = hiltViewModel()) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var lines by remember { mutableStateOf<List<SeenLine>>(emptyList()) }
     var memory by remember { mutableStateOf("") }
-    LaunchedEffect(c.key) { lines = vm.thread(c.key); memory = vm.memory(ctx, c) }
+    LaunchedEffect(c.key) { if (vm.chats.value.isEmpty()) vm.refresh().join(); lines = vm.thread(c.key); memory = vm.memory(ctx, c) }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,19 +238,26 @@ fun ChatDetailScreen(c: ChatSummary, onBack: () -> Unit, vm: ChatsViewModel = hi
                         style = Paa.T15.copy(color = if (memory.isBlank()) Paa.Text2 else Paa.Text))
                 }
             }
-            items(lines) { l ->
-                val who = l.substringBefore(": ", "")
-                val text = l.substringAfter(": ", l)
-                val pa = who.equals("PA", true) || who.equals("PAA", true) || who.startsWith("🤖")
-                val me = who.equals("You", true) || who.equals("Me", true)
-                Box(Modifier.fillMaxWidth(), contentAlignment = if (pa || me) Alignment.CenterEnd else Alignment.CenterStart) {
+            item {
+                Text("What PA saw here", style = Paa.T17, modifier = Modifier.padding(top = 6.dp))
+                Text("Only messages that reached PA through notifications or the open chat, from the last 4 days. The full chat is in WhatsApp.",
+                    style = Paa.T13, modifier = Modifier.padding(bottom = 8.dp))
+                if (lines.isEmpty()) Text("Nothing yet.", style = Paa.T15.copy(color = Paa.Text2))
+            }
+            items(lines.size) { i ->
+                val l = lines[i]
+                val mine = l.who != Who.THEM
+                Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(
-                        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp)).background(if (pa) Paa.Raised2 else if (me) Paa.Raised else Paa.Surface)
+                        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(14.dp))
+                            .background(when (l.who) { Who.PA -> Paa.Raised2; Who.YOU -> Paa.Raised; Who.THEM -> Paa.Surface })
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
-                        if (pa) Text("PA · auto reply", style = Paa.T13.copy(color = Paa.Accent))
-                        else if (c.group && who.isNotBlank() && !me) Text(who, style = Paa.T13)
-                        Text(text, style = Paa.T15)
+                        Text(
+                            when (l.who) { Who.PA -> "PA · auto reply"; Who.YOU -> "You"; Who.THEM -> l.name } + " · " + shortTime(l.at),
+                            style = Paa.T13.copy(color = if (l.who == Who.PA) Paa.Accent else Paa.Text2)
+                        )
+                        Text(l.text, style = Paa.T15)
                     }
                 }
             }

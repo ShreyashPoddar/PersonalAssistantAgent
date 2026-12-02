@@ -126,6 +126,10 @@ class GuestChat @Inject constructor(
                 }
             DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
             if (ok) synchronized(recent) { sentTexts.addLast(reply.trim()); while (sentTexts.size > 20) sentTexts.removeFirst() }
+            // PA's reply belongs in the chat's history too (shown as PA in the app, and context for the next message)
+            if (ok && pkg == "com.whatsapp") runCatching {
+                history.insert(com.paa.assistant.data.models.ChatLineEntity(chatKey = "WHATSAPP|$chat", line = "PA: ${reply.removePrefix("🤖").trim().take(214)}", isGroup = sender != chat))
+            }
             return ok
         }
         val owner = ownerChat(ctx)
