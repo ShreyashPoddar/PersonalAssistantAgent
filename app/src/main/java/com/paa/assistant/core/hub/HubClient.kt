@@ -266,6 +266,11 @@ class HubClient(private val pairing: HubPairing) {
         call("/shop/order", JSONObject().put("app", app).put("total", total), readTimeoutMs = 200_000).getString("text")
     }
 
+    /** Power-button hold with the phone unlocked: the laptop finds the task(s) in the screen text. */
+    suspend fun screenTask(screen: String, app: String, now: String, owner: String): Result<JSONObject> = runCatching {
+        call("/screen_task", JSONObject().put("screen", screen.take(7000)).put("app", app).put("now", now).put("owner", owner), readTimeoutMs = 70_000)
+    }
+
     suspend fun extract(prompt: String): Result<String> = runCatching {
         call("/extract", JSONObject().put("prompt", prompt), readTimeoutMs = 30_000).getString("output")
     }

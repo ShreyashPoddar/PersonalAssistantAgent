@@ -127,6 +127,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Power-button hold with the phone unlocked: read the screen, schedule the task -->
+        <activity
+            android:name=".ui.overlay.ScreenTaskActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PAA.Overlay"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleTask" />
+
         <!-- ====== VOICE INTERACTION SERVICE (replaces Google Assistant role) ====== -->
         <service
             android:name=".services.AssistantVoiceService"

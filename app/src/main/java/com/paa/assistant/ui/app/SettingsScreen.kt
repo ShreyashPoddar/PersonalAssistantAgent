@@ -169,6 +169,10 @@ fun SettingsScreen(nav: NavHostController, vm: MainViewModel = hiltViewModel()) 
     var paaNum by remember { mutableStateOf(GuestChat.paaNumber(ctx)) }
     var ownerChat by remember { mutableStateOf(GuestChat.ownerChat(ctx)) }
     var gate by remember { mutableStateOf(vm.taskGateOn()) }
+    var readScreen by remember { mutableStateOf(com.paa.assistant.services.ScreenText.enabled(ctx)) }
+    val isAssistant = remember(tick) {
+        Build.VERSION.SDK_INT >= 29 && ctx.getSystemService(android.app.role.RoleManager::class.java)?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) == true
+    }
     var editMe by remember { mutableStateOf(false) }
     var editReg by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -190,7 +194,14 @@ fun SettingsScreen(nav: NavHostController, vm: MainViewModel = hiltViewModel()) 
                 pill = on
             }
         }
-        NavRow("Voice lock", "Only your voice can give PA orders", value = if (vm.voiceLockOn()) "On" else "Off", last = true) { nav.navigate("set/voice") }
+        NavRow("Voice lock", "Only your voice can give PA orders", value = if (vm.voiceLockOn()) "On" else "Off") { nav.navigate("set/voice") }
+        SwitchRow("Hold power to read the screen", "Unlocked: PA finds the task on screen and schedules it. Locked: PA listens.", readScreen) {
+            readScreen = it; com.paa.assistant.services.ScreenText.setEnabled(ctx, it)
+        }
+        NavRow("Power button opens PA", if (isAssistant) "PA is your digital assistant" else "Make PA the digital assistant app, with “Use text from screen” on",
+            value = if (isAssistant) null else "Set up", last = true) {
+            ctx.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
 
         SectionLabel("Replies")
         SwitchRow("Answer messages that start with “PA”", "On WhatsApp. PA never shares anything about you, only whether you're busy.", paTrigger) {

@@ -162,6 +162,17 @@ The plate sits 8 px from the screen edges with radius 24, and the app behind it 
    - buttons **Add it / Not now** and a mic for a follow-up.
    - The hint reads "Keep talking to follow up, or swipe down to close".
 
+### Hold power (screen task)
+- **Phone locked or screen off:** holding power opens the Oyee PA listener over the lock screen.
+- **Phone unlocked:** PA reads the app on screen (Android's assist text; password fields and password apps are skipped, and nothing is stored) and the laptop AI finds the task(s). If the laptop is away, the phone's model is used instead.
+- **What gets scheduled:** each task gets a title, a date and time, an urgency (Urgent / normal / low) and whether it needs an alarm. Tasks without an alarm get a notification only.
+- **The card:**
+  - "Reading your screen · in {app}", then "Added to Today";
+  - each task shows its time · urgency · alarm, with **No alarm / Use an alarm** and **Undo**, then **Done**;
+  - when nothing is found: the reason, plus **Talk to PA instead**.
+- **Settings:** "Hold power to read the screen" (on/off), and "Power button opens PA" (status, plus a link to the digital assistant setting).
+- **Banking mode:** if screen reading is off, holding power opens the listener instead.
+
 ### PA on a call (In-call)
 - The callee in 40 and the goal line with a timer.
 - A live transcript: PA, Shop, PA, with the last words PA hasn't finished saying faded.

@@ -82,10 +82,12 @@ object ReminderNotifier {
         val isDue = kind == ReminderScheduler.KIND_DUE || isCatchUp
         // Outside 7 AM–7 PM nothing rings: silent notification only
         val quiet = !ReminderScheduler.isRingTime()
+        // Tasks marked "no alarm" (e.g. from a power-button screen read) get a heads-up, never a ringing alarm
+        val noAlarm = TaskAlarm.noAlarm(context, taskId)
         val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(due))
         val channel = when {
             quiet -> CHANNEL_QUIET
-            isDue -> CHANNEL_DUE
+            isDue && !noAlarm -> CHANNEL_DUE
             else -> CHANNEL_EARLY
         }
 
@@ -127,14 +129,14 @@ object ReminderNotifier {
         }
 
         if (quiet) builder.setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true)
-        if (isDue && !quiet) {
+        if (isDue && !quiet && !noAlarm) {
             // Pops over the lock screen like an alarm clock
             builder.setFullScreenIntent(openApp(context, taskId), true)
         }
 
         val notification = builder.build()
         // DUE alerts keep ringing until you tap Done, Snooze or open it (only inside the ringing window)
-        if (isDue && !quiet) notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        if (isDue && !quiet && !noAlarm) notification.flags = notification.flags or Notification.FLAG_INSISTENT
 
         context.getSystemService(NotificationManager::class.java).notify(notificationId(taskId), notification)
     }
