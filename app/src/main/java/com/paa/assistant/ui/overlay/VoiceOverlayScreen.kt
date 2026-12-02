@@ -1,39 +1,74 @@
 package com.paa.assistant.ui.overlay
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.MicOff
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Keyboard
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.paa.assistant.ui.app.Chip
+import com.paa.assistant.ui.app.PrimaryButton
+import com.paa.assistant.ui.app.SecondaryButton
+import com.paa.assistant.ui.theme.Paa
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * VoiceOverlayScreen — the PAA voice assistant UI.
- *
- * Design:
- *  - Dark translucent background with purple/violet gradient
- *  - Animated pulsing rings around the mic button while listening
- *  - Live partial transcription text shown as user speaks
- *  - PAA response card displayed below
- *  - Fallback text input so user can type or speak
- *  - Tap anywhere on background to dismiss
+ * "Oyee PA" listener (docs/UI_DESIGN.md §5): a plate over the current app.
+ * States: listening (live words + voice line), thinking, answer, confirm (Send / Cancel).
  */
 @Composable
 fun VoiceOverlayScreen(
@@ -41,282 +76,178 @@ fun VoiceOverlayScreen(
     onRequestMicPermission: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(uiState.close) { if (uiState.close) onDismiss() }
-    var typedQuery by remember { mutableStateOf("") }
+    val ui by viewModel.uiState.collectAsStateWithLifecycle()
+    val level by viewModel.micLevel.collectAsStateWithLifecycle()
+    LaunchedEffect(ui.close) { if (ui.close) onDismiss() }
+    var typing by remember { mutableStateOf(false) }
+    var typed by remember { mutableStateOf("") }
+    val view = androidx.compose.ui.platform.LocalView.current
+    val ok = android.os.Build.VERSION.SDK_INT >= 30
+    LaunchedEffect(ui.responseText) {
+        if (ui.responseText.isNotBlank()) view.performHapticFeedback(if (ok) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+    LaunchedEffect(ui.state) {
+        if (ui.state == AssistantState.ERROR) view.performHapticFeedback(if (ok) android.view.HapticFeedbackConstants.REJECT else android.view.HapticFeedbackConstants.LONG_PRESS)
+    }
 
-    val bgGradient = Brush.radialGradient(
-        colors = listOf(
-            Color(0xFF1A0A3D),
-            Color(0xFF0D0D1A)
-        )
-    )
+    val listening = ui.state == AssistantState.LISTENING
+    val status = when (ui.state) {
+        AssistantState.LISTENING -> "Listening"
+        AssistantState.PROCESSING -> "Thinking"
+        AssistantState.SPEAKING -> "Speaking"
+        AssistantState.ERROR -> "Didn't work"
+        AssistantState.IDLE -> if (ui.responseText.isNotBlank()) "Answer" else "Ready"
+    }
+    val words = ui.partialText.ifBlank { ui.finalUserText }
+    val hasAnswer = ui.responseText.isNotBlank() || ui.pendingSend != null
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgGradient)
-            .clickable { onDismiss() },
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
-        // ── MAIN PANEL ─────────────────────────────────────────────────────────
         Column(
-            modifier = Modifier
+            Modifier
+                .navigationBarsPadding().imePadding()
+                .padding(8.dp)
                 .fillMaxWidth()
-                .background(
-                    color = Color(0xFF1A1A2E).copy(alpha = 0.98f),
-                    shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
-                )
-                .padding(horizontal = 24.dp, vertical = 20.dp)
-                .clickable { /* consume click, don't dismiss */ }
-                .navigationBarsPadding()
-                .imePadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .clip(RoundedCornerShape(24.dp))
+                .background(Paa.Plate)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
+                .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 14.dp)
+                .animateContentSize(tween(250)),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // ── DRAG HANDLE ───────────────────────────────────────────────────
-            Box(
-                modifier = Modifier
-                    .width(40.dp)
-                    .height(4.dp)
-                    .background(Color(0xFF475569), RoundedCornerShape(2.dp))
-            )
-            Spacer(Modifier.height(16.dp))
+            Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Paa.SwitchOff))
 
-            // ── STATE LABEL ───────────────────────────────────────────────────
-            val stateLabel = when (uiState.state) {
-                AssistantState.IDLE -> if (uiState.responseText.isNotBlank()) "Reply shown below" else "Tap mic to speak"
-                AssistantState.LISTENING -> "Listening..."
-                AssistantState.PROCESSING -> "Thinking..."
-                AssistantState.SPEAKING -> "PAA is speaking"
-                AssistantState.ERROR -> "Notice"
+            // status
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (listening) Paa.Accent else Paa.Text3))
+                Text(status, style = Paa.T15.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                Text("EN · हिं", style = Paa.T13, modifier = Modifier.border(1.dp, Paa.ChipLine, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
             }
-            Text(
-                text = stateLabel,
-                color = Color(0xFF94A3B8),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
 
-            Spacer(Modifier.height(20.dp))
-
-            // ── ANIMATED PULSING MIC BUTTON ───────────────────────────────────
-            PulsingMicButton(
-                isListening = uiState.state == AssistantState.LISTENING,
-                isProcessing = uiState.state == AssistantState.PROCESSING,
-                onClick = {
-                    if (uiState.state == AssistantState.LISTENING) viewModel.commitCurrentSpeech()
-                    else viewModel.startListening()
+            Column(Modifier.verticalScroll(rememberScrollState()).weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // what you said (or a hint)
+                when {
+                    words.isNotBlank() && hasAnswer -> Text(words, style = Paa.T15.copy(color = Paa.Text2))
+                    words.isNotBlank() -> Text(words, style = Paa.T28.copy(fontWeight = FontWeight.Medium))
+                    !hasAnswer && ui.state != AssistantState.PROCESSING ->
+                        Text("Say something like “remind me at 9 to call Mom”", style = Paa.T21.copy(color = Paa.Text3, fontWeight = FontWeight.Medium))
                 }
-            )
 
-            Spacer(Modifier.height(20.dp))
+                if (ui.state == AssistantState.PROCESSING) Text("Working on it…", style = Paa.T15.copy(color = Paa.Text2))
 
-            // ── LIVE TRANSCRIPTION TEXT ───────────────────────────────────────
-            val displayText = when {
-                uiState.partialText.isNotBlank() -> uiState.partialText
-                uiState.finalUserText.isNotBlank() -> uiState.finalUserText
-                else -> ""
-            }
-            if (displayText.isNotBlank()) {
-                Text(
-                    text = "\"$displayText\"",
-                    color = Color(0xFFE2E8F0),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-            }
+                if (ui.responseText.isNotBlank()) Text(ui.responseText, style = Paa.T21.copy(fontWeight = FontWeight.Medium, lineHeight = 28.sp))
 
-            // ── PAA RESPONSE CARD ─────────────────────────────────────────────
-            if (uiState.responseText.isNotBlank()) {
-                ResponseCard(text = uiState.responseText)
-            }
-            // A message waiting for OK: nothing is sent until the owner taps Send
-            uiState.pendingSend?.let { p ->
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button(onClick = { viewModel.confirmSend() }) { Text("📤 Send to ${p.contact.name}") }
-                    OutlinedButton(onClick = { viewModel.cancelSend() }) { Text("Cancel") }
-                }
-                p.alternatives.forEach { alt ->
-                    TextButton(onClick = { viewModel.confirmSend(alt) }) { Text("Send to ${alt.name} instead") }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-
-            // ── ERROR OR STATUS HINT ───────────────────────────────────────────
-            if (uiState.errorMessage.isNotBlank()) {
-                val isFatal = uiState.state == AssistantState.ERROR
-                Text(
-                    text = uiState.errorMessage,
-                    color = if (isFatal) Color(0xFFEF4444) else Color(0xFF94A3B8),
-                    fontSize = 13.sp,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(8.dp))
-                if (uiState.errorMessage.contains("permission", ignoreCase = true)) {
-                    Button(
-                        onClick = onRequestMicPermission,
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED))
+                // confirm: nothing is sent until the owner taps Send
+                ui.pendingSend?.let { p ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paa.Raised)
+                            .border(1.dp, Paa.ChipLine, RoundedCornerShape(14.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Grant Mic Permission")
+                        Text("PA wants to send this to ${p.contact.name}" + if (p.sms) " by SMS" else "", style = Paa.T13)
+                        Text(p.text, style = Paa.T17.copy(fontWeight = FontWeight.Normal))
+                        p.alternatives.forEach { alt ->
+                            Text("Send to ${alt.name} instead", style = Paa.T15.copy(color = Paa.Accent),
+                                modifier = Modifier.clickable { viewModel.confirmSend(alt) }.padding(vertical = 6.dp))
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+
+                if (ui.errorMessage.isNotBlank()) {
+                    Text(ui.errorMessage, style = Paa.T15.copy(color = if (ui.state == AssistantState.ERROR) Paa.DangerText else Paa.Text2))
+                    if (ui.errorMessage.contains("permission", ignoreCase = true)) SecondaryButton("Allow microphone", onRequestMicPermission)
+                }
             }
 
-            // ── FALLBACK TYPE BAR ─────────────────────────────────────────────
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = Color(0xFF262640),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+            VoiceLine(listening, level, Modifier.fillMaxWidth().height(36.dp))
+
+            // shortcuts before you've said anything
+            if (!hasAnswer && words.isBlank() && !typing) {
+                Text("Or tap one", style = Paa.T13)
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("What's next today?" to "what is my next task", "Spent today?" to "how much did I spend today",
+                        "Who called me?" to "who called me").forEach { (label, cmd) ->
+                        Chip(label, { viewModel.processCommand(cmd) })
+                    }
+                }
+            }
+
+            if (typing) {
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Paa.Raised), verticalAlignment = Alignment.CenterVertically) {
+                    val send = { if (typed.isNotBlank()) { viewModel.processCommand(typed); typed = ""; typing = false } }
                     TextField(
-                        value = typedQuery,
-                        onValueChange = { typedQuery = it },
-                        placeholder = { Text("Or type command...", color = Color(0xFF94A3B8), fontSize = 13.sp) },
-                        modifier = Modifier.weight(1f),
+                        typed, { typed = it }, Modifier.weight(1f), singleLine = true, textStyle = Paa.T17.copy(fontWeight = FontWeight.Normal),
+                        placeholder = { Text("Ask PA or add a task", style = Paa.T17.copy(color = Paa.Text3, fontWeight = FontWeight.Normal)) },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
                         colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedTextColor = Color(0xFFE2E8F0),
-                            unfocusedTextColor = Color(0xFFE2E8F0),
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        ),
-                        singleLine = true
-                    )
-                    IconButton(
-                        onClick = {
-                            if (typedQuery.isNotBlank()) {
-                                viewModel.processCommand(typedQuery)
-                                typedQuery = ""
-                            }
-                        },
-                        enabled = typedQuery.isNotBlank()
-                    ) {
-                        Icon(
-                            Icons.Default.Send,
-                            contentDescription = "Send",
-                            tint = if (typedQuery.isNotBlank()) Color(0xFF7C3AED) else Color(0xFF64748B)
+                            focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                            cursorColor = Paa.Accent, focusedTextColor = Paa.Text, unfocusedTextColor = Paa.Text
                         )
-                    }
+                    )
+                    IconSquare(Icons.AutoMirrored.Outlined.Send, "Send", enabled = typed.isNotBlank()) { send() }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // ── CLOSE BUTTON ──────────────────────────────────────────────────
-            TextButton(onClick = onDismiss) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = Color(0xFF64748B))
-                Spacer(Modifier.width(4.dp))
-                Text("Close", color = Color(0xFF64748B), fontSize = 13.sp)
+            // actions
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                when {
+                    ui.pendingSend != null -> {
+                        PrimaryButton("Send", { viewModel.confirmSend() }, Modifier.weight(1f))
+                        SecondaryButton("Cancel", { viewModel.cancelSend() }, Modifier.height(48.dp))
+                    }
+                    else -> {
+                        IconSquare(if (typing) Icons.Outlined.Mic else Icons.Outlined.Keyboard, if (typing) "Talk instead" else "Type instead") {
+                            typing = !typing; if (typing) viewModel.stopListening()
+                        }
+                        when {
+                            listening -> PrimaryButton("Done talking", { viewModel.commitCurrentSpeech() }, Modifier.weight(1f))
+                            ui.state == AssistantState.PROCESSING -> SecondaryButton("Thinking…", {}, Modifier.weight(1f).height(48.dp))
+                            else -> PrimaryButton(if (hasAnswer) "Ask again" else "Talk", { typing = false; viewModel.startListening() }, Modifier.weight(1f))
+                        }
+                    }
+                }
+                IconSquare(Icons.Outlined.Close, "Close", onClick = onDismiss)
             }
         }
     }
 }
 
 @Composable
-private fun PulsingMicButton(
-    isListening: Boolean,
-    isProcessing: Boolean,
-    onClick: () -> Unit
-) {
-    val accentColor = Color(0xFF7C3AED)
-    val processingColor = Color(0xFF0EA5E9)
-
-    // Animated pulse for listening state
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isListening) 1.25f else 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700, easing = EaseInOut),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-    val ringAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.6f,
-        targetValue = if (isListening) 0.0f else 0.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(700),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "ring_alpha"
-    )
-
-    Box(contentAlignment = Alignment.Center) {
-        // Outer pulse ring
-        if (isListening) {
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .scale(pulseScale)
-                    .background(accentColor.copy(alpha = ringAlpha), CircleShape)
-            )
-        }
-
-        // Main mic button
-        val buttonColor = when {
-            isListening -> accentColor
-            isProcessing -> processingColor
-            else -> Color(0xFF2D2D4E)
-        }
-        val icon = if (isListening) Icons.Default.MicOff else Icons.Default.Mic
-
-        Box(
-            modifier = Modifier
-                .size(76.dp)
-                .background(buttonColor, CircleShape)
-                .clickable { onClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            if (isProcessing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = if (isListening) "Stop listening" else "Start listening",
-                    tint = Color.White,
-                    modifier = Modifier.size(34.dp)
-                )
-            }
-        }
-    }
+private fun IconSquare(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(Paa.Raised2)
+            .clickable(enabled = enabled, onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, null, tint = if (enabled) Paa.Text else Paa.Text3, modifier = Modifier.size(22.dp)) }
 }
 
+/** Voice line: follows the real mic level while listening, flat otherwise. Not an orb. */
 @Composable
-private fun ResponseCard(text: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF26184C)
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Text(text = "🤖", fontSize = 20.sp)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = text,
-                color = Color(0xFFE2E8F0),
-                fontSize = 14.sp,
-                lineHeight = 20.sp
-            )
+private fun VoiceLine(active: Boolean, level: Float, modifier: Modifier) {
+    val amp by animateFloatAsState(if (active) 0.15f + level * 0.85f else 0f, tween(120), label = "amp")
+    var phase by remember { mutableStateOf(0f) }
+    LaunchedEffect(active) {
+        while (active) { androidx.compose.runtime.withFrameMillis { phase = (it % 100_000L) / 1000f } }
+    }
+    Canvas(modifier) {
+        val w = size.width; val mid = size.height / 2; val h = size.height / 2.2f
+        if (amp < 0.01f) {
+            drawLine(Paa.SwitchOff, Offset(0f, mid), Offset(w, mid), strokeWidth = 2.dp.toPx())
+            return@Canvas
         }
+        val path = Path()
+        val steps = 80
+        for (i in 0..steps) {
+            val x = w * i / steps
+            val env = sin(PI * i / steps).toFloat()          // quiet at the edges
+            val y = mid + h * amp * env * sin(i * 0.55f + phase * 9f).toFloat() * (0.6f + 0.4f * sin(i * 0.17f - phase * 4f).toFloat())
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        drawPath(path, Paa.Accent, style = Stroke(2.25.dp.toPx()))
     }
 }

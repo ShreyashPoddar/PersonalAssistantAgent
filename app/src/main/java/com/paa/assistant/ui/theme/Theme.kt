@@ -6,11 +6,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import com.paa.assistant.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 /** Design tokens from docs/UI_DESIGN.md ("Midnight Emerald", extreme shades). Flat: no glows or gradients. */
+@OptIn(ExperimentalTextApi::class)
 object Paa {
     val Bg = Color(0xFF020D09)
     val Deepest = Color(0xFF000604)
@@ -35,19 +40,25 @@ object Paa {
     val Danger = Color(0xFFC9473A)
     val DangerText = Color(0xFFE58A7B)
 
-    /** Anek Latin/Devanagari go here once the font files are bundled; system sans until then. */
-    val Font: FontFamily = FontFamily.SansSerif
+    /** Anek Devanagari (OFL): one file for English, Hindi and ₹, with weight and width axes. */
+    private fun anek(w: Int, width: Float) = Font(
+        R.font.anek, weight = FontWeight(w),
+        variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.width(width))
+    )
+    val Font: FontFamily = FontFamily(listOf(400, 500, 600, 700).map { anek(it, 100f) })
+    /** Condensed cut for big times and money. */
+    val Condensed: FontFamily = FontFamily(listOf(500, 600, 700).map { anek(it, 75f) })
 
     val T13 = TextStyle(fontFamily = Font, fontSize = 13.sp, lineHeight = 18.sp, color = Text2)
     val T15 = TextStyle(fontFamily = Font, fontSize = 15.sp, lineHeight = 21.sp, color = Text)
     val T17 = TextStyle(fontFamily = Font, fontSize = 17.sp, lineHeight = 23.sp, color = Text, fontWeight = FontWeight.SemiBold)
     val T21 = TextStyle(fontFamily = Font, fontSize = 21.sp, lineHeight = 25.sp, color = Text, fontWeight = FontWeight.SemiBold)
     val T28 = TextStyle(fontFamily = Font, fontSize = 28.sp, lineHeight = 32.sp, color = Text, fontWeight = FontWeight.SemiBold)
-    val H1 = TextStyle(fontFamily = Font, fontSize = 40.sp, lineHeight = 42.sp, color = Text, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
+    val H1 = TextStyle(fontFamily = Condensed, fontSize = 40.sp, lineHeight = 42.sp, color = Text, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp)
     /** Big times and money: tight and tabular. */
     fun hero(size: Int) = TextStyle(
-        fontFamily = Font, fontSize = size.sp, lineHeight = (size * 0.95).sp, color = Text,
-        fontWeight = FontWeight.SemiBold, letterSpacing = (-size / 40f).sp, fontFeatureSettings = "tnum"
+        fontFamily = Condensed, fontSize = size.sp, lineHeight = (size * 0.95).sp, color = Text,
+        fontWeight = FontWeight.SemiBold, letterSpacing = (-size / 60f).sp, fontFeatureSettings = "tnum"
     )
 }
 

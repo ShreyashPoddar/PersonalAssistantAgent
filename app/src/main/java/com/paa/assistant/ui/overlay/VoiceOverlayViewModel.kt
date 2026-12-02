@@ -96,6 +96,7 @@ class VoiceOverlayViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(VoiceUiState())
     val uiState: StateFlow<VoiceUiState> = _uiState.asStateFlow()
+    val micLevel: StateFlow<Float> get() = speechManager.level
 
     init {
         // Each popup gets a fresh chance at Android's recognizer (one earlier error shouldn't stick)

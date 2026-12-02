@@ -50,6 +50,9 @@ class SpeechManager @Inject constructor(
     // ── SPEECH RECOGNIZER ─────────────────────────────────────────────────────
     private var recognizer: SpeechRecognizer? = null
     private val _speechEvents = Channel<SpeechEvent>(Channel.BUFFERED)
+    private val _level = kotlinx.coroutines.flow.MutableStateFlow(0f)
+    /** Mic loudness 0..1 while listening, for the listener's voice line. */
+    val level: kotlinx.coroutines.flow.StateFlow<Float> = _level
     val speechEvents: Flow<SpeechEvent> = _speechEvents.receiveAsFlow()
     private var lastRecognizedText: String = ""
     private var isListening = false
@@ -204,7 +207,7 @@ class SpeechManager @Inject constructor(
                 cancelFallbackCommit()
             }
 
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { _level.value = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f) }
 
             override fun onBufferReceived(buffer: ByteArray?) {}
 
