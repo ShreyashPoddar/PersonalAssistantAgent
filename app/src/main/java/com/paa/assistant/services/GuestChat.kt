@@ -167,7 +167,7 @@ class GuestChat @Inject constructor(
         // the real chat (the owner's own lines too), so the laptop can tell "talking to PA" from "talking to the owner"
         val chatRecent = runCatching { history.recent("WHATSAPP|$chat", 12).reversed() }.getOrDefault(emptyList())
         val fromHub = hub?.guest(ownerName, com.paa.assistant.core.messaging.ContactResolver.firstName(sender), q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null,
-            chatRecent)?.getOrNull()
+            chatRecent, savedAs = if (isGroup) "" else WhatsAppSender.cleanTitle(sender))?.getOrNull()
         if (fromHub?.toOwner == true) { stepBack(chat, "they're talking to you, not PA"); return }
         // laptop away: only the plain name check ("Riya, …" to an owner called Riya) can tell
         if (fromHub == null && !isGroup && continuing && !MENTION.containsMatchIn(text) && addressesOwner(text)) {

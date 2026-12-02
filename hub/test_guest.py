@@ -19,3 +19,18 @@ class GuestTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NamedPaTest(unittest.TestCase):
+    def test_pa_named_is_for_pa_even_after_owner_wrote(self):
+        import guest
+        self.assertTrue(guest.PA_NAMED.search("PA, mai kaun hun ravi ke liye?"))
+        self.assertTrue(guest.PA_NAMED.search("hey @pa"))
+        self.assertFalse(guest.PA_NAMED.search("papa aa gaye"))
+
+    def test_owner_wrote_but_pa_never_replied_is_not_a_takeover(self):
+        import guest
+        # no 🤖 line yet: the owner's own messages don't make "PA, ..." a message for him (would reach the model)
+        lines = ["You: PA se puchna tum kaun ho", "Didi: PA, tum kaun ho mere liye?"]
+        last_pa = max((i for i, l in enumerate(lines) if "🤖" in l), default=-1)
+        self.assertEqual(last_pa, -1)

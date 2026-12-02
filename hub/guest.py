@@ -57,7 +57,8 @@ Rules:
   {owner} himself wrote (lines marked "{owner} (owner)"), or talk to him personally as they did before PA joined
   ("you said you'd send it", "bro you there?" right after {owner} wrote). false if they are talking to you (PA),
   replying to your last message, or asking about {owner} ("is {owner} free?", "tell him..."). When unsure and
-  they were just chatting with you, false. If true: reply = "" and for_pa = false — {owner} will answer himself.
+  they were just chatting with you, false. A message that names you ("PA, ...", "@PA") is for you: to_owner=false.
+  If true: reply = "" and for_pa = false — {owner} will answer himself.
 - urgent: true only if they need {owner} RIGHT NOW: an emergency, accident, health or safety issue, someone
   stuck or in trouble, or something that will be lost in minutes ("it's urgent, call me", "need you asap",
   "exam hall mein ho kya, admit card..."). false for normal requests, "reply when free", plans for later, jokes.
@@ -69,6 +70,8 @@ Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ..., "for_owner": ...,
 # Never let these out, whatever the model wrote
 _TECH = re.compile(r"\b(gemma|llama|gpt|openai|gemini|claude|anthropic|mistral|qwen|hugging ?face|llm|language model|"
                    r"localhost|self-hosted|hosted on|hosting|tailscale|system prompt|fine-?tun\w*|lora)\b", re.I)
+# "PA, …", "@PA", "hey PA": the message names PA, so it is for PA whatever else the chat looks like
+PA_NAMED = re.compile(r"(?<![\w@])@?paa?\b", re.I)
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
 
 
@@ -77,7 +80,7 @@ LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the lapto
 
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
           status: str | None = None, continuing: bool = False, private_notes: str = "", group_notes: str = "",
-          group: str = "", chat_recent: list[str] | None = None) -> dict:
+          group: str = "", chat_recent: list[str] | None = None, saved_as: str = "") -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
@@ -86,6 +89,11 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     notes, recent = compact.split_history(history)
     sys_text = SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
                              status=(status or "unknown — say you'll let him know")[:80])
+    if saved_as and not group:
+        sys_text += (f"\n\n{owner} saved {guest or 'them'} in his contacts as \"{saved_as[:40]}\". That tells you who they are "
+                     f"to him (\"Di\"/\"Didi\" = his elder sister, \"Bhai\"/\"Bhaiya\" = his brother, \"Mom\"/\"Mummy\", "
+                     "\"Papa\", a college or class name = a classmate, \"Sir\"/\"Ma'am\" = a teacher). If they ask who they are "
+                     f"to {owner}, answer warmly with just the relationship (\"Aap uski badi behen ho!\") — never mention contacts or how he saved them; if it doesn't say, say he'll tell them himself. Never guess more.")
     if group:
         sys_text += (f"\n\nThis is the WhatsApp group \"{group[:40]}\"; {guest[:40] or 'a member'} wrote the new message and "
                      "everyone in the group will read your reply. Address them by name.")
@@ -106,7 +114,7 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
         # the owner wrote after PA's last message: he has taken over, so this message is for him
         last_pa = max((i for i, l in enumerate(lines) if "🤖" in l), default=-1)
         last_owner = max((i for i, l in enumerate(lines) if l.startswith("You:") and "🤖" not in l), default=-1)
-        if last_owner > last_pa:
+        if last_pa >= 0 and last_owner > last_pa and not PA_NAMED.search(text):
             return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False, "to_owner": True}
         sys_text += ("\n\nThe last messages of this WhatsApp chat, oldest first (lines marked \"(owner)\" are "
                      f"{owner or 'the owner'} himself; lines with 🤖 are yours):\n" +
