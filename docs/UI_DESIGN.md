@@ -77,7 +77,7 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
   - the Money total counts up in about 300 ms;
   - list items animate in and out (a finished task folds away);
   - the live card expands in and out.
-- **Logo:** the Hindi letter प ("pa") in cream with an orange headline (the "now" line), on emerald. There's a monochrome version for themed icons.
+- **Logo:** a cream infinity ribbon joining you (a person, left) and PA (an orange spark, right), with orange threads for your chats and calls and a small orange shield with a chat bubble for privacy, on emerald `#0F4A38`. The threads sit on the background layer; there is a monochrome version for themed icons.
 - With **Less motion** on, there are no springs, only fades, and the voice line becomes a static level bar.
 
 ## 5. Screens
