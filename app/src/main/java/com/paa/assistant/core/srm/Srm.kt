@@ -35,7 +35,7 @@ import java.util.Locale
  * SRM Academia → the owner's timetable, attendance, marks and exams.
  *
  * The owner signs in themselves in [SrmLoginActivity] (PAA never sees or stores the password). The session lives in
- * this app's private WebView cookie store and never leaves the phone. Every 6 h the phone fetches four Academia pages
+ * this app's private WebView cookie store and never leaves the phone. Every hour the phone fetches four Academia pages
  * with that session, the laptop turns them into tidy data (hub/srm.py), and the result is kept here, encrypted with
  * the Keystore key. Exams become tasks with alarms; low attendance and new marks give one notification each.
  */
@@ -50,7 +50,8 @@ object Srm {
 
     data class Class(val start: String, val end: String, val code: String, val title: String, val room: String,
                      val faculty: String, val lab: Boolean)
-    data class Day(val dayOrder: Int?, val holiday: Boolean, val event: String)
+    /** [noClasses]: no classes that day whatever the day order says (holiday, or before/after the semester's classes); [why] says which. */
+    data class Day(val dayOrder: Int?, val holiday: Boolean, val event: String, val noClasses: Boolean = false, val why: String = "")
 
     @EntryPoint @InstallIn(SingletonComponent::class)
     interface Deps { fun tasks(): TaskRepository }
@@ -78,7 +79,8 @@ object Srm {
     fun isoOf(t: Long): String = iso.format(Date(t))
 
     fun day(ctx: Context, date: String): Day? = data(ctx)?.optJSONObject("days")?.optJSONObject(date)?.let {
-        Day(if (it.isNull("day_order")) null else it.optInt("day_order"), it.optBoolean("holiday"), it.optString("event"))
+        Day(if (it.isNull("day_order")) null else it.optInt("day_order"), it.optBoolean("holiday"), it.optString("event"),
+            it.optBoolean("no_classes", it.isNull("day_order")), it.optString("why"))
     }
 
     fun classes(ctx: Context, date: String): List<Class> {
@@ -106,7 +108,7 @@ object Srm {
             sb.append(d).append(": ")
             when {
                 day == null -> sb.append("no planner entry")
-                day.holiday -> sb.append("holiday").append(if (day.event.isNotBlank()) " (${day.event})" else "")
+                day.noClasses -> sb.append("no classes: ").append(day.why.ifBlank { day.event.ifBlank { "holiday" } })
                 else -> sb.append("day order ${day.dayOrder}").append(if (day.event.isNotBlank()) ", ${day.event}" else "").append(": ")
                     .append(cl.joinToString("; ") { "${it.start}-${it.end} ${it.title} (${it.code}) in ${it.room}" })
             }
@@ -129,11 +131,19 @@ object Srm {
                 } + "\n")
             }
         }
-        o.optJSONArray("exams")?.let { e ->
-            sb.append("Exam dates from the academic planner:\n")
-            for (i in 0 until e.length()) e.getJSONObject(i).let { if (it.optString("date") >= isoOf(now)) sb.append("- ${it.optString("date")}: ${it.optString("what")}\n") }
+        o.optJSONObject("term")?.let { tm ->
+            val from = tm.optString("classes_from").takeIf { it.isNotBlank() && it != "null" } ?: "unknown"
+            val until = tm.optString("classes_until").takeIf { it.isNotBlank() && it != "null" } ?: "unknown"
+            sb.append("This semester's classes: from $from until $until" +
+                (tm.optString("end_event").takeIf { it.isNotBlank() }?.let { " (calendar says: \"$it\")" } ?: "") +
+                ". Outside that there are no classes, whatever day order the calendar prints.\n")
         }
-        return sb.toString().take(6000)
+        o.optJSONArray("events")?.let { e ->
+            sb.append("Academic calendar, every event from today on (exams, holidays, deadlines):\n")
+            val today = isoOf(now)
+            for (i in 0 until e.length()) e.getJSONObject(i).let { if (it.optString("date") >= today) sb.append("- ${it.optString("date")}: ${it.optString("what")}\n") }
+        }
+        return sb.toString().take(9000)
     }
 
     // ── sync ──

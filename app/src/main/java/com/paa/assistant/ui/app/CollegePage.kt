@@ -65,7 +65,7 @@ fun CollegePage(onBack: () -> Unit) {
                         note != null -> note!!
                         synced > 0 -> "Updated " + SimpleDateFormat("EEE d MMM, h:mm a", Locale.ENGLISH).format(Date(synced)) + (err?.let { " · last try: $it" } ?: "")
                         err != null -> err
-                        else -> "Updates every 6 hours"
+                        else -> "Updates every hour"
                     }, style = Paa.T13)
                 }
             }
@@ -91,10 +91,19 @@ fun CollegePage(onBack: () -> Unit) {
             if (data != null) {
                 val today = Srm.isoOf(System.currentTimeMillis())
                 val day = Srm.day(ctx, today)
-                SectionLabel("Today" + (day?.dayOrder?.let { " · day order $it" } ?: if (day?.holiday == true) " · holiday" else ""))
+                SectionLabel("Today" + (if (day?.noClasses == true) " · no classes" else day?.dayOrder?.let { " · day order $it" } ?: ""))
                 val cl = Srm.classes(ctx, today)
                 if (day?.event?.isNotBlank() == true) Text(day.event, style = Paa.T15.copy(color = Paa.Accent), modifier = Modifier.padding(bottom = 6.dp))
-                if (cl.isEmpty()) Text(if (day == null) "Not in the academic planner." else "No classes.", style = Paa.T15.copy(color = Paa.Text2))
+                if (cl.isEmpty()) Text(when {
+                    day == null -> "Not in the academic planner."
+                    day.noClasses && day.why.isNotBlank() -> day.why.replaceFirstChar { it.uppercase() } + "."
+                    else -> "No classes."
+                }, style = Paa.T15.copy(color = Paa.Text2))
+                data.optJSONObject("term")?.let { tm ->
+                    val until = tm.optString("classes_until").takeIf { it.isNotBlank() && it != "null" }
+                    if (until != null) Text((if (until < today) "Classes ended on " else "Classes run until ") + nice(until) +
+                        (tm.optString("end_event").takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""), style = Paa.T13, modifier = Modifier.padding(top = 6.dp))
+                }
                 cl.forEachIndexed { i, c ->
                     PaaRow(last = i == cl.lastIndex) {
                         Text("${c.start}\n${c.end}", style = Paa.T13, modifier = Modifier.width(56.dp))
@@ -154,6 +163,18 @@ fun CollegePage(onBack: () -> Unit) {
                         }
                     }
                 }
+                data.optJSONArray("events")?.let { e ->
+                    val up = (0 until e.length()).map { e.getJSONObject(it) }.filter { it.optString("date") >= today }
+                    if (up.isNotEmpty()) {
+                        SectionLabel("Academic calendar")
+                        up.take(40).forEachIndexed { i, o ->
+                            PaaRow(last = i == minOf(up.size, 40) - 1) {
+                                Text(nice(o.optString("date")), style = Paa.T13, modifier = Modifier.width(88.dp))
+                                Text(o.optString("what"), style = Paa.T15, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
                 data.optJSONArray("missing")?.takeIf { it.length() > 0 }?.let { mi ->
                     Text("Couldn't read: " + (0 until mi.length()).joinToString { mi.getString(it) } + ". SRM may have renamed that page.",
                         style = Paa.T13, modifier = Modifier.padding(top = 12.dp))
@@ -172,5 +193,9 @@ fun CollegePage(onBack: () -> Unit) {
         dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel", style = Paa.T15.copy(color = Paa.Text2)) } }
     )
 }
+
+private fun nice(iso: String) = runCatching {
+    SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso)!!)
+}.getOrDefault(iso)
 
 private fun fmt(d: Double) = if (d % 1.0 == 0.0) d.toInt().toString() else "%.1f".format(d)

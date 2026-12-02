@@ -107,8 +107,8 @@ class PAAApplication : Application(), Configuration.Provider {
         // SRM Academia: timetable, attendance, marks, exams (no-op until the owner signs in on the College page)
         workManager.enqueueUniquePeriodicWork(
             "paa_srm_sync",
-            ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<com.paa.assistant.core.srm.SrmSyncWorker>(6, TimeUnit.HOURS)
+            ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<com.paa.assistant.core.srm.SrmSyncWorker>(1, TimeUnit.HOURS)
                 .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()).build()
         )
 

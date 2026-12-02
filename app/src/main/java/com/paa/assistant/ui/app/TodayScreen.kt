@@ -141,8 +141,11 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
                         Text(dayLine.format(Date(now)) + when {
-                            srmDay?.dayOrder != null -> " · Day order ${srmDay.dayOrder}"
-                            srmDay?.holiday == true -> " · " + srmDay.event.ifBlank { "Holiday" }
+                            srmDay == null -> ""
+                            srmDay.noClasses && srmDay.why.startsWith("classes are over") -> " · Classes over for the semester"
+                            srmDay.noClasses && srmDay.why.startsWith("classes haven't") -> " · Classes not started yet"
+                            srmDay.noClasses -> " · No classes" + (srmDay.event.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "")
+                            srmDay.dayOrder != null -> " · Day order ${srmDay.dayOrder}"
                             else -> ""
                         }, style = Paa.T13)
                         Text(buildAnnotatedString {

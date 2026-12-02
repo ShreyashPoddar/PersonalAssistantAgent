@@ -89,6 +89,27 @@ class SrmTest(unittest.TestCase):
         self.assertEqual(b["exams"], [{"date": "2026-12-03", "what": "CLA-1 Exam"}])
         self.assertEqual(b["missing"], [])
 
+    def test_term_end(self):
+        def day(o, ev=""): return {"weekday": "", "day_order": o, "event": ev, "holiday": o is None}
+        days = {"2026-07-10": day(1, "Commencement of classes"), "2026-07-09": day(None),
+                "2026-09-20": day(2, "CLA-2 Exam"), "2026-10-05": day(3, "Diwali holiday"),
+                "2026-11-14": day(4, "Last working day"), "2026-11-16": day(5), "2026-11-25": day(1, "End Semester Theory Examination begins"),
+                "2026-12-20": day(2, "End of the semester")}
+        r = srm.term(days)
+        self.assertEqual((r["classes_from"], r["classes_until"]), ("2026-07-10", "2026-11-14"))
+        self.assertTrue(days["2026-11-16"]["no_classes"])          # a day order is printed, but classes are over
+        self.assertIn("over for the semester", days["2026-11-16"]["why"])
+        self.assertTrue(days["2026-07-09"]["no_classes"])
+        self.assertTrue(days["2026-10-05"]["no_classes"])          # holiday even with a day order
+        self.assertNotIn("no_classes", days["2026-09-20"])         # CLA day still has classes
+        self.assertNotIn("no_classes", days["2026-11-14"])
+
+    def test_term_from_exams_only(self):
+        def day(o, ev=""): return {"weekday": "", "day_order": o, "event": ev, "holiday": o is None}
+        days = {"2026-11-20": day(1), "2026-11-23": day(2, "Commencement of End Semester Examinations")}
+        self.assertEqual(srm.term(days)["classes_until"], "2026-11-22")
+        self.assertTrue(days["2026-11-23"]["no_classes"])
+
 
 if __name__ == "__main__":
     unittest.main()

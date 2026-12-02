@@ -174,7 +174,8 @@ def parse_planner(raw: str) -> dict:
                 iso = _dt.date(y, mo, int(dn)).isoformat()
             except ValueError:
                 continue
-            order = int(do) if re.fullmatch(r"[1-9]", do) else None
+            dm = re.fullmatch(r"(?:do|day\s*order)?\s*-?\s*([1-9])", do, re.I)
+            order = int(dm.group(1)) if dm else None
             days[iso] = {"weekday": wd, "day_order": order, "event": ev if ev and ev != "-" else "", "holiday": order is None}
     return {"days": days}
 
@@ -231,6 +232,53 @@ def parse_attendance(raw: str) -> dict:
     return {"attendance": att, "marks": marks}
 
 
+# ── when classes run this semester ──
+# Strong: "Last working day", "Last instructional day", "Classes end on" → classes run through that day.
+LAST_DAY = re.compile(r"last\s*(working|instructional|teaching|class\w*)\s*day|last\s*day\s*(of|for)\s*(the\s*)?(class|instruction|teaching)\w*|"
+                      r"(class\w*|instruction|teaching)\s*(end|ends|concludes?|closes?|completion)|end\s*of\s*(class\w*|instruction|teaching)", re.I)
+# Weaker: end-semester exams start → classes stop the day before; "semester ends" → that day.
+EXAMS_START = re.compile(r"(end\s*-?\s*sem\w*|university)\s*(theory\s*|practical\s*)?(exam\w*)|"
+                         r"commencement\s*of\s*(the\s*)?(end\s*-?\s*sem\w*\s*)?(theory\s*|practical\s*)?exam\w*", re.I)
+SEM_END = re.compile(r"semester\s*ends?|end\s*of\s*(the\s*)?semester", re.I)
+FIRST_DAY = re.compile(r"(commencement|start|beginning|re-?open\w*)\s*(of\s*)?(the\s*)?(class\w*|instruction|semester|academic)|"
+                       r"class\w*\s*(begin|start|commence|re-?open)\w*|first\s*(working|instructional)\s*day", re.I)
+NO_CLASS_DAY = re.compile(r"\b(holiday|vacation|no\s*class\w*|break|leave|bandh|closed)\b", re.I)
+
+
+def _day_before(iso: str) -> str:
+    return (_dt.date.fromisoformat(iso) - _dt.timedelta(days=1)).isoformat()
+
+
+def term(days: dict) -> dict:
+    """Reads the planner's events for when this semester's classes start and end. Every date outside that window,
+    and any day the calendar calls a holiday/vacation, is marked no_classes (with why), whatever day order it prints."""
+    first = why_start = ""
+    strong, weak = [], []
+    for iso in sorted(days):
+        ev = days[iso]["event"]
+        if not ev:
+            continue
+        if FIRST_DAY.search(ev) and not first:
+            first, why_start = iso, ev
+        if LAST_DAY.search(ev):
+            strong.append((iso, ev))
+        elif EXAMS_START.search(ev) and not re.search(r"\b(cla|ct|cycle|unit|internal|model|mid)\b", ev, re.I):
+            weak.append((_day_before(iso), ev))
+        elif SEM_END.search(ev):
+            weak.append((iso, ev))
+    last, why_end = (min(strong) if strong else min(weak) if weak else ("", ""))
+    for iso, d in days.items():
+        if first and iso < first:
+            d["no_classes"], d["why"] = True, "classes haven't started yet (" + why_start + ")"
+        elif last and iso > last:
+            d["no_classes"], d["why"] = True, "classes are over for the semester (" + why_end + ")"
+        elif d["event"] and NO_CLASS_DAY.search(d["event"]):
+            d["no_classes"], d["why"] = True, d["event"]
+        elif d["day_order"] is None:
+            d["no_classes"], d["why"] = True, d["event"] or "no day order (holiday)"
+    return {"classes_from": first or None, "classes_until": last or None, "start_event": why_start, "end_event": why_end}
+
+
 # ── everything together ──
 def _gap(a: str, b: str) -> int:
     try:
@@ -242,7 +290,7 @@ def _gap(a: str, b: str) -> int:
 def build(pages: dict[str, str], today: str = "") -> dict:
     """pages: {page name: raw response}. Returns the normalized academic picture, with the day-by-day schedule
     already worked out (date → classes with times and rooms) so the phone only has to look it up."""
-    out = {"profile": {}, "courses": [], "attendance": [], "marks": [], "days": {}, "schedule": {}, "exams": [],
+    out = {"profile": {}, "courses": [], "attendance": [], "marks": [], "days": {}, "schedule": {}, "exams": [], "events": [], "term": {},
            "missing": []}
     tt = next((v for k, v in pages.items() if k.startswith("My_Time_Table")), None)
     if tt:
@@ -265,6 +313,7 @@ def build(pages: dict[str, str], today: str = "") -> dict:
     if not plan:
         out["missing"].append("planner")
     out["days"] = plan
+    out["term"] = term(plan)
     at = next((v for k, v in pages.items() if k.startswith("My_Attendance")), None)
     if at:
         out.update(parse_attendance(at))
@@ -277,7 +326,7 @@ def build(pages: dict[str, str], today: str = "") -> dict:
             by_slot.setdefault(s, c)
     if uni:
         for iso, d in plan.items():
-            if not d["day_order"]:
+            if not d["day_order"] or d.get("no_classes"):
                 continue
             classes = []
             for hour, slots in sorted(uni["grid"].get(str(d["day_order"]), {}).items(), key=lambda x: int(x[0])):
@@ -296,6 +345,8 @@ def build(pages: dict[str, str], today: str = "") -> dict:
                         break
             out["schedule"][iso] = classes
     for iso, d in sorted(plan.items()):
-        if d["event"] and EXAM.search(d["event"]):
-            out["exams"].append({"date": iso, "what": d["event"]})
+        if d["event"]:
+            out["events"].append({"date": iso, "what": d["event"]})
+            if EXAM.search(d["event"]):
+                out["exams"].append({"date": iso, "what": d["event"]})
     return out
