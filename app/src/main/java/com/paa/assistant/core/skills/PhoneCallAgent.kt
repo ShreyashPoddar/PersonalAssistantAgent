@@ -32,9 +32,9 @@ import kotlin.math.sqrt
 object PhoneCallAgent {
     private const val RATE = 8000
     private const val FRAME = 320                  // 20 ms of 16-bit PCM
-    private const val SILENCE_END_MS = 550       // end of their sentence: quicker turn-taking
+    private const val SILENCE_END_MS = 500       // end of their sentence: quicker turn-taking
     private const val BARGE_IN_MS = 450            // they talk over PA this long → PA stops and listens
-    private const val FILLER_AFTER_MS = 1000L      // the laptop is slower than this → a short "hmm / acha" first
+    private const val FILLER_AFTER_MS = 600L       // the laptop is slower than this → a short "hmm / acha" first
     private const val QUIET_HANGUP_MS = 25_000L
     private const val MAX_CALL_MS = 5 * 60_000
     private const val WAIT_ANSWER_MS = 60_000L
@@ -245,7 +245,8 @@ object PhoneCallAgent {
                     val lv = rms(f)
                     synchronized(levels) { levels.addLast(lv); if (levels.size > 500) levels.removeFirst() }
                     val now = System.currentTimeMillis()
-                    if (voiced(lv)) { if (voicedSince == 0L) voicedSince = now } else voicedSince = 0L
+                    // barge-in uses the STRICT level, so PA doesn't stop talking over faint line noise or its own echo
+                    if (voicedStrong(lv)) { if (voicedSince == 0L) voicedSince = now } else voicedSince = 0L
                     queue.put(f)
                 }
                 queue.put(ByteArray(0))   // end of the call audio
@@ -264,7 +265,10 @@ object PhoneCallAgent {
         }
 
         private fun floor(): Double = synchronized(levels) { levels.sorted().let { if (it.isEmpty()) 50.0 else it[it.size / 5] } }
-        private fun voiced(lv: Double) = lv > maxOf(2.2 * floor(), 90.0)
+        // capture: loose, so soft/dim voices are still picked up (the recognizer discards anything that isn't speech)
+        private fun voiced(lv: Double) = lv > maxOf(1.7 * floor(), 55.0)
+        // barge-in: strict, only a clearly-talking voice makes PA stop and listen
+        private fun voicedStrong(lv: Double) = lv > maxOf(2.5 * floor(), 115.0)
 
         /**
          * Next stretch of speech, or null if nothing within [waitMs] (or the call audio ended). [onStart] fires at the

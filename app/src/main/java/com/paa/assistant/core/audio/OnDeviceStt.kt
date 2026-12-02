@@ -111,11 +111,12 @@ object OnDeviceStt {
 
         suspend fun finish(): String? {
             if (open) withContext(Dispatchers.IO) {
-                runCatching { out.write(ByteArray(16000 * 2 * 3 / 10)) }   // 0.3 s of silence: they stopped
+                runCatching { out.write(ByteArray(16000 * 2 * 15 / 100)) }   // 0.15 s of silence: they stopped (less lag)
                 runCatching { out.close() }
             }
             open = false
-            val r = withTimeoutOrNull(4_000) { done.await() } ?: partial()
+            // the words are already in from streaming; wait only briefly for the final, else use the live partial
+            val r = withTimeoutOrNull(1_600) { done.await() } ?: partial()
             runCatching { pipe[0].close() }
             withContext(Dispatchers.Main) { runCatching { sr.destroy() } }
             return r?.trim()?.takeIf { it.isNotEmpty() }

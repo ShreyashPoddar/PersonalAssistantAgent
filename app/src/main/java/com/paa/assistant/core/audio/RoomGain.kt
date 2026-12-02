@@ -7,7 +7,7 @@ import kotlin.math.sqrt
  * microphone is very quiet. Speech peaks are pulled up to [target]; background hiss is never lifted above [maxNoise]
  * (so silence stays silence); the gain moves slowly (no pumping between words).
  */
-class RoomGain(private val target: Double = 3000.0, private val maxGain: Double = 30.0, private val maxNoise: Double = 300.0) {
+class RoomGain(private val target: Double = 3400.0, private val maxGain: Double = 42.0, private val maxNoise: Double = 650.0) {
     var gain = 1.0; private set
     private var speech = 0.0       // recent loud level (decays slowly)
     private var noise = -1.0       // background level (follows the quiet chunks)
