@@ -72,7 +72,7 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly
         private val ASK_END = Regex("\\s+(?:kitne ka hai|kitna hai|ka rate|ka price|kahan sasta hai|sabse sasta kahan hai|cost|costs|price|prices)$")
         private val CHEAPEST = Regex("^(?:the\\s+)?cheapest\\s+")
         private val HALF = Regex("\\bhalf (?:a )?(kg|kilo|kilogram|litre|liter|l)\\b")
-        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
+        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kilo|kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
         private val BRAND = listOf(
             Regex("\\b([a-z][a-z0-9&']{1,20})\\s+brand(?:\\s+only)?\\b"),   // "aashirvaad brand atta"
             Regex("\\b(?:brand|of brand|from brand)\\s+([a-z][a-z0-9&' ]{1,25}?)(?=\\s*(?:only|,|$|\\d))"),

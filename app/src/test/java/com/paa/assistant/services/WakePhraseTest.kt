@@ -36,6 +36,12 @@ class WakePhraseTest {
         )) assertFalse(s, wakes(s))
     }
 
+    @Test fun `oyee PA said quickly, the final a swallowed`() {
+        assertTrue(wakes("oye:0.46 p:0.96"))                       // the owner's phone, 2 Dec evening
+        assertFalse(wakes("oye:0.46 p:0.60"))                      // unclear p
+        assertFalse(wakes("[unk]:0.90 p:0.96"))                     // "p" alone
+    }
+
     @Test fun `oyee P A spelled as letters`() {
         assertTrue(wakes("[unk]:0.80 oye:0.40 p:0.70 a:0.90"))
         assertTrue(wakes("oh:0.50 p:0.60 a:0.80"))

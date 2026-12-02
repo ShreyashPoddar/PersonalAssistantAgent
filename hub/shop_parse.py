@@ -40,7 +40,8 @@ SYSTEM = """You turn the owner's shopping request (English, Hinglish or Hindi in
 - compare: true if they only ask prices / which is cheapest / how much (kitne ka, kitna, daam, rate, sasta kahan, कितने का, दाम, सबसे सस्ता); false if they want it bought or put in the cart (mangao, mangwa do, le aao, kharid lo, order karo, daal do, add karo, chahiye, मंगाओ, खरीदो).
 - app: zepto, blinkit, instamart (Swiggy Instamart), minutes (Flipkart Minutes), swiggy (Swiggy FOOD, restaurant dishes), zomato (Zomato, restaurant dishes), food (a restaurant dish — biryani, dosa, paneer butter masala, pizza — with no app named, or "swiggy ya zomato": whichever of the two is cheaper), all (every grocery app, or "sab jagah", or no app named while comparing prices), none (buying with no app named).
 - items: each thing to buy. query = the product as an Indian grocery app would name it IN ENGLISH (doodh -> milk, chini/shakkar -> sugar, namak -> salt, lal mirch -> red chilli powder when it is a powder, haldi -> turmeric powder, dhaniya powder -> coriander powder, jeera -> cumin, atta -> atta, chawal -> rice, dal stays dal with its kind (toor dal, moong dal), tel -> oil (sarson ka tel -> mustard oil), makhan -> butter, dahi -> curd, anda -> eggs, pyaz/pyaaz -> onion, aloo -> potato, tamatar -> tomato, safed matar -> white peas, kala chana -> black chana, sabun -> soap). Keep brand words out of query.
-- amount + unit: pack size in g / ml / pc (aadha kilo = 500 g, pav/paav kilo = 250 g, ek kilo = 1000 g, aadha litre = 500 ml, 1 litre = 1000 ml, 6 ande = 6 pc); null if not said.
+- amount + unit: pack size in g / ml / pc. Always convert: 1 kg = ek kilo = 1000 g, 2 kg = 2000 g, 5 kg = 5000 g,
+  aadha kilo = 500 g, pav/paav kilo = 250 g, 1 litre = 1000 ml, aadha litre = 500 ml, 6 ande = 6 pc; null if not said.
 - brand: only if the owner named one (amul, aashirvaad, tata...), else null.
 - count: how many packs (do = 2, teen = 3, char = 4, ek/one = 1); default 1.
 - restaurant: for swiggy, zomato or food only, the restaurant named, else null.
@@ -67,6 +68,41 @@ DISH = re.compile(r"\b(biryani|biriyani|butter masala|tikka masala|masala dosa|d
                   r"fried rice|hakka noodles|manchurian|momos?|pizza|burger|shawarma|kathi roll|(?:egg|paneer|chicken|veg) roll|"
                   r"thali|kebab|tandoori|tikka|pav bhaji|chole bhature|dal makhani|korma|chaap|chowmein|french fries)\b|बिरयानी|डोसा|इडली|नान|पिज़्ज़ा|पिज्जा|बर्गर|मोमो|थाली|पाव भाजी")
 # …unless it's clearly a grocery pack (biryani masala, dosa batter, frozen naan, pizza base)
+# "1 kg", "2 kilo", "1.5 litre", "500 gm": the size the owner actually said. The model's unit list has only g/ml/pc and
+# it sometimes writes "1 kg" as 1 g; the words decide.
+_SAID_SIZE = re.compile(r"(\d+(?:\.\d+)?)\s*(kilograms?|kilos?|kgs?|grams?|gms?|gm|g|litres?|liters?|ltrs?|l|ml)\b", re.I)
+
+
+def said_sizes(text: str) -> list:
+    out = []
+    for n, u in _SAID_SIZE.findall(text or ""):
+        v = float(n); u = u.lower()
+        if u.startswith(("kilo", "kg")):
+            out.append([v * 1000, "g"])
+        elif u.startswith(("gram", "gm")) or u == "g":
+            out.append([v, "g"])
+        elif u.startswith(("litre", "liter", "ltr")) or u == "l":
+            out.append([v * 1000, "ml"])
+        elif u == "ml":
+            out.append([v, "ml"])
+    return out
+
+
+def fix_sizes(items: list, text: str) -> list:
+    """An item whose size is a bare number the owner said in kg/litres (1 g for "1 kg") gets the real size."""
+    said = said_sizes(text)
+    for it in items:
+        s = it.get("size")
+        if not s or not said:
+            continue
+        a, u = s
+        for sa, su in said:
+            if su == u and a * 1000 == sa:
+                it["size"] = [sa, su]
+                break
+    return items
+
+
 GROCERY_WORDS = re.compile(r"\b(masala powder|biryani masala|batter|mix|frozen|base|sauce|premix|ready to cook|instant|packet|pack|kg|gram|grams|g|ml|litre)\b|\d+\s*(g|kg|ml)\b")
 
 
@@ -133,6 +169,9 @@ def parse(llm_url: str, text: str, timeout: float = 40) -> dict | None:
     with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.loads(r.read())["choices"][0]["message"]["content"]
     try:
-        return clean(json.loads(out))
+        res = clean(json.loads(out))
     except ValueError:
         return None
+    if res:
+        fix_sizes(res.get("items") or [], text)
+    return res

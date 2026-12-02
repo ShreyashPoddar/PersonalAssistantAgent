@@ -79,7 +79,7 @@ intents:
 - email: write an email. contact (address or name), body.
 - web_question: general knowledge, news, weather, facts, explanations.
 - other: anything else (app settings, chit-chat with PAA, unclear).
-Shopping items: query = product as an Indian grocery app names it, in English (doodh -> milk, chini -> sugar, lal mirch powder -> red chilli powder, haldi -> turmeric powder, pyaz -> onion, aloo -> potato, anda -> eggs, dahi -> curd, makhan -> butter, safed matar -> white peas, kabuli chana -> kabuli chana); leave out words like "wherever it's cheapest". amount+unit = pack size (aadha kilo = 500 g, pav kilo = 250 g, 1 litre = 1000 ml, 6 ande = 6 pc); brand only if named; count = number of packs (do = 2).
+Shopping items: query = product as an Indian grocery app names it, in English (doodh -> milk, chini -> sugar, lal mirch powder -> red chilli powder, haldi -> turmeric powder, pyaz -> onion, aloo -> potato, anda -> eggs, dahi -> curd, makhan -> butter, safed matar -> white peas, kabuli chana -> kabuli chana); leave out words like "wherever it's cheapest". amount+unit = pack size in g / ml / pc, always converted (1 kg = ek kilo = 1000 g, 2 kg = 2000 g, aadha kilo = 500 g, pav kilo = 250 g, 1 litre = 1000 ml, 6 ande = 6 pc); brand only if named; count = number of packs (do = 2).
 Times: resolve against Now (given) into "YYYY-MM-DD HH:MM" (24 h); "kal" = tomorrow unless clearly past; "subah" morning, "shaam" evening, "raat" night."""
 
 EXAMPLES = [
@@ -186,6 +186,9 @@ def fix(out: dict, text: str) -> dict:
     """Rules where the words are unambiguous: a named shop wins (instamart is never Swiggy food), and a buy verb means
     buy even when it ends in "wherever it's cheapest"."""
     t = text.lower()
+    if out.get("items"):
+        import shop_parse
+        shop_parse.fix_sizes(out["items"], text)
     if out["intent"] in ("shop_buy", "shop_compare", "shop_order_cod"):
         named = next((app for w, app in _NAMED if w in t), None)
         if not named and out["app"] in ("none", "all") and out["intent"] != "shop_order_cod":

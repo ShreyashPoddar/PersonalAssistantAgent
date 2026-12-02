@@ -285,6 +285,7 @@ class WakeListenerService : Service() {
         val (print, frames) = result ?: (null to 0)
         val score = print?.let { VoicePrint.similarity(it, owner) } ?: 0.0
         val needed = VoicePrint.threshold(this)
+        Log.i(TAG, "voice lock: match %.2f, needs %.2f".format(score, needed))   // numbers only
         when {
             print == null || frames < VoicePrint.MIN_FRAMES ->
                 DetectionLog.add("system", "Oyee PA", "🔐 too little speech to check your voice — say \"Oyee PA\" and keep talking")
@@ -536,7 +537,9 @@ class WakeListenerService : Service() {
         private fun isWakeLetters(words: List<Pair<String, Double>>): Boolean = (2 until words.size).any { j ->
             words[j].first == "a" && words[j - 1].first == "p" && words[j - 1].second >= 0.4 &&
                 words[j - 2].first in setOf("oye", "oy", "oi", "o", "oh")
-        }
+        } || (words.size >= 2 && words.last().first == "p" && words.last().second >= 0.85 &&
+            // "Oyee PA" said quickly: the final "a" gets swallowed and the decoder ends on "oye p"
+            words[words.size - 2].first in setOf("oye", "oy", "oi"))
 
         /** "ओये पीए" / "ओये पी ए" (the owner says the letters P-A), or "ओये पा". */
         fun isWakeHindi(words: List<Pair<String, Double>>): Boolean = (1 until words.size).any { j ->
