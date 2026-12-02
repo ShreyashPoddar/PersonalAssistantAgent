@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -36,7 +37,7 @@ import java.util.Locale
 
 /** College: SRM Academia sign-in, and what PA knows from it (today's classes, attendance, marks, exams). */
 @Composable
-fun CollegePage(onBack: () -> Unit) {
+fun CollegePage(onBack: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
@@ -48,13 +49,18 @@ fun CollegePage(onBack: () -> Unit) {
     val signedIn = remember(tick) { Srm.signedIn() }
     val synced = remember(tick) { Srm.lastSync(ctx) }
     val err = remember(tick) { Srm.lastError(ctx) }
+    val sp = remember(tick) { com.paa.assistant.core.srm.StudentPortal.data(ctx) }
+    var spBusy by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        BackRow(onBack)
+        if (onBack != null) BackRow(onBack) else Spacer(Modifier.height(16.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Text("College", style = Paa.H1)
-            Text("SRM Academia: your timetable, attendance, marks and exam dates. You sign in on SRM's own page; PA keeps only the session, on this phone, and never your password.",
-                style = Paa.T15.copy(color = Paa.Text2), modifier = Modifier.padding(top = 6.dp))
+            Text("From SRM Academia and the Student Portal. You sign in on SRM's own pages; PA keeps only the session, on this phone.",
+                style = Paa.T13, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(12.dp))
+            if (data != null || sp != null) Dashboard(ctx, data, sp)
             Spacer(Modifier.height(12.dp))
 
             PaaRow(last = true) {
@@ -76,7 +82,7 @@ fun CollegePage(onBack: () -> Unit) {
                     SecondaryButton("Update now", {
                         busy = true; note = null
                         scope.launch {
-                            note = when (val r = Srm.sync(ctx.applicationContext)) {
+                            note = when (val r = Srm.sync(ctx.applicationContext, force = System.currentTimeMillis() - Srm.lastSync(ctx) > 60_000)) {
                                 Srm.Result.Ok -> null
                                 Srm.Result.SignedOut -> "SRM ended the session: sign in again"
                                 is Srm.Result.Failed -> r.why
@@ -180,6 +186,58 @@ fun CollegePage(onBack: () -> Unit) {
                         style = Paa.T13, modifier = Modifier.padding(top = 12.dp))
                 }
             }
+            // ── Student Portal ──
+            SectionLabel("Student Portal")
+            sp?.optJSONArray("exams")?.let { e ->
+                val todayIso = Srm.isoOf(System.currentTimeMillis())
+                val up = (0 until e.length()).map { e.getJSONObject(it) }.filter { it.optString("date") >= todayIso }
+                if (up.isNotEmpty()) {
+                    Text("Exam schedule", style = Paa.T15.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.padding(bottom = 4.dp))
+                    up.forEachIndexed { i, o ->
+                        PaaRow(last = i == up.lastIndex) {
+                            Text(nice(o.optString("date")) + "\n" + o.optString("time"), style = Paa.T13, modifier = Modifier.width(96.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(o.optString("title").ifBlank { o.optString("what") }, style = Paa.T15)
+                                Text(o.optString("code"), style = Paa.T13)
+                            }
+                        }
+                    }
+                }
+            }
+            sp?.optJSONArray("reports")?.let { r ->
+                for (i in 0 until r.length()) r.getJSONObject(i).let { rep ->
+                    val label = rep.optString("label").ifBlank { rep.optString("name") }
+                    val tabs = rep.optJSONArray("tables") ?: org.json.JSONArray()
+                    val rows = (0 until tabs.length()).sumOf { tabs.getJSONObject(it).optJSONArray("rows")?.length() ?: 0 }
+                    PaaRow(onClick = { open = if (open == label) null else label }, last = i == r.length() - 1) {
+                        Text(label, style = Paa.T15, modifier = Modifier.weight(1f))
+                        Text(if (open == label) "Hide" else "$rows rows", style = Paa.T13)
+                    }
+                    if (open == label) for (j in 0 until tabs.length()) tabs.getJSONObject(j).let { tb ->
+                        val h = tb.optJSONArray("headers") ?: org.json.JSONArray()
+                        val rs = tb.optJSONArray("rows") ?: org.json.JSONArray()
+                        Column(Modifier.padding(vertical = 6.dp).horizontalScroll(rememberScrollState())) {
+                            Text((0 until h.length()).joinToString("  ·  ") { h.getString(it) }, style = Paa.T13.copy(color = Paa.Accent))
+                            for (k in 0 until minOf(rs.length(), 60)) rs.getJSONArray(k).let { row ->
+                                Text((0 until row.length()).joinToString("  ·  ") { row.getString(it) }, style = Paa.T13.copy(color = Paa.Text), modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+            val spAt = com.paa.assistant.core.srm.StudentPortal.lastSync(ctx)
+            Text(if (spAt > 0) "Updated " + SimpleDateFormat("EEE d MMM, h:mm a", Locale.ENGLISH).format(Date(spAt)) + ". The portal ends its session quickly; sign in again when you want fresh results or a new exam schedule."
+                 else "Exam schedule, results and the portal's reports. The portal asks for a captcha, so you sign in yourself.",
+                style = Paa.T13, modifier = Modifier.padding(top = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
+                PrimaryButton(if (sp == null) "Sign in to Student Portal" else "Refresh from Student Portal",
+                    { ctx.startActivity(com.paa.assistant.core.srm.SrmLoginActivity.studentPortal(ctx)) }, Modifier.weight(1f).height(48.dp))
+                if (com.paa.assistant.core.srm.StudentPortal.hasCookie() && sp != null) SecondaryButton(if (spBusy) "…" else "Try now", {
+                    spBusy = true
+                    scope.launch { com.paa.assistant.core.srm.StudentPortal.sync(ctx.applicationContext); spBusy = false; tick++ }
+                }, Modifier.height(48.dp))
+            }
+
             Text("Ask PA: “next class?”, “marks in Signals”, “kitni classes skip kar sakta hu?”", style = Paa.T13, modifier = Modifier.padding(top = 16.dp))
             Spacer(Modifier.height(24.dp))
         }
@@ -192,6 +250,45 @@ fun CollegePage(onBack: () -> Unit) {
         confirmButton = { TextButton(onClick = { Srm.signOut(ctx); confirmOut = false; tick++ }) { Text("Sign out", style = Paa.T15.copy(color = Paa.Accent)) } },
         dismissButton = { TextButton(onClick = { confirmOut = false }) { Text("Cancel", style = Paa.T15.copy(color = Paa.Text2)) } }
     )
+}
+
+/** Three tiles at a glance: next class, next exam, lowest attendance. */
+@Composable
+private fun Dashboard(ctx: android.content.Context, data: org.json.JSONObject?, sp: org.json.JSONObject?) {
+    val now = System.currentTimeMillis()
+    val today = Srm.isoOf(now)
+    var next: Pair<String, String>? = null
+    if (data != null) for (i in 0..14) {
+        val d = Srm.isoOf(now + i * 86_400_000L)
+        val c = Srm.classes(ctx, d).firstOrNull { i > 0 || (Srm.at(d, it.end) ?: 0) > now } ?: continue
+        next = c.title to ((if (i == 0) "Today" else if (i == 1) "Tomorrow" else nice(d)) + ", " + c.start + " · " + c.room)
+        break
+    }
+    val over = data?.optJSONObject("term")?.optString("classes_until")?.takeIf { it.isNotBlank() && it != "null" && it < today }
+    val exams = buildList {
+        sp?.optJSONArray("exams")?.let { e -> for (i in 0 until e.length()) e.getJSONObject(i).let { add(Triple(it.optString("date"), it.optString("title").ifBlank { it.optString("code") }, it.optString("time"))) } }
+        data?.optJSONArray("exams")?.let { e -> for (i in 0 until e.length()) e.getJSONObject(i).let { add(Triple(it.optString("date"), it.optString("what"), "")) } }
+    }.filter { it.first >= today }.sortedBy { it.first }
+    val ex = exams.firstOrNull()
+    val att = data?.optJSONArray("attendance")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) }.minByOrNull { it.optDouble("percent", 100.0) } }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tile("Next class", next?.first ?: if (over != null) "Classes are over" else "None coming up",
+            next?.second ?: over?.let { "Semester classes ended " + nice(it) } ?: "")
+        Tile("Next exam", ex?.second ?: "None scheduled", ex?.let { nice(it.first) + (if (it.third.isNotBlank()) ", " + it.third else "") +
+            (if (exams.size > 1) " · ${exams.size - 1} more" else "") } ?: "Sign in to the Student Portal for the exam schedule", accent = ex != null)
+        if (att != null) Tile("Lowest attendance", att.optString("title").ifBlank { att.optString("code") } + " · " + "%.0f%%".format(att.optDouble("percent", 0.0)),
+            if (att.optDouble("percent", 100.0) < 75) "Attend the next ${att.optInt("must_attend")} to reach 75%" else "Can miss ${att.optInt("can_miss")} more",
+            accent = att.optDouble("percent", 100.0) < 75 || att.optInt("can_miss") == 0)
+    }
+}
+
+@Composable
+private fun Tile(label: String, value: String, sub: String, accent: Boolean = false) {
+    PaaCard {
+        Text(label, style = Paa.T13.copy(color = if (accent) Paa.Accent else Paa.Text3))
+        Text(value, style = Paa.T21)
+        if (sub.isNotBlank()) Text(sub, style = Paa.T13)
+    }
 }
 
 private fun nice(iso: String) = runCatching {

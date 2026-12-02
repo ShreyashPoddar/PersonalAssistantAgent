@@ -164,7 +164,18 @@ object Srm {
                 notifySignedOut(ctx); return@withContext Result.SignedOut
             }
             pages.put("My_Time_Table_2023_24", tt)
-            get("My_Attendance", ua)?.let { pages.put("My_Attendance", it) }
+            // attendance + marks: the page name differs between years, so read the names the portal itself links to
+            val portal = get("", ua, full = SERVICE_URL).orEmpty()
+            val named = Regex("(?:page(?:-embed)?/|#Page:|\")((?:My_)?[A-Za-z0-9_]*Attendance[A-Za-z0-9_]*)").findAll(portal)
+                .map { it.groupValues[1] }.filter { it.length in 6..60 }.distinct().toList()
+            // page names only (no content) so a renamed page can be found from the log
+            android.util.Log.i("PAA_Srm", "portal ${portal.length} chars; pages linked: " +
+                Regex("(?:page(?:-embed)?/|#Page:)([A-Za-z0-9_]{4,60})").findAll(portal).map { it.groupValues[1] }.distinct().joinToString(","))
+            for (name in (named + listOf("My_Attendance", "My_Time_Table_Attendance")).distinct().take(5)) {
+                val page = get(name, ua) ?: get(name, ua, full = "$ORIGIN/srm_university/academia-academic-services/page/$name")
+                android.util.Log.i("PAA_Srm", "attendance try $name: ${page?.length ?: -1} chars, conducted=${page?.contains("Conducted", true)}")
+                if (page != null && (page.contains("Conducted", true) || page.contains("Hours", true))) { pages.put("Attendance_$name", page); break }
+            }
             val now = Calendar.getInstance()
             val y = now.get(Calendar.YEAR)
             val planner = if (now.get(Calendar.MONTH) >= 5) "Academic_Planner_${y}_${"%02d".format((y + 1) % 100)}_ODD"
@@ -196,9 +207,9 @@ object Srm {
     }
 
     /** One Academia page with the owner's session; null if it isn't there. Cookies it sets go back into the store. */
-    private fun get(page: String, ua: String): String? = runCatching {
+    private fun get(page: String, ua: String, full: String? = null): String? = runCatching {
         val cm = CookieManager.getInstance()
-        val c = URL(EMBED + page).openConnection() as HttpURLConnection
+        val c = URL(full ?: (EMBED + page)).openConnection() as HttpURLConnection
         c.instanceFollowRedirects = false
         c.connectTimeout = 15_000; c.readTimeout = 30_000
         c.setRequestProperty("Cookie", cm.getCookie(ORIGIN).orEmpty())

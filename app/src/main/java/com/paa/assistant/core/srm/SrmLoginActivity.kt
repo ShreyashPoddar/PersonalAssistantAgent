@@ -37,19 +37,27 @@ import kotlinx.coroutines.launch
  * private cookie store. Navigation is limited to SRM / Zoho pages.
  */
 class SrmLoginActivity : ComponentActivity() {
-    private var status by mutableStateOf("Sign in with your SRM email and password. PA only keeps the session, never your password.")
+    private val portal by lazy { intent.getStringExtra(EXTRA_PORTAL) == "sp" }
+    private var status by mutableStateOf("")
     private var done = false
+
+    companion object {
+        const val EXTRA_PORTAL = "portal"
+        fun studentPortal(ctx: android.content.Context) = android.content.Intent(ctx, SrmLoginActivity::class.java).putExtra(EXTRA_PORTAL, "sp")
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CookieManager.getInstance().setAcceptCookie(true)
+        status = if (portal) "Sign in with your NetID, password and the captcha. PA only keeps the session, never your password."
+                 else "Sign in with your SRM email and password. PA only keeps the session, never your password."
         setContent {
             PAATheme {
                 Column(Modifier.fillMaxSize().background(Paa.Bg).statusBarsPadding().navigationBarsPadding()) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("SRM Academia", style = Paa.T17)
+                            Text(if (portal) "SRM Student Portal" else "SRM Academia", style = Paa.T17)
                             Text(status, style = Paa.T13)
                         }
                         QuietButton("Close", { finish() })
@@ -67,7 +75,7 @@ class SrmLoginActivity : ComponentActivity() {
                                 }
                                 override fun onPageFinished(view: WebView, url: String) = check(url)
                             }
-                            loadUrl(Srm.SERVICE_URL)
+                            loadUrl(if (portal) StudentPortal.LOGIN else Srm.SERVICE_URL)
                         }
                     }, modifier = Modifier.fillMaxSize())
                 }
@@ -78,6 +86,21 @@ class SrmLoginActivity : ComponentActivity() {
     /** Signed in once SRM lands on the academic services portal with a session. */
     private fun check(url: String) {
         if (done) return
+        if (portal) {
+            if (!url.contains("HRDSystem", ignoreCase = true)) return
+            done = true
+            CookieManager.getInstance().flush()
+            status = "Signed in. Reading your exam schedule, results and reports…"
+            lifecycleScope.launch {
+                status = when (val r = StudentPortal.sync(applicationContext)) {
+                    Srm.Result.Ok -> "Done. Exams are on your College tab and in your tasks."
+                    Srm.Result.SignedOut -> { done = false; "The portal didn't keep the session. Try again." }
+                    is Srm.Result.Failed -> "Signed in, but: ${r.why}."
+                }
+                if (done) window.decorView.postDelayed({ finish() }, 1500)
+            }
+            return
+        }
         val u = Uri.parse(url)
         if (u.host != Uri.parse(Srm.ORIGIN).host || u.path?.startsWith("/portal/academia-academic-services") != true || !Srm.signedIn()) return
         done = true

@@ -89,6 +89,9 @@ class HubClient(private val pairing: HubPairing) {
         call("/srm/parse", JSONObject().put("pages", pages).put("today", today), readTimeoutMs = 60_000)
     }
 
+    /** Student Portal report pages → tables + dated exams. */
+    suspend fun srmSp(body: JSONObject): Result<JSONObject> = runCatching { call("/srm/sp", body, readTimeoutMs = 60_000) }
+
     suspend fun health(): Result<String> = runCatching {
         val o = call("/health")
         "Hub OK (v${o.optString("version")}, up ${o.optLong("uptime_s") / 60} min) · laptop AI " +

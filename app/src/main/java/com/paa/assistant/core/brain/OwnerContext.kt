@@ -48,7 +48,8 @@ object OwnerContext {
         }
         b.append("\nRight now: ").append(status(ctx, repo)?.phrase ?: "no known commitment").append('\n')
         // college (SRM Academia): next 7 days of classes, attendance, marks, exam dates; the owner's own context only
-        val srm = runCatching { com.paa.assistant.core.srm.Srm.summaryForPa(ctx, now) }.getOrDefault("")
+        val srm = runCatching { com.paa.assistant.core.srm.Srm.summaryForPa(ctx, now) }.getOrDefault("") +
+            runCatching { com.paa.assistant.core.srm.StudentPortal.summaryForPa(ctx, now) }.getOrDefault("")
         return b.toString().take(maxChars) +
             (if (srm.isNotBlank()) "\nCollege (SRM Academia; today is ${com.paa.assistant.core.srm.Srm.isoOf(now)})\n$srm" else "")
     }

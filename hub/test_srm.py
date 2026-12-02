@@ -110,6 +110,24 @@ class SrmTest(unittest.TestCase):
         self.assertEqual(srm.term(days)["classes_until"], "2026-11-22")
         self.assertTrue(days["2026-11-23"]["no_classes"])
 
+    def test_student_portal_exams(self):
+        html = ("<table><tr><td>Course Code</td><td>Course Title</td><td>Date</td><td>Session</td></tr>"
+                "<tr><td>21ECC301T</td><td>Signals</td><td>08-12-2026</td><td>FN 09:30 - 12:30</td></tr>"
+                "<tr><td>21ECC302L</td><td>Signals Lab</td><td>10/Dec/2026</td><td>AN</td></tr></table>")
+        out = srm.sp_build([{"label": "Exam Time Table", "name": "x.jsp", "html": html}])
+        self.assertEqual([(e["date"], e["code"], e["title"]) for e in out["exams"]],
+                         [("2026-12-08", "21ECC301T", "Signals"), ("2026-12-10", "21ECC302L", "Signals Lab")])
+        self.assertEqual(out["exams"][0]["time"], "09:30 - 12:30")
+        self.assertEqual(out["exams"][1]["time"], "AN")
+        self.assertEqual(out["reports"][0]["tables"][0]["headers"][0], "Course Code")
+
+    def test_term_for_year(self):
+        def day(o, ev=""): return {"weekday": "", "day_order": o, "event": ev, "holiday": o is None}
+        days = {"2026-11-20": day(1, "Last Working Day - B. Tech - II,III,IV / M. Tech (Int) - II,III,IV,V / M. Tech - I,II"),
+                "2026-12-07": day(2, "Last Working Day - B.Tech - I / M.Tech (Int) - I / B. Arch & B. Des - I (Year)")}
+        self.assertEqual(srm.term(dict(days), 3)["classes_until"], "2026-11-20")   # 3rd year
+        self.assertEqual(srm.term({k: dict(v) for k, v in days.items()}, 1)["classes_until"], "2026-12-07")   # 1st year
+
 
 if __name__ == "__main__":
     unittest.main()

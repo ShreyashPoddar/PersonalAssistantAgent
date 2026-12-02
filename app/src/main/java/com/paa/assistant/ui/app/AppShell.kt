@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Laptop
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -75,6 +76,7 @@ private val tabs = listOf(
     Tab("today", "Today", Icons.Outlined.Home),
     Tab("chats", "Chats", Icons.AutoMirrored.Outlined.Chat),
     Tab("money", "Money", Icons.Outlined.CurrencyRupee),
+    Tab("college", "College", Icons.Outlined.School),
     Tab("you", "You", Icons.Outlined.Person),
 )
 
@@ -111,6 +113,7 @@ fun AppShell() {
                 composable("set/screen") { ScreenPage(back) }
                 composable("set/alarms") { AlarmsPage(back) }
                 composable("set/college") { CollegePage(back) }
+                composable("college") { CollegePage() }
                 composable("set/safety") { SafetyPage(back) }
                 composable("set/perms") { PermissionsPage(back) }
                 composable("set/ai") { PhoneAiPage(back) }

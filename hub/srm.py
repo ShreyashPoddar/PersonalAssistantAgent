@@ -249,7 +249,21 @@ def _day_before(iso: str) -> str:
     return (_dt.date.fromisoformat(iso) - _dt.timedelta(days=1)).isoformat()
 
 
-def term(days: dict) -> dict:
+ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V"}
+
+
+def _for_year(ev: str, year: int | None) -> bool | None:
+    """Does a calendar line like "Last Working Day - B. Tech - II,III,IV / M. Tech - I,II" name this year of study?
+    None when the line names no years (it applies to everyone)."""
+    lists = re.findall(r"-\s*((?:IV|V|I{1,3})(?:\s*,\s*(?:IV|V|I{1,3}))*)\b", ev)
+    if not lists or not year:
+        return None
+    btech = re.search(r"B\.?\s*Tech[^/]*?-\s*((?:IV|V|I{1,3})(?:\s*,\s*(?:IV|V|I{1,3}))*)", ev, re.I)
+    names = [x.strip() for x in (btech.group(1) if btech else lists[0]).split(",")]
+    return ROMAN.get(year) in names
+
+
+def term(days: dict, year: int | None = None) -> dict:
     """Reads the planner's events for when this semester's classes start and end. Every date outside that window,
     and any day the calendar calls a holiday/vacation, is marked no_classes (with why), whatever day order it prints."""
     first = why_start = ""
@@ -261,12 +275,14 @@ def term(days: dict) -> dict:
         if FIRST_DAY.search(ev) and not first:
             first, why_start = iso, ev
         if LAST_DAY.search(ev):
-            strong.append((iso, ev))
+            if _for_year(ev, year) is not False:      # skip "Last Working Day" lines for other years
+                strong.append((0 if _for_year(ev, year) else 1, iso, ev))
         elif EXAMS_START.search(ev) and not re.search(r"\b(cla|ct|cycle|unit|internal|model|mid)\b", ev, re.I):
             weak.append((_day_before(iso), ev))
         elif SEM_END.search(ev):
             weak.append((iso, ev))
-    last, why_end = (min(strong) if strong else min(weak) if weak else ("", ""))
+    # a line naming his year beats a general one; then the earliest
+    last, why_end = (min(strong)[1:] if strong else min(weak) if weak else ("", ""))
     for iso, d in days.items():
         if first and iso < first:
             d["no_classes"], d["why"] = True, "classes haven't started yet (" + why_start + ")"
@@ -313,8 +329,10 @@ def build(pages: dict[str, str], today: str = "") -> dict:
     if not plan:
         out["missing"].append("planner")
     out["days"] = plan
-    out["term"] = term(plan)
-    at = next((v for k, v in pages.items() if k.startswith("My_Attendance")), None)
+    sem = re.sub(r"\D", "", str(out["profile"].get("semester") or ""))
+    out["term"] = term(plan, (int(sem) + 1) // 2 if sem else None)
+    at = next((v for k, v in pages.items() if "attendance" in k.lower() and parse_attendance(v)["attendance"]), None) or \
+        next((v for k, v in pages.items() if "attendance" in k.lower()), None)
     if at:
         out.update(parse_attendance(at))
     else:
@@ -350,3 +368,66 @@ def build(pages: dict[str, str], today: str = "") -> dict:
             if EXAM.search(d["event"]):
                 out["exams"].append({"date": iso, "what": d["event"]})
     return out
+
+
+# ── Student Portal (sp.srmist.edu.in): any report page → tables; exam schedule rows → dated exams ──
+_DATE = re.compile(r"\b(\d{1,2})[-/. ](\d{1,2}|[A-Za-z]{3,9})[-/. ](\d{2,4})\b")
+_TIME = re.compile(r"\b(\d{1,2}[:.]\d{2})\s*(am|pm|AM|PM)?\b|\b(FN|AN|forenoon|afternoon)\b", re.I)
+
+
+def _iso(day: str, mon: str, yr: str) -> str | None:
+    try:
+        m = int(mon) if mon.isdigit() else MONTHS[mon[:3].lower()]
+        y = int(yr) + (2000 if len(yr) == 2 else 0)
+        return _dt.date(y, m, int(day)).isoformat()
+    except (ValueError, KeyError):
+        return None
+
+
+def sp_tables(raw: str) -> list[dict]:
+    """Every table on a portal page as {headers, rows} (rows are lists of cell text; nested tables flattened)."""
+    out = []
+    for t in re.findall(r"<table[\s\S]*?</table>", raw or "", re.I):
+        rows = [_cells(r) for r in re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", t, re.I)]
+        rows = [r for r in rows if any(x.strip() for x in r)]
+        if len(rows) < 2:
+            continue
+        head = rows[0]
+        out.append({"headers": head, "rows": rows[1:200]})
+    return out
+
+
+def sp_build(pages: list[dict]) -> dict:
+    """pages: [{label, name, html}] → {reports: [{label, tables}], exams: [{date, code, title, time, what}]}."""
+    reports, exams, seen = [], [], set()
+    for p in pages:
+        tabs = sp_tables(p.get("html") or "")
+        if not tabs:
+            continue
+        reports.append({"label": p.get("label") or p.get("name") or "", "name": p.get("name") or "", "tables": tabs[:6]})
+        examish = re.search(r"exam|hall|schedule|time\s*table|timetable|test", (p.get("label") or "") + " " + (p.get("name") or ""), re.I)
+        for tb in tabs:
+            for r in tb["rows"]:
+                line = " | ".join(r)
+                d = _DATE.search(line)
+                code = next((x for x in r if re.match(r"^\d{2}[A-Z]{2,4}\d{3}", x.strip())), None)
+                if not d or not (code or examish):
+                    continue
+                iso = _iso(*d.groups())
+                if not iso:
+                    continue
+                rest = line[d.end():]
+                tm = re.search(r"\b\d{1,2}[:.]\d{2}\s*(?:am|pm)?(?:\s*[-–to]+\s*\d{1,2}[:.]\d{2}\s*(?:am|pm)?)?", rest, re.I) or _TIME.search(rest)
+                title = ""
+                if code:
+                    i = r.index(code)
+                    title = next((x for x in r[i + 1:] if re.search(r"[A-Za-z]{4}", x) and not _DATE.search(x)), "")
+                key = (iso, code or line[:60])
+                if key in seen:
+                    continue
+                seen.add(key)
+                exams.append({"date": iso, "code": (code or "").strip(), "title": title,
+                              "time": (tm.group(0) if tm else ""), "what": ((p.get("label") or "Exam") + ": " + (title or code or line[:80])).strip(),
+                              "from": p.get("label") or p.get("name") or ""})
+    exams.sort(key=lambda e: (e["date"], e["time"]))
+    return {"reports": reports, "exams": exams}
