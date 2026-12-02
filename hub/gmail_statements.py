@@ -161,7 +161,7 @@ def listing() -> list[dict]:
 
 def read(name: str) -> bytes | None:
     p = STORE / Path(name).name
-    return p.read_bytes() if p.suffix == ".pdf" and p.exists() else None
+    return p.read_bytes() if p.suffix.lower() == ".pdf" and p.is_file() else None
 
 
 def background(every_s: int = 6 * 3600) -> None:
