@@ -67,6 +67,13 @@ object UserProfile {
         init(context)
     }
 
+    /** Ringing hours only (from the Alarms page). [end] may be 24 = midnight. */
+    fun setAlarmHours(context: Context, start: Int, end: Int) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("alarm_start", start.coerceIn(0, 23)).putInt("alarm_end", end.coerceIn(1, 24)).apply()
+        init(context)
+    }
+
     private fun splitList(s: String) = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun key(name: String) = name.lowercase().filter { it.isLetterOrDigit() }

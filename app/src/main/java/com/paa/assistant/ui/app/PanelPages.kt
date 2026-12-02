@@ -119,17 +119,103 @@ private fun Dialog(title: String, onDismiss: () -> Unit, confirm: Pair<String, (
 }
 
 // ── Alarms ──
+private fun hourLabel(h: Int): String = when (h % 24) {
+    0 -> "12 am"; 12 -> "12 pm"; in 1..11 -> "$h am"; else -> "${h - 12} pm"
+}.let { if (h == 24) "midnight" else it }
+
 @Composable
 fun AlarmsPage(onBack: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    var tick by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
     var off by remember { mutableStateOf(ReminderScheduler.alarmsOff(ctx)) }
-    Screen("Alarms", "Task alarms, heads-ups and “ring me” reminder calls.", onBack) {
+    var start by remember { mutableIntStateOf(com.paa.assistant.core.profile.UserProfile.ALARM_START_HOUR) }
+    var end by remember { mutableIntStateOf(com.paa.assistant.core.profile.UserProfile.ALARM_END_HOUR) }
+    var picking by remember { mutableStateOf<String?>(null) }
+    fun save(s: Int, e: Int) { start = s; end = e; com.paa.assistant.core.profile.UserProfile.setAlarmHours(ctx, s, e) }
+
+    val exact = remember(tick) { Build.VERSION.SDK_INT < 31 || ctx.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms() }
+    val fullScreen = remember(tick) { Build.VERSION.SDK_INT < 34 || ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent() }
+    val notifs = remember(tick) { androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled() }
+    val volume = remember(tick) { ctx.getSystemService(android.media.AudioManager::class.java).getStreamVolume(android.media.AudioManager.STREAM_ALARM) }
+    val pkg = android.net.Uri.parse("package:${ctx.packageName}")
+
+    Screen("Alarms", "When a task is due PA rings like an alarm clock until you tap Done or Snooze. Early heads-ups come first.", onBack) {
         Toggle("Alarms", if (off) "Off. Nothing rings or calls until you turn this back on. Your tasks are kept." else "On", !off, last = true) { on ->
             off = !on; scope.launch { AlarmSwitch.set(ctx, off = !on) }
         }
-        Text("By voice: “alarms off”, “sab alarm band karo”, “alarms on”. Ringing hours are in Settings › About me.",
-            style = Paa.T13, modifier = Modifier.padding(top = 12.dp))
+
+        SectionLabel("Ringing hours")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SecondaryButton("From ${hourLabel(start)}", { picking = "start" })
+            Text("to", style = Paa.T15.copy(color = Paa.Text2))
+            SecondaryButton("Until ${hourLabel(end)}", { picking = "end" })
+        }
+        Text("Outside these hours nothing rings. A task due later (say 9 pm) rings at the last ringing time before it, and its due-time alert arrives silently.",
+            style = Paa.T13, modifier = Modifier.padding(top = 8.dp))
+        if (end < 22) Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Tasks after ${hourLabel(end)} won't ring at their time.", style = Paa.T15.copy(color = Paa.Accent))
+            SecondaryButton("Ring from 7 am to 11 pm", { save(7, 23) })
+        }
+
+        SectionLabel("Can PA ring on time?")
+        val checks = listOf(
+            Triple("Exact alarms", "Rings on the minute, not a few minutes late", exact) to {
+                if (Build.VERSION.SDK_INT >= 31) ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)) },
+            Triple("Full-screen alarms", "Shows over the lock screen like an alarm clock", fullScreen) to {
+                if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)) },
+            Triple("Notifications", "Heads-ups and alarms need them", notifs) to {
+                ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) },
+        )
+        checks.forEachIndexed { i, (c, fix) ->
+            PaaRow(onClick = if (c.third) null else fix) {
+                Column(Modifier.weight(1f)) { Text(c.first, style = Paa.T15); Text(c.second, style = Paa.T13) }
+                if (c.third) Text("Allowed", style = Paa.T13) else Chip("Allow", fix)
+            }
+        }
+        PaaRow(last = true) {
+            Column(Modifier.weight(1f)) {
+                Text("Alarm volume", style = Paa.T15)
+                Text(if (volume == 0) "It's at zero: alarms will be silent" else "Uses your phone's alarm volume", style = Paa.T13.copy(color = if (volume == 0) Paa.Accent else Paa.Text2))
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SecondaryButton("Test alarm", {
+            com.paa.assistant.core.reminders.ReminderNotifier.showReminder(ctx, 999_001L, "Test alarm from PA",
+                ReminderScheduler.KIND_DUE, System.currentTimeMillis())
+        }, Modifier.fillMaxWidth().height(48.dp))
+        Text(if (ReminderScheduler.isRingTime()) "Rings now; tap Done or Snooze on it to stop." else "It's outside ringing hours, so the test arrives silently.",
+            style = Paa.T13, modifier = Modifier.padding(top = 6.dp))
+        Text("By voice: \u201calarms off\u201d, \u201csab alarm band karo\u201d, \u201calarms on\u201d.", style = Paa.T13, modifier = Modifier.padding(top = 12.dp))
+    }
+
+    picking?.let { which ->
+        AlertDialog(
+            onDismissRequest = { picking = null }, containerColor = Paa.Raised,
+            title = { Text(if (which == "start") "Ring from" else "Ring until", style = Paa.T21) },
+            text = {
+                val hours = if (which == "start") (0..23).toList() else (1..24).toList()
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    hours.chunked(4).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 3.dp)) {
+                            row.forEach { h ->
+                                val sel = h == (if (which == "start") start else end)
+                                Text(hourLabel(h), style = Paa.T15.copy(color = if (sel) Paa.OnAccent else Paa.Text),
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(if (sel) Paa.Text else Paa.Surface)
+                                        .clickable {
+                                            if (which == "start") save(h, maxOf(end, h + 1)) else save(minOf(start, h - 1), h)
+                                            picking = null
+                                        }.padding(vertical = 10.dp),
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {}, dismissButton = { TextButton(onClick = { picking = null }) { Text("Cancel", style = Paa.T15.copy(color = Paa.Text2)) } }
+        )
     }
 }
 
