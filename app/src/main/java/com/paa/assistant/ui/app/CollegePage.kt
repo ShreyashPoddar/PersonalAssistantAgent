@@ -182,7 +182,10 @@ fun CollegePage(onBack: (() -> Unit)? = null) {
                     }
                 }
                 data.optJSONArray("missing")?.takeIf { it.length() > 0 }?.let { mi ->
-                    Text("Couldn't read: " + (0 until mi.length()).joinToString { mi.getString(it) } + ". SRM may have renamed that page.",
+                    val names = (0 until mi.length()).map { mi.getString(it) }
+                    val attOnly = names.all { it == "attendance" }
+                    Text(if (attOnly) "Attendance isn't showing right now — SRM usually takes that page down during the exam period. It'll come back after exams."
+                         else "Couldn't read: " + names.joinToString() + ". SRM may have renamed or taken down that page.",
                         style = Paa.T13, modifier = Modifier.padding(top = 12.dp))
                 }
             }

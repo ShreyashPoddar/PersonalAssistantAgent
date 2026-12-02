@@ -164,17 +164,14 @@ object Srm {
                 notifySignedOut(ctx); return@withContext Result.SignedOut
             }
             pages.put("My_Time_Table_2023_24", tt)
-            // attendance + marks: the page name differs between years, so read the names the portal itself links to
+            // attendance + marks: only on the pages Academia itself links to (the name differs by year, and SRM
+            // takes the page down during exams). We never guess beyond those, to avoid hammering the server.
             val portal = get("", ua, full = SERVICE_URL).orEmpty()
-            val named = Regex("(?:page(?:-embed)?/|#Page:|\")((?:My_)?[A-Za-z0-9_]*Attendance[A-Za-z0-9_]*)").findAll(portal)
+            val named = Regex("(?:page(?:-embed)?/|#Page:|\")((?:My_)?[A-Za-z0-9_]*(?:Attendance|Mark)[A-Za-z0-9_]*)").findAll(portal)
                 .map { it.groupValues[1] }.filter { it.length in 6..60 }.distinct().toList()
-            // page names only (no content) so a renamed page can be found from the log
-            android.util.Log.i("PAA_Srm", "portal ${portal.length} chars; pages linked: " +
-                Regex("(?:page(?:-embed)?/|#Page:)([A-Za-z0-9_]{4,60})").findAll(portal).map { it.groupValues[1] }.distinct().joinToString(","))
-            for (name in (named + listOf("My_Attendance", "My_Time_Table_Attendance")).distinct().take(5)) {
-                val page = get(name, ua) ?: get(name, ua, full = "$ORIGIN/srm_university/academia-academic-services/page/$name")
-                android.util.Log.i("PAA_Srm", "attendance try $name: ${page?.length ?: -1} chars, conducted=${page?.contains("Conducted", true)}")
-                if (page != null && (page.contains("Conducted", true) || page.contains("Hours", true))) { pages.put("Attendance_$name", page); break }
+            for (name in named.take(4)) {
+                val page = get(name, ua) ?: continue
+                if (page.contains("Conducted", true) || page.contains("Hours", true)) { pages.put("Attendance_$name", page); break }
             }
             val now = Calendar.getInstance()
             val y = now.get(Calendar.YEAR)
