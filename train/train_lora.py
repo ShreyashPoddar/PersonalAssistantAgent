@@ -44,7 +44,7 @@ def owner_in_title(r: dict) -> bool:
 
 
 def upsample(rows: list, spec: str) -> list:
-    """--upsample pattern:N,pattern:N (no spaces: the DGX splits job args on whitespace; use . for a space): rows whose category matches a pattern (regex, any case) appear N times in
+    """--upsample pattern:N,pattern:N (no spaces: the DGX splits job args on whitespace; use . for a space; no @, the queue only allows [A-Za-z0-9_.:=,+/-]): rows whose category matches a pattern (regex, any case) appear N times in
     total (first match wins). The real set's weakest categories (requests in pieces, owner named, plain requests)
     stayed flat across rounds while their share of the data stayed small."""
     import re
