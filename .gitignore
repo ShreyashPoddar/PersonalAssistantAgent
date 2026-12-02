@@ -30,3 +30,4 @@ __pycache__/
 
 # WeSpeaker speaker model (26 MB, CC BY 4.0): fetched by tools/fetch_spk_model.py, not committed
 app/src/main/assets/spk/
+graphify-out/
