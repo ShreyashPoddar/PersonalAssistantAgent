@@ -1,5 +1,6 @@
 package com.paa.assistant.ui.main
 
+import com.paa.assistant.ui.theme.Paa
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,7 +69,7 @@ fun SosCard(surfaceColor: Color, textPrimary: Color, textSecondary: Color, vm: S
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = { vm.trigger(false) { status = it } }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))) {
+                Button(onClick = { vm.trigger(false) { status = it } }, colors = ButtonDefaults.buttonColors(containerColor = Paa.Danger)) {
                     Text("SOS", fontWeight = FontWeight.Bold)
                 }
                 TextButton(onClick = { vm.trigger(true) { status = it } }) { Text("Run a drill", fontSize = 12.sp) }

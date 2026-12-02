@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,7 @@ class TodayViewModel @Inject constructor(
 
     fun done(id: Long) = viewModelScope.launch { repository.completeTask(id) }
     fun delete(id: Long) = viewModelScope.launch { repository.deleteTask(id) }
+    fun save(t: TaskEntity) = viewModelScope.launch { if (t.id == 0L) repository.createTask(t) else repository.updateTask(t) }
 
     /** Later = one hour after now (or after its time, if that's later). */
     fun later(t: TaskEntity) = viewModelScope.launch {
@@ -103,6 +105,7 @@ private fun inMinutes(ms: Long): String {
     return when { m < 1 -> "now"; m < 60 -> "in $m min"; m < 24 * 60 -> "in ${m / 60} h" + (if (m % 60 >= 10) " ${m % 60} min" else ""); else -> "in ${m / (24 * 60)} days" }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayViewModel = hiltViewModel()) {
     val tasks by vm.tasks.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -118,6 +121,7 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
     val later = tasks.filter { (it.dueTimestamp ?: 0) >= tomorrow0 }.sortedBy { it.dueTimestamp }
     val done = actions.filter { it.at in today0..now && it.ok }.sortedBy { it.at }
     var showAllPast by remember { mutableStateOf(false) }
+    var newTask by remember { mutableStateOf<TaskEntity?>(null) }
     val left = ahead.size + anyTime.size + missed.size
 
     Box(Modifier.fillMaxSize().background(Paa.Bg)) {
@@ -179,6 +183,9 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
             if (tasks.isEmpty() && done.isEmpty()) item {
                 RailRow("", Dot.None) { Text("Nothing planned. Tap the mic and tell PA what's coming up.", style = Paa.T15.copy(color = Paa.Text2)) }
             }
+            item {
+                RailRow("", Dot.None) { QuietButton("Add a task", { newTask = TaskEntity(title = "") }) }
+            }
             if (later.isNotEmpty()) {
                 item { Text("Coming days", style = Paa.T13, modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 4.dp)) }
                 later.take(8).forEach { t ->
@@ -198,10 +205,12 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
         // talk to PA
         Box(
             Modifier.align(Alignment.BottomEnd).padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
-                .background(Paa.Accent).clickable(onClick = onTalk).semantics { contentDescription = "Talk to PA" },
+                .background(Paa.Accent).combinedClickable(onClick = onTalk, onLongClick = { newTask = TaskEntity(title = "") })
+                .semantics { contentDescription = "Talk to PA. Long-press to add a task" },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Outlined.Mic, null, tint = Paa.OnAccent, modifier = Modifier.size(26.dp)) }
     }
+    newTask?.let { t -> com.paa.assistant.ui.main.TaskEditDialog(task = t, onDismiss = { newTask = null }, onSave = { vm.save(it); newTask = null }) }
 }
 
 private fun whenText(t: Long, now: Long): String {

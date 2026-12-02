@@ -64,7 +64,6 @@ import com.paa.assistant.core.profile.UserProfile
 import com.paa.assistant.data.models.TaskEntity
 import com.paa.assistant.ui.main.ActivityCard
 import com.paa.assistant.ui.main.HubCard
-import com.paa.assistant.ui.main.MainScreen
 import com.paa.assistant.ui.main.MeReviewDialog
 import com.paa.assistant.ui.main.SosCard
 import com.paa.assistant.ui.overlay.VoiceOverlayActivity
@@ -104,12 +103,16 @@ fun AppShell() {
                 composable("task") { openTask?.let { TaskDetailScreen(it, onBack = { nav.popBackStack() }) } }
                 composable("laptop") { SubPage("Laptop link", "Your laptop does PA's thinking. Messages and calls stay between your phone and laptop.", nav) { HubCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2) } }
                 composable("sos") { SubPage("Emergency SOS", "Press power 5 times or say \"Oyee PA, help\".", nav) { SosCard(Paa.Surface, Paa.Text, Paa.Text2) } }
-                composable("settings") {
-                    Column {
-                        BackBar(nav)
-                        MainScreen()
-                    }
-                }
+                composable("settings") { SettingsScreen(nav) }
+                val back = { nav.popBackStack(); Unit }
+                composable("set/voice") { VoiceLockPage(back) }
+                composable("set/checks") { ChatChecksPage(back) }
+                composable("set/screen") { ScreenPage(back) }
+                composable("set/alarms") { AlarmsPage(back) }
+                composable("set/safety") { SafetyPage(back) }
+                composable("set/perms") { PermissionsPage(back) }
+                composable("set/ai") { PhoneAiPage(back) }
+                composable("set/diag") { DiagnosticsPage(back) }
             }
         }
         if (route in tabs.map { it.route }) TabBar(route) { r ->

@@ -1,6 +1,8 @@
 package com.paa.assistant.ui.app
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -110,5 +112,15 @@ fun PaaRow(onClick: (() -> Unit)? = null, last: Boolean = false, content: @Compo
             content = content
         )
         if (!last) Box(Modifier.fillMaxWidth().height(1.dp).background(Paa.Line))
+    }
+}
+
+/** Top row with a back arrow. */
+@Composable
+fun BackRow(onBack: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            androidx.compose.material3.Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", tint = Paa.Text)
+        }
     }
 }
