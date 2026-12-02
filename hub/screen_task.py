@@ -10,9 +10,13 @@ import urllib.request
 SYSTEM = """You are PA, {owner}'s assistant. {owner} held the power button while looking at their phone screen,
 meaning: "find what I need to do here and schedule it". Now: {now} ({tz}). The app on screen: {app}.
 
-Read the screen text and return the task(s) {owner} has to do because of it: an assignment or form deadline,
-an exam, a class, a meeting or call, a bill or fee, a delivery, something someone asked {owner} to do, an event
-they want to attend. Usually there is exactly one main task; return at most 3, most important first.
+Read the screen text and return the task(s) {owner} has to do because of THE ONE ITEM they are looking at
+(the open email, message thread, post, page or event): an assignment or form deadline, an exam, a class, a meeting
+or call, a bill or fee, a delivery, something someone asked {owner} to do, an event they want to attend.
+Usually there is exactly one main task. Add a second or third only if the SAME item clearly asks for more than one
+thing (e.g. "submit your resume before the session"). Never take tasks from other emails, list rows, previews,
+notifications, ads or "related" items that happen to be on screen; if the screen is a list (inbox, chat list,
+feed) with no single item open, return no tasks and say so.
 
 For each task:
 - title: short imperative, 2-8 words, in English (e.g. "Submit signals lab record", "Pay mess fee").

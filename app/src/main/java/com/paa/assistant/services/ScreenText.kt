@@ -19,21 +19,33 @@ object ScreenText {
     private val NEVER = listOf("password", "authenticator", "bitwarden", "1password", "keepass", "lastpass", "com.paa.assistant")
     fun blocked(pkg: String?) = pkg != null && NEVER.any { pkg.lowercase().contains(it) }
 
+    /**
+     * Only what is really on screen: a hidden subtree (e.g. the inbox kept behind an open email) is skipped
+     * as a whole, and so is anything scrolled outside the window.
+     */
     fun extract(structure: AssistStructure?, max: Int = 7000): String {
         if (structure == null) return ""
         val out = LinkedHashSet<String>()
-        fun walk(n: AssistStructure.ViewNode?) {
-            if (n == null || out.sumOf { it.length } > max) return
-            val pw = n.inputType and InputType.TYPE_MASK_VARIATION in setOf(
-                InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_NUMBER_VARIATION_PASSWORD)
-            if (!pw && n.visibility == android.view.View.VISIBLE) {
-                val t = (n.text?.toString() ?: n.contentDescription?.toString())?.trim()
-                if (!t.isNullOrEmpty() && t.length > 1) out.add(t.replace(Regex("\\s+"), " "))
+        val pwTypes = setOf(InputType.TYPE_TEXT_VARIATION_PASSWORD, InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD, InputType.TYPE_NUMBER_VARIATION_PASSWORD)
+        for (w in 0 until structure.windowNodeCount) {
+            val win = structure.getWindowNodeAt(w)
+            val sw = win.width; val sh = win.height
+            fun walk(n: AssistStructure.ViewNode?, ox: Int, oy: Int) {
+                if (n == null || out.sumOf { it.length } > max) return
+                if (n.visibility != android.view.View.VISIBLE || n.alpha <= 0.01f) return      // hidden: skip the whole subtree
+                val l = ox + n.left; val tp = oy + n.top
+                val onScreen = n.width > 0 && n.height > 0 && l < sw && tp < sh && l + n.width > 0 && tp + n.height > 0
+                if (!onScreen && n.childCount == 0) return
+                if (onScreen && (n.inputType and InputType.TYPE_MASK_VARIATION) !in pwTypes) {
+                    val txt = (n.text?.toString() ?: n.contentDescription?.toString())?.trim()
+                    if (!txt.isNullOrEmpty() && txt.length > 1) out.add(txt.replace(Regex("\\s+"), " "))
+                }
+                if (!onScreen) return                                                               // children lie inside it
+                for (i in 0 until n.childCount) walk(n.getChildAt(i), l - n.scrollX, tp - n.scrollY)
             }
-            for (i in 0 until n.childCount) walk(n.getChildAt(i))
+            walk(win.rootViewNode, 0, 0)
         }
-        for (w in 0 until structure.windowNodeCount) walk(structure.getWindowNodeAt(w).rootViewNode)
         return out.joinToString("\n").take(max)
     }
 }
