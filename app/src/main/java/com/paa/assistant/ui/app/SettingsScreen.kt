@@ -180,7 +180,11 @@ fun SettingsScreen(nav: NavHostController, vm: MainViewModel = hiltViewModel()) 
 
     Page("Settings", null, onBack = { nav.popBackStack() }) {
         SectionLabel("Talking to PA")
-        SwitchRow("Wake word “Oyee PA”", "Listens on this phone only, offline. Uses some battery.", wake) { on ->
+        val live = remember(tick) { WakeListenerService.listening }
+        SwitchRow("Wake word “Oyee PA”",
+            if (!wake) "Listens on this phone only, offline. Uses some battery."
+            else if (live) "Listening now · offline, on this phone only" else "Not listening right now · turn it off and on to restart",
+            wake) { on ->
             wake = on
             WakeListenerService.setEnabled(ctx, on)
             if (on) WakeListenerService.startIfEnabled(ctx) else WakeListenerService.stop(ctx)

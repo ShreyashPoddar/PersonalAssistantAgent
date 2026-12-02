@@ -122,7 +122,13 @@ class WakeListenerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startInForeground()
+        try {
+            startInForeground()
+        } catch (e: Exception) {
+            Log.w(TAG, "Not allowed to listen from the background: ${e.javaClass.simpleName}")
+            notifyOff(this, "Android paused it after an update or restart.")
+            stopSelf(); return START_NOT_STICKY
+        }
         // onStartCommand can arrive twice quickly; two recorders at once get one of them muted by Android
         if (audioThread == null && !starting) { starting = true; scope.launch { try { startListening() } finally { starting = false } } }
         return START_STICKY
@@ -188,6 +194,8 @@ class WakeListenerService : Service() {
         audio = record
         record.startRecording()
         DetectionLog.add("system", "Oyee PA", "✅ listening")
+        listening = true
+        clearOff(this)
         // Voice lock: the owner's voiceprint, checked on the wake word + the next seconds of speech
         val spk = if (VoicePrint.isOn(this)) VoicePrint.speakerModel(this) else null
         val ownerPrint = spk?.let { VoicePrint.load(this) }
@@ -220,8 +228,12 @@ class WakeListenerService : Service() {
                         }
                     }
                     if (n > 0 && buf.take(n).all { it == 0.toShort() }) {
-                        if (++silentChunks == 300) DetectionLog.add("system", "Oyee PA", "🔇 microphone gives only silence — another app may be using it")
-                    } else silentChunks = 0
+                        if (++silentChunks == 300) {
+                            DetectionLog.add("system", "Oyee PA", "🔇 microphone gives only silence — another app may be using it")
+                            listening = false
+                            notifyOff(this@WakeListenerService, "The microphone is silent for PA right now.")
+                        }
+                    } else { if (silentChunks >= 300) { listening = true; clearOff(this@WakeListenerService) }; silentChunks = 0 }
                     roomGain.apply(buf, n)
                     if (wake.acceptWaveForm(buf, n)) {
                         val json = wake.result
@@ -287,6 +299,7 @@ class WakeListenerService : Service() {
     }
 
     private fun stopListening() {
+        listening = false
         audioThread?.interrupt()
         audioThread?.join(1_000)
         audioThread = null
@@ -566,6 +579,28 @@ class WakeListenerService : Service() {
             }
         }
 
+        /** True while the microphone is really open and hearing sound (shown in Settings). */
+        @Volatile var listening = false
+            private set
+        private const val OFF_ID = 7313
+
+        /** "Oyee PA" can't listen right now: a quiet notification; tapping it opens PAA, which turns it back on. */
+        fun notifyOff(context: Context, why: String) {
+            if (!isEnabled(context)) return
+            val nm = context.getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel("paa_wake_off", "\"Oyee PA\" is off", NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(context, OFF_ID,
+                Intent(context, com.paa.assistant.ui.main.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE)
+            nm.notify(OFF_ID, NotificationCompat.Builder(context, "paa_wake_off")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("\"Oyee PA\" isn't listening")
+                .setContentText("$why Tap to turn it back on.")
+                .setContentIntent(open).setAutoCancel(true).build())
+        }
+
+        fun clearOff(context: Context) = runCatching { context.getSystemService(NotificationManager::class.java).cancel(OFF_ID) }
+
         fun isEnabled(context: Context) =
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
@@ -580,6 +615,7 @@ class WakeListenerService : Service() {
                 context.startForegroundService(Intent(context, WakeListenerService::class.java))
             } catch (e: Exception) {
                 Log.w(TAG, "Could not start listener: ${e.javaClass.simpleName}")
+                notifyOff(context, "Android didn't let it start in the background.")
             }
         }
 
