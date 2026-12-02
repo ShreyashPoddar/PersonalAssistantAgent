@@ -71,7 +71,7 @@ class ReminderReceiver : BroadcastReceiver() {
             nm.notify(
                 7310,
                 androidx.core.app.NotificationCompat.Builder(context, "paa_wake_restore")
-                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
                     .setContentTitle("Tap to turn \"Oyee PA\" back on")
                     .setContentText("Android paused it when the phone restarted")
                     .setContentIntent(open)

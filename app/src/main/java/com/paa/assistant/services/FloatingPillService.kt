@@ -61,7 +61,7 @@ class FloatingPillService : Service() {
         )
 
         val notification = Notification.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
             .setContentTitle("PAA Assistant Active")
             .setContentText("Tap the floating bubble to speak")
             .build()

@@ -121,7 +121,7 @@ object WhatsAppSender {
         nm.notify(
             contact.phoneE164.hashCode(),
             NotificationCompat.Builder(context, "paa_send")
-                .setSmallIcon(android.R.drawable.ic_menu_send)
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_chat).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("Send to ${contact.name}")
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))

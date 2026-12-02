@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
  * GeofenceBroadcastReceiver — triggered by Android OS when a user crosses a geofence boundary.
  *
  * Posts a high-priority heads-up notification alerting the user of their location-based reminder.
- * Provides a "✓ Done" action to complete the task directly from the notification.
+ * Provides a "Done" action to complete the task directly from the notification.
  */
 class GeofenceBroadcastReceiver : BroadcastReceiver() {
 
@@ -125,14 +125,14 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         }
 
         val notification = Notification.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_dialog_map)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(headerText)
             .setContentText(title)
             .setPriority(Notification.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(openPi)
             .addAction(
-                Notification.Action.Builder(null, "✓ Complete", donePi).build()
+                Notification.Action.Builder(null, "Done", donePi).build()
             )
             .build()
 

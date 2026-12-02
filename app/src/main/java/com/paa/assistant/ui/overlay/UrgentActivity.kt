@@ -135,7 +135,7 @@ class UrgentActivity : ComponentActivity() {
             })
             val name = ContactResolver.firstName(who)
             nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_chat).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("Urgent: $name needs you")
                 .setContentText(about?.removePrefix("Urgent:")?.trim()?.ifBlank { null } ?: said.take(120))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)

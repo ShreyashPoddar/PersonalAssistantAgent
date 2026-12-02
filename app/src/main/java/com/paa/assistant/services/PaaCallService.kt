@@ -58,7 +58,7 @@ class PaaCallService : ConnectionService() {
             val answer = PendingIntent.getActivity(context, 1, PaaCallActivity.intent(context, answer = true), PendingIntent.FLAG_IMMUTABLE)
             val decline = PendingIntent.getActivity(context, 2, PaaCallActivity.intent(context, answer = false), PendingIntent.FLAG_IMMUTABLE)
             val builder = Notification.Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_menu_call)
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_call).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("PAA is calling")
                 .setContentText(title)
                 .setFullScreenIntent(answer, true)

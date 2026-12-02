@@ -57,7 +57,7 @@ object GuestCalls {
             delay(4_000)   // let PAA's WhatsApp reply ("calling you now") go first
             DetectionLog.add("system", "PA call-back", "📞 calling back on request")
             val o = PhoneCallAgent.run(ctx, hub, number, brief, owner, "english", com.paa.assistant.core.messaging.ContactResolver.firstName(sender))
-            notify(ctx, "📞 PAA called $name (they asked)", o.text)
+            notify(ctx, "PA called $name back (they asked)", o.text)
         }
         return null
     }
@@ -85,7 +85,7 @@ object GuestCalls {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_calls", "PAA calls", NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(7470 + (System.currentTimeMillis() % 20).toInt(), NotificationCompat.Builder(ctx, "paa_calls")
-            .setSmallIcon(android.R.drawable.sym_action_call).setContentTitle(title).setContentText(text)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_call).setColor(0xFFFF6A1F.toInt()).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
     }
 }

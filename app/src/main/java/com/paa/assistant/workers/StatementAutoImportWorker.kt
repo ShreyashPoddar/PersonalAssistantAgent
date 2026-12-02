@@ -105,7 +105,7 @@ class StatementAutoImportWorker @AssistedInject constructor(
     private fun notify(id: Int, title: String, text: String, tap: PendingIntent?) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_money", "Money", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.notify(7300 + id, NotificationCompat.Builder(ctx, "paa_money").setSmallIcon(android.R.drawable.ic_dialog_info)
+        nm.notify(7300 + id, NotificationCompat.Builder(ctx, "paa_money").setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(title).setContentText(text).setAutoCancel(true).apply { tap?.let { setContentIntent(it) } }.build())
     }
 }

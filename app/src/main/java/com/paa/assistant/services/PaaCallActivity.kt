@@ -58,7 +58,7 @@ class PaaCallActivity : ComponentActivity() {
                     Text("📞 PAA", fontSize = 28.sp)
                     Text(call.title, fontSize = 22.sp, modifier = Modifier.padding(16.dp))
                     Text(status.value, fontSize = 15.sp)
-                    Button(onClick = { act(call, "done") }, modifier = Modifier.padding(top = 24.dp)) { Text("✓ Done") }
+                    Button(onClick = { act(call, "done") }, modifier = Modifier.padding(top = 24.dp)) { Text("Done") }
                     Button(onClick = { act(call, "snooze 10") }) { Text("⏱ 10 min later") }
                     Button(onClick = { hangUp(call) }) { Text("Hang up") }
                 }

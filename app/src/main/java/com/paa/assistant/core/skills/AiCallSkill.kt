@@ -49,7 +49,7 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
                 PaLive.start("On a call for you", "${action.contactName}: ${action.brief}")
                 val o = try { PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language,
                     com.paa.assistant.core.messaging.ContactResolver.firstName(action.contactName)) } finally { PaLive.end() }
-                notify("AI call to ${action.contactName} " + if (o.success) "✓" else "", o.text)
+                notify("Call to ${action.contactName}" + if (o.success) " · done" else "", o.text)
             }
             return ActionResult(true, "Calling ${action.contactName} — PAA will talk silently (your mic is muted). I'll tell you what was agreed.")
         }
@@ -76,7 +76,7 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
             val r = st.optJSONObject("result")
             hangUp()
             val outcome = r?.optString("outcome")?.takeIf { it.isNotBlank() && it != "null" } ?: "The call ended."
-            notify("AI call to $who " + if (r?.optBoolean("success") == true) "✓" else "", outcome)
+            notify("Call to $who" + if (r?.optBoolean("success") == true) " · done" else "", outcome)
             return
         }
         notify("AI call to $who", "I lost track of the call — check the phone.")
@@ -93,7 +93,7 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
     private fun notify(title: String, text: String) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_calls", "PAA calls", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.notify(7460, NotificationCompat.Builder(ctx, "paa_calls").setSmallIcon(android.R.drawable.sym_action_call)
+        nm.notify(7460, NotificationCompat.Builder(ctx, "paa_calls").setSmallIcon(com.paa.assistant.R.drawable.ic_stat_call).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true).build())
     }

@@ -20,7 +20,7 @@ import dagger.assisted.AssistedInject
 
 /**
  * Smart follow-ups: a chat task that is 2+ hours overdue gets one nudge a day (07:00–19:00) —
- * "You told Rahul you'd send the ppt" with "Open chat" and "✓ Done". Runs every 2 hours, on the phone only.
+ * "You told Rahul you'd send the ppt" with "Open chat" and "Done". Runs every 2 hours, on the phone only.
  */
 @HiltWorker
 class FollowUpWorker @AssistedInject constructor(
@@ -52,12 +52,12 @@ class FollowUpWorker @AssistedInject constructor(
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Follow-ups on overdue chat tasks", NotificationManager.IMPORTANCE_DEFAULT))
         val builder = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alarm).setColor(0xFFFF6A1F.toInt())
             .setContentTitle("Still open: $title")
             .setContentText(chat?.let { "From your chat with $it — want to reply?" } ?: "This is overdue.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
-            .addAction(0, "✓ Done", PendingIntent.getBroadcast(
+            .addAction(0, "Done", PendingIntent.getBroadcast(
                 context, (taskId % 100_000).toInt() + 300_000,
                 Intent(context, ReminderActionReceiver::class.java).setAction(ReminderNotifier.ACTION_DONE)
                     .putExtra(ReminderScheduler.EXTRA_TASK_ID, taskId).putExtra(ReminderScheduler.EXTRA_TITLE, title),
@@ -65,7 +65,7 @@ class FollowUpWorker @AssistedInject constructor(
             ))
         // Personal chats: open the conversation directly (needs Contacts permission to find the number)
         chat?.let { ContactResolver.find(context, it).singleOrNull() }?.let { contact ->
-            builder.addAction(0, "💬 Open chat", PendingIntent.getActivity(
+            builder.addAction(0, "Open chat", PendingIntent.getActivity(
                 context, (taskId % 100_000).toInt() + 400_000,
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${contact.phoneE164.removePrefix("+")}"))
                     .setPackage("com.whatsapp").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

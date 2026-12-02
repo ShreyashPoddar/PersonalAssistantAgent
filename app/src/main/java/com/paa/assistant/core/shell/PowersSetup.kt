@@ -45,7 +45,7 @@ object PowersSetup {
             PhonePowers.pair(ctx, port, code).fold(
                 onSuccess = {
                     val status = PhonePowers.bringUp(ctx)
-                    notify(ctx, "PAA powers set up ✓", "$status\nAfter a restart, tap the \"PAA powers\" tile (or open PAA on Wi‑Fi).", false)
+                    notify(ctx, "PA powers are set up", "$status\nAfter a restart, tap the \"PAA powers\" tile (or open PAA on Wi‑Fi).", false)
                 },
                 onFailure = { notify(ctx, "Pairing failed", "${it.message ?: it.javaClass.simpleName}\nKeep the pairing-code box open and reply with the code again.", true) }
             )
@@ -55,7 +55,7 @@ object PowersSetup {
     private fun notify(ctx: Context, title: String, text: String, withReply: Boolean) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "PAA powers", NotificationManager.IMPORTANCE_HIGH))
-        val b = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(android.R.drawable.ic_lock_lock)
+        val b = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alert).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true)
         if (withReply) {

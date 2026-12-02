@@ -140,7 +140,7 @@ class SosService : Service() {
     private fun notification(text: String, countdown: Boolean): Notification {
         nm().createNotificationChannel(NotificationChannel(CHANNEL, "SOS", NotificationManager.IMPORTANCE_HIGH))
         val b = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alert).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(if (drill) "PAA SOS (drill)" else "PAA SOS")
             .setContentText(text).setOngoing(true).setOnlyAlertOnce(!countdown)
         if (countdown) b.addAction(0, "Cancel", PendingIntent.getService(this, 1, Intent(this, SosService::class.java).setAction(ACTION_CANCEL), PendingIntent.FLAG_IMMUTABLE))

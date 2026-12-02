@@ -102,7 +102,7 @@ class SelfChatInbox @Inject constructor(
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_inbox", "PAA replies", NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(7400 + (System.currentTimeMillis() % 50).toInt(), NotificationCompat.Builder(ctx, "paa_inbox")
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("PAA")
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt()).setContentTitle("PAA")
             .setContentText(text.take(120)).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
     }
 }

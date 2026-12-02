@@ -41,7 +41,7 @@ object DevOptionsReminder {
         )
         nm.notify(
             ID, NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("Developer options are on")
                 .setContentText("Banking apps may refuse to open. Turn them off when you're done.")
                 .setContentIntent(open).setAutoCancel(true).build()

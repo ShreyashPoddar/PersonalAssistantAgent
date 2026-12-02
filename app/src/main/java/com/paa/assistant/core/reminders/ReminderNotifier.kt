@@ -75,7 +75,7 @@ object ReminderNotifier {
     }
 
     /** The reminder itself: heads-up (EARLY) or alarm-style with repeating sound (DUE). */
-    /** @param registerUrl hackathon tasks: adds "📝 Register now" (assisted registration in PAA's browser). */
+    /** @param registerUrl hackathon tasks: adds "Register now" (assisted registration in PAA's browser). */
     fun showReminder(context: Context, taskId: Long, title: String, kind: String, due: Long, registerUrl: String? = null) {
         ensureChannels(context)
         val isCatchUp = kind == ReminderScheduler.KIND_CATCHUP
@@ -92,12 +92,12 @@ object ReminderNotifier {
         }
 
         val builder = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alarm).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(
                 when {
-                    isCatchUp -> "⏰ Overdue: $title"
-                    isDue -> "⏰ Due now: $title"
-                    else -> "🔔 Coming up: $title"
+                    isCatchUp -> "Overdue: $title"
+                    isDue -> "Due now: $title"
+                    else -> "Coming up: $title"
                 }
             )
             .setContentText(
@@ -112,16 +112,16 @@ object ReminderNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL_DUE)
-                    .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                    .setContentTitle(if (isDue) "⏰ A task is due" else "🔔 Task coming up")
+                    .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alarm).setColor(0xFFFF6A1F.toInt())
+                    .setContentTitle(if (isDue) "A task is due" else "Task coming up")
                     .build()
             )
             .setAutoCancel(true)
             .setContentIntent(openApp(context, taskId))
-            .addAction(0, "✓ Done", action(context, ACTION_DONE, taskId, title, 1))
-            .addAction(0, "⏱ Snooze 10m", action(context, ACTION_SNOOZE, taskId, title, 2))
+            .addAction(0, "Done", action(context, ACTION_DONE, taskId, title, 1))
+            .addAction(0, "Snooze 10 min", action(context, ACTION_SNOOZE, taskId, title, 2))
         registerUrl?.let { url ->
-            builder.addAction(0, "📝 Register now", PendingIntent.getActivity(
+            builder.addAction(0, "Register now", PendingIntent.getActivity(
                 context, notificationId(taskId) + 900_000,
                 com.paa.assistant.core.hackathon.RegisterActivity.intent(context, url, taskId),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -147,8 +147,8 @@ object ReminderNotifier {
         val whenText = due?.let { SimpleDateFormat("h:mm a, MMM d", Locale.getDefault()).format(Date(it)) } ?: "whenever — no deadline was said"
 
         val notification = NotificationCompat.Builder(context, CHANNEL_SCHEDULED)
-            .setSmallIcon(android.R.drawable.ic_menu_agenda)
-            .setContentTitle("📌 Scheduled: $title")
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
+            .setContentTitle("Scheduled: $title")
             .setContentText("Due $whenText • from $source")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
@@ -158,8 +158,8 @@ object ReminderNotifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
                 NotificationCompat.Builder(context, CHANNEL_SCHEDULED)
-                    .setSmallIcon(android.R.drawable.ic_menu_agenda)
-                    .setContentTitle("📌 PAA scheduled a task")
+                    .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
+                    .setContentTitle("PA scheduled a task")
                     .setContentText("Unlock to view")
                     .build()
             )
@@ -178,8 +178,8 @@ object ReminderNotifier {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.cancel(notificationId(taskId))
         val notification = NotificationCompat.Builder(context, CHANNEL_SCHEDULED)
-            .setSmallIcon(android.R.drawable.checkbox_on_background)
-            .setContentTitle("✅ Done: $title")
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
+            .setContentTitle("Done: $title")
             .setContentText("Marked complete from your chat with $chat")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)

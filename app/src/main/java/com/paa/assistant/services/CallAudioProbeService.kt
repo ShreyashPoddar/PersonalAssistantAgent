@@ -107,7 +107,7 @@ class CallAudioProbeService : Service() {
         DetectionLog.add("diagnostics", "Call audio test", result)
         getSystemService(NotificationManager::class.java).notify(
             NOTIFICATION_ID + 1,
-            NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            NotificationCompat.Builder(this, CHANNEL).setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("Call audio test done").setContentText(result)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(result)).build()
         )
@@ -122,7 +122,7 @@ class CallAudioProbeService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Call audio test", NotificationManager.IMPORTANCE_DEFAULT)
         )
-        val n = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        val n = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
             .setContentTitle(title).setContentText(text).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)

@@ -185,7 +185,7 @@ class GuestChat @Inject constructor(
             val why = com.paa.assistant.core.skills.GuestCalls.request(ctx, hub, chat, sender, ownerName)
             if (why != null) {   // not possible right now: say so instead of promising a call
                 send("Sorry, I can't call right now ($why). I've told $ownerName.")
-                notifyOwner("📞 $sender asked PAA to call", "Couldn't: $why")
+                notifyOwner("$sender asked PA to call", "Couldn't: $why")
                 return
             }
         }
@@ -206,7 +206,7 @@ class GuestChat @Inject constructor(
         if (note != null) {
             repository.createTask(TaskEntity(title = note.take(120), sourceApp = "WhatsApp (via PAA)", sourceMessage = q.take(500),
                 priority = if (g.urgent) 3 else 1))
-            if (!g.urgent) notifyOwner("📨 $sender, via PAA", note)
+            if (!g.urgent) notifyOwner("$sender left you a message", note)
         }
     }
 
@@ -265,7 +265,7 @@ class GuestChat @Inject constructor(
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("paa_inbox", "PAA replies", NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(7500 + (System.currentTimeMillis() % 50).toInt(), NotificationCompat.Builder(ctx, "paa_inbox")
-            .setSmallIcon(android.R.drawable.ic_dialog_email).setContentTitle(title).setContentText(text)
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_chat).setColor(0xFFFF6A1F.toInt()).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setAutoCancel(true).build())
     }
 

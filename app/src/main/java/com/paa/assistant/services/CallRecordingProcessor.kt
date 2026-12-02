@@ -318,8 +318,8 @@ class CallRecordingProcessor @Inject constructor(
         nm.notify(
             contact.hashCode(),
             NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_menu_call)
-                .setContentTitle("📞 $count task${if (count == 1) "" else "s"} from your call with $contact")
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_call).setColor(0xFFFF6A1F.toInt())
+                .setContentTitle("$count task${if (count == 1) "" else "s"} from your call with $contact")
                 .setContentText("Open PAA to see them")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)

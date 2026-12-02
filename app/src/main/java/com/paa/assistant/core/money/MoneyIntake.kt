@@ -64,7 +64,7 @@ class MoneyIntake @Inject constructor(
         )
         nm.notify(
             7501, NotificationCompat.Builder(ctx, "paa_money")
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle(if (direction == "OWED_TO_ME") "Did $person pay you back?" else "Did you pay $person back?")
                 .setContentText("A matching payment came in. Open PAA → Money to mark it settled.")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
