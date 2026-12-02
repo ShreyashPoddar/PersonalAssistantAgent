@@ -78,6 +78,12 @@ CATEGORIES = [
      "no bhej') - a task", "received burst", 3),
     ("a request that arrives in pieces: first only the need or problem ('UPI se payment nahi ho raha', 'form ka link aaya "
      "hai'), then the ask or the push ('tu kar de please', 'jaldi kar expire ho jayega') - one task", "burst", 7),
+    # v20: 'request in pieces' stuck at 1/3 on the real set for many rounds; vary where the ask lands
+    ("a request in pieces with something in between: the need first, then an unrelated line, a sticker/'?' or a "
+     "nudge ('bhai??', 'dekha kya', 'reply kar'), and the actual ask only in the last line ('wo form tu hi bhar de') "
+     "- one task built from the need plus the last ask", "burst", 4),
+    ("a request in pieces where the first line only names a thing ('wo ppt', 'assignment 3', 'hostel form') and the "
+     "next short line is the ask with no object ('bhej de', 'kar dena aaj', 'sign karwa lena') - one task joining both", "burst", 4),
     ("the owner thinks aloud or asks a question about their own work ('case study aaj submit karu ya kal?', 'kya karna "
      "hai isme') - not a task", "sent burst", 2),
     ("someone sends a file, photo, link or receipt, or says they already sent something, with no ask - not a task", "received burst", 2),
