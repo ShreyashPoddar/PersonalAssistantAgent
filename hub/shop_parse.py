@@ -89,6 +89,8 @@ def clean(raw: dict) -> dict | None:
     app = raw.get("app") if raw.get("app") in APPS else "none"
     items = []
     for it in (raw.get("items") or [])[:8]:
+        if not isinstance(it, dict):
+            continue
         q = re.sub(r"\s+", " ", str(it.get("query") or "")).strip().lower()[:80]
         if not q or not re.search(r"[a-z]", q):
             continue
