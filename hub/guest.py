@@ -13,8 +13,9 @@ SCHEMA = {
         "for_owner": {"type": ["string", "null"]},
         "wants_call": {"type": "boolean"},
         "for_pa": {"type": "boolean"},
+        "to_owner": {"type": "boolean"},
     },
-    "required": ["for_pa", "reply", "for_owner", "wants_call"],
+    "required": ["to_owner", "for_pa", "reply", "for_owner", "wants_call"],
 }
 
 SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
@@ -39,7 +40,13 @@ Rules:
   check this PA?", "hey PA what's 2+2", "PA bolo usse", "what do you think PA"). When unsure, true. false ONLY if PA
   is clearly mentioned in passing, as a third party ("my PA set that reminder", "the PA system is loud"). If false:
   reply = "".
-Reply as JSON: {{"for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ...}}"""
+- to_owner: is the new message really written TO {owner} himself rather than to you? Decide from the recent chat:
+  true if they speak to him by name ("{owner}, are you coming?", "bhai {owner} sun"), answer or continue something
+  {owner} himself wrote (lines marked "{owner} (owner)"), or talk to him personally as they did before PA joined
+  ("you said you'd send it", "bro you there?" right after {owner} wrote). false if they are talking to you (PA),
+  replying to your last message, or asking about {owner} ("is {owner} free?", "tell him..."). When unsure and
+  they were just chatting with you, false. If true: reply = "" and for_pa = false — {owner} will answer himself.
+Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ...}}"""
 
 # Never let these out, whatever the model wrote
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
@@ -50,7 +57,7 @@ LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the lapto
 
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
           status: str | None = None, continuing: bool = False, private_notes: str = "", group_notes: str = "",
-          group: str = "") -> dict:
+          group: str = "", chat_recent: list[str] | None = None) -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
@@ -74,6 +81,16 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     if group_notes and not group:
         sys_text += ("\n\nRecent talk in WhatsApp groups they are in (shared with them already; use only if relevant):\n"
                      + group_notes[:1500])
+    if chat_recent:
+        lines = [str(x)[:300] for x in chat_recent[-12:]]
+        # the owner wrote after PA's last message: he has taken over, so this message is for him
+        last_pa = max((i for i, l in enumerate(lines) if "🤖" in l), default=-1)
+        last_owner = max((i for i, l in enumerate(lines) if l.startswith("You:") and "🤖" not in l), default=-1)
+        if last_owner > last_pa:
+            return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False, "to_owner": True}
+        sys_text += ("\n\nThe last messages of this WhatsApp chat, oldest first (lines marked \"(owner)\" are "
+                     f"{owner or 'the owner'} himself; lines with 🤖 are yours):\n" +
+                     "\n".join(("%s (owner):%s" % (owner or "Owner", l[4:])) if l.startswith("You:") else l for l in lines))
     msgs = [{"role": "system", "content": sys_text}]
     for h in recent:
         msgs.append({"role": "assistant" if h.get("who") == "paa" else "user", "content": str(h.get("text", ""))[:500]})
@@ -94,11 +111,13 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
 
 
 def clean(out: dict, owner: str) -> dict:
+    if out.get("to_owner") is True:
+        return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False, "to_owner": True}
     if out.get("for_pa") is False:
-        return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False}
+        return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False, "to_owner": False}
     say = str(out.get("reply") or "").strip()[:600]
     note = out.get("for_owner")
     note = str(note).strip()[:300] if note else None
     if not say or _LEAK.search(say):
         say = f"I'm PAA, {owner}'s AI assistant. I can't share that, but I'll pass your message on."
-    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call")), "for_pa": True}
+    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call")), "for_pa": True, "to_owner": False}

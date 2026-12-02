@@ -35,3 +35,11 @@ class CleanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnerTookOverTest(unittest.TestCase):
+    def test_owner_wrote_after_pa_means_for_owner(self):
+        import guest
+        r = guest.reply("http://127.0.0.1:9", "Ravi", "Aman", "bro you coming?", [], continuing=True,
+                        chat_recent=["Aman: PA is he free?", "🤖 PA: busy till 8", "You: haan 9 baje aaunga"])
+        self.assertTrue(r["to_owner"])

@@ -30,6 +30,7 @@ class GuestChat @Inject constructor(
     @ApplicationContext private val ctx: Context,
     private val repository: TaskRepository,
     private val selfChat: SelfChatInbox,
+    private val history: com.paa.assistant.data.db.ChatHistoryDao,
 ) {
     private val recent = HashMap<String, Long>()
     private val sentTexts = ArrayDeque<String>()
@@ -54,6 +55,11 @@ class GuestChat @Inject constructor(
         (conversations[convKey(chat)] ?: 0L) > System.currentTimeMillis() - 20 * 60_000L
     }
     private fun converse(chat: String) = synchronized(conversations) { conversations[convKey(chat)] = System.currentTimeMillis() }
+
+    private fun stepBack(chat: String, why: String) {
+        DetectionLog.add("system", "PA reply", "PA steps back: $why")
+        ownerActive(chat, "")
+    }
 
     /** The owner wrote in [chat] (not PA's own 🤖 message): PA steps back until it's asked again. */
     fun ownerActive(chat: String?, text: String) {
@@ -154,7 +160,16 @@ class GuestChat @Inject constructor(
         // other people only ever get a busy/free category, never details (OwnerContext.status)
         val status = runCatching { com.paa.assistant.core.brain.OwnerContext.status(ctx, repository)?.phrase }.getOrNull()
         val continuing = inConversation(chat)
-        val g = hub?.guest(ownerName, sender, q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null)?.getOrNull()
+        // the real chat (the owner's own lines too), so the laptop can tell "talking to PA" from "talking to the owner"
+        val chatRecent = runCatching { history.recent("WHATSAPP|$chat", 12).reversed() }.getOrDefault(emptyList())
+        val fromHub = hub?.guest(ownerName, sender, q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null,
+            chatRecent)?.getOrNull()
+        if (fromHub?.toOwner == true) { stepBack(chat, "they're talking to you, not PA"); return }
+        // laptop away: only the plain name check ("Riya, …" to an owner called Riya) can tell
+        if (fromHub == null && !isGroup && continuing && !MENTION.containsMatchIn(text) && addressesOwner(text)) {
+            stepBack(chat, "they're talking to you by name"); return
+        }
+        val g = fromHub
             ?: HubClient.GuestReply("Hi, I'm PAA, $ownerName's AI assistant. I'll pass your message on.", "$sender: ${q.take(200)}", false)
         if (!g.forPa) { DetectionLog.add("system", "PA reply", "PA only mentioned in passing — no reply"); return }
         val kind = if (isGroup) "group" else "guest"
@@ -249,6 +264,24 @@ class GuestChat @Inject constructor(
         /** "PA, …", "@PA …", "oyee PA …", "PAA: …" at the start of a message. */
         /** PA's own words (its replies carry 🤖 / start with "PA:") — never a request to PA. */
         fun isPaWords(text: String): Boolean = text.contains("🤖") || Regex("^\\s*PA\\s*:").containsMatchIn(text)
+
+        /**
+         * The message speaks TO the owner by name (here the owner is "Riya"): "Riya, ...", "hi Riya", "..., Riya?" or "@Riya".
+         * Talking ABOUT them ("is Riya coming?") is still for PA.
+         */
+        fun addressesOwner(text: String, owner: List<String> = com.paa.assistant.core.profile.UserProfile.names): Boolean {
+            val names = owner.filter { it.isNotBlank() }
+            if (names.isEmpty()) return false
+            val n = names.joinToString("|") { Regex.escape(it) }
+            val greet = """(?:hi|hii+|hey|hello|helo|oye+|oi|arre|are|bhai|bro|yo|sun|suno|listen)"""
+            val tail = """(?:\s*(?:bhai|bro|yaar|ji))?"""
+            val o = RegexOption.IGNORE_CASE
+            return Regex("""@($n)\b""", o).containsMatchIn(text) ||                                   // @Riya
+                Regex("""^\s*(?:$greet[\s,!]+)?($n)\b$tail\s*[,!:?.\-]""", o).containsMatchIn(text) ||  // "Riya, ..." / "hey Riya!"
+                Regex("""^\s*$greet[\s,!]+($n)\b""", o).containsMatchIn(text) ||
+                Regex("""^\s*($n)\s+(?:bhai|bro|yaar|ji)\b""", o).containsMatchIn(text) ||               // "Riya bhai notes bhej de"                     // "hi Riya kab aayega"
+                Regex(""",\s*(?:$greet\s+)?($n)$tail\s*[?!.]*\s*$""", o).containsMatchIn(text)        // "..., Riya?"
+        }
 
         /** "PA" anywhere in a message (whole word, or @PA); whether it's really for PA is the laptop's call. */
         val MENTION = Regex("(?:^|[^\\p{L}\\p{N}@])@?(?:pa|paa)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)

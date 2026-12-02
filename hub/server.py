@@ -361,7 +361,8 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                                                        continuing=bool(b.get("continuing")),
                                                        private_notes=str(b.get("private_notes") or "")[:1500],
                                                        group_notes=str(b.get("group_notes") or "")[:2000],
-                                                       group=str(b.get("group") or "")))
+                                                       group=str(b.get("group") or ""),
+                                                       chat_recent=[str(x) for x in (b.get("chat_recent") or [])][-12:]))
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/call/assist":   # "Oyee PA" during the owner's own call: {command, transcript, owner, now}

@@ -195,7 +195,6 @@ class ChatTaskAccessibilityService : AccessibilityService() {
                 }
                 continue
             }
-            if (mine) guestChat.ownerActive(chat, text)   // the owner wrote here: PA steps back until asked again
             val forPa = !mine && guestChat.wants(pkg, isGroup, text, chat)
             // Only messages that just arrived (or that came while the chat was closed). A bubble that appears while
             // the chat is already open is new even if its time can't be read.
@@ -204,6 +203,9 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             // opening a chat: "PA" messages from before were answered from their notification already — only reply
             // to ones from the last 2 minutes (or that arrive while it's open)
             val paFresh = !firstLook || (time != null && now - time < 2 * 60_000L)
+            // the owner wrote here just now: PA steps back. Their older messages still on screen when the chat is
+            // opened don't count — opening a chat alone never stops PA
+            if (mine && paFresh) guestChat.ownerActive(chat, text)
             if (forPa && !paFresh) { DetectionLog.add("system", "PA reply", "open chat: older PA message, already handled"); continue }
             if (forPa) DetectionLog.add("system", "PA reply", "open chat: PA message seen (${if (fresh) "new" else "old"}, time ${if (time != null) "read" else "unreadable"})")
             if (!fresh || time == null && !forPa) continue
