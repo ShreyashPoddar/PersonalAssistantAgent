@@ -136,9 +136,9 @@ fun ChatsScreen(onOpen: (ChatSummary) -> Unit, onActivity: () -> Unit, vm: Chats
         }
         val (handled, rest) = shown.partition { it.paReply != null }
         if (handled.isNotEmpty() && filter != "PA replied") item { SectionLabel("PA replied") }
-        items(handled, key = { "h" + it.key }) { c -> ChatRow(c, paLine = true) { onOpen(c) } }
+        items(handled, key = { "h" + it.key }) { c -> Box(Modifier.animateItem()) { ChatRow(c, paLine = true) { onOpen(c) } } }
         if (rest.isNotEmpty()) item { SectionLabel(if (handled.isEmpty()) "Last 4 days" else "Other chats") }
-        items(rest, key = { "r" + it.key }) { c -> ChatRow(c, paLine = false) { onOpen(c) } }
+        items(rest, key = { "r" + it.key }) { c -> Box(Modifier.animateItem()) { ChatRow(c, paLine = false) { onOpen(c) } } }
         item {
             QuietButton("Everything PA did, and who it may message", onActivity, Modifier.padding(top = 12.dp))
         }

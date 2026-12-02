@@ -64,6 +64,20 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
 - Rail cards animate in only once per day. Elements you tap a lot (tabs, chips) get no motion beyond the press state.
 - Completing a task: the card shrinks into a past dot on the rail, with a CONFIRM haptic (the "peak-end" tick).
 - PA didn't understand: the plate shakes slightly, with a REJECT haptic.
+- **Press feedback:**
+  - buttons and chips squeeze to 0.94–0.96 and spring back, with a light tick;
+  - the main button gives a firmer tick;
+  - list rows dim slightly while pressed.
+- **Toggles** are custom: the thumb slides on a spring, stretches while held, and the track turns cream in 150 ms.
+- **Tab bar:** a pill slides behind the chosen tab, and its icon bumps.
+- **Page transitions:**
+  - sub-pages slide in a tenth of the screen width while fading;
+  - tabs cross-fade.
+- **Other motion:**
+  - the Money total counts up in about 300 ms;
+  - list items animate in and out (a finished task folds away);
+  - the live card expands in and out.
+- **Logo:** the Hindi letter प ("pa") in cream with an orange headline (the "now" line), on emerald. There's a monochrome version for themed icons.
 - With **Less motion** on, there are no springs, only fades, and the voice line becomes a static level bar.
 
 ## 5. Screens

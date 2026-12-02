@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -89,13 +91,15 @@ fun AppShell() {
 
     Column(Modifier.fillMaxSize().background(Paa.Bg).statusBarsPadding()) {
         Box(Modifier.weight(1f)) {
-            NavHost(nav, startDestination = "today") {
-                composable("today") { TodayScreen(onTalk = talk, onOpenTask = { openTask = it; nav.navigate("task") }) }
-                composable("chats") { ChatsScreen(onOpen = { openChat = it; nav.navigate("chat") }, onActivity = { nav.navigate("activity") }) }
+            NavHost(nav, startDestination = "today",
+                enterTransition = Motion.pageIn, exitTransition = Motion.pageOut,
+                popEnterTransition = Motion.pagePopIn, popExitTransition = Motion.pagePopOut) {
+                composable("today", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { TodayScreen(onTalk = talk, onOpenTask = { openTask = it; nav.navigate("task") }) }
+                composable("chats", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { ChatsScreen(onOpen = { openChat = it; nav.navigate("chat") }, onActivity = { nav.navigate("activity") }) }
                 composable("chat") { openChat?.let { ChatDetailScreen(it, onBack = { nav.popBackStack() }) } }
                 composable("activity") { ActivityPage({ nav.popBackStack() }) }
-                composable("money") { MoneyScreen() }
-                composable("you") { YouScreen(nav) }
+                composable("money", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { MoneyScreen() }
+                composable("you", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { YouScreen(nav) }
                 composable("task") { openTask?.let { TaskDetailScreen(it, onBack = { nav.popBackStack() }) } }
                 composable("laptop") { LaptopPage { nav.popBackStack() } }
                 composable("sos") { SosPage({ nav.popBackStack() }) }
@@ -118,20 +122,38 @@ fun AppShell() {
     }
 }
 
+/** Tab bar: a cream pill slides to the chosen tab on a spring; the icon gives a quick bump. */
 @Composable
 private fun TabBar(current: String?, onPick: (String) -> Unit) {
+    val idx = tabs.indexOfFirst { it.route == current }.coerceAtLeast(0)
+    val pos by androidx.compose.animation.core.animateFloatAsState(idx.toFloat(), Motion.snappy(), label = "tabPill")
+    val h = rememberHaptics()
     Column(Modifier.background(Paa.Bg).navigationBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Paa.Line))
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 8.dp)) {
-            tabs.forEach { t ->
-                val on = t.route == current
-                Column(
-                    Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
-                        .clickable { onPick(t.route) }.semantics { role = Role.Tab; selected = on },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(t.icon, null, tint = if (on) Paa.Text else Paa.Text3, modifier = Modifier.size(24.dp))
-                    Text(t.label, style = Paa.T13.copy(color = if (on) Paa.Text else Paa.Text3, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal))
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)) {
+            val w = maxWidth / tabs.size
+            // the sliding pill behind the active icon
+            Box(
+                Modifier.offset(x = w * pos + (w - 56.dp) / 2, y = 2.dp).size(width = 56.dp, height = 30.dp)
+                    .clip(RoundedCornerShape(15.dp)).background(Paa.Raised2)
+            )
+            Row(Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { i, t ->
+                    val on = i == idx
+                    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val bump by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0.92f, Motion.snappy(), label = "bump")
+                    val tint by androidx.compose.animation.animateColorAsState(if (on) Paa.Text else Paa.Text3, androidx.compose.animation.core.tween(150), label = "tint")
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 52.dp).pressSqueeze(src, 0.9f)
+                            .clickable(interactionSource = src, indication = null) { if (!on) h.tick(false); onPick(t.route) }
+                            .semantics { role = Role.Tab; selected = on },
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Top
+                    ) {
+                        Box(Modifier.height(34.dp), contentAlignment = Alignment.Center) {
+                            Icon(t.icon, null, tint = tint, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = bump; scaleY = bump })
+                        }
+                        Text(t.label, style = Paa.T13.copy(color = tint, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal))
+                    }
                 }
             }
         }

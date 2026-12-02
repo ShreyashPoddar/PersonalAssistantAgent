@@ -106,6 +106,14 @@ fun VoiceOverlayScreen(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
+        val appear = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = appear,
+            // rises from the bottom and settles in ~220 ms
+            enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f)) { it / 3 } +
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)) +
+                androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 700f), initialScale = 0.96f)
+        ) {
         Column(
             Modifier
                 .navigationBarsPadding().imePadding()
@@ -213,6 +221,7 @@ fun VoiceOverlayScreen(
                 }
                 IconSquare(Icons.Outlined.Close, "Close", onClick = onDismiss)
             }
+        }
         }
     }
 }

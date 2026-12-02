@@ -55,13 +55,18 @@ fun MoneyScreen(vm: MoneyViewModel = hiltViewModel()) {
     LazyColumn(Modifier.fillMaxSize().background(Paa.Bg), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp)) {
         item {
             Text("${monthName.format(Date(now))} so far", style = Paa.T13)
-            Text(rupees(spent), style = Paa.hero(64))
+            // quick count-up when the total changes (~300 ms)
+            val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+            androidx.compose.runtime.LaunchedEffect(spent) { shown.animateTo(spent.toFloat(), androidx.compose.animation.core.tween(320, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            Text(rupees(shown.value.toLong()), style = Paa.hero(64))
             Text("spent, from bank SMS and UPI alerts", style = Paa.T15.copy(color = Paa.Text2))
         }
         item {
             Row(Modifier.fillMaxWidth().height(72.dp).padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                val grow = remember { androidx.compose.animation.core.Animatable(0f) }
+                androidx.compose.runtime.LaunchedEffect(Unit) { grow.animateTo(1f, Motion.settle()) }
                 perDay.forEachIndexed { i, v ->
-                    Box(Modifier.weight(1f).fillMaxHeight(maxOf(0.06f, v.toFloat() / top)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                    Box(Modifier.weight(1f).fillMaxHeight(maxOf(0.06f, v.toFloat() / top * grow.value)).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                         .background(if (i == perDay.lastIndex) Paa.Accent else Paa.ChipLine))
                 }
             }

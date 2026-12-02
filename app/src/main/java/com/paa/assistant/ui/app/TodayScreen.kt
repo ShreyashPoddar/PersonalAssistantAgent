@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -111,6 +112,8 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
     val tasks by vm.tasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val actions by vm.actions.collectAsStateWithLifecycle(initialValue = emptyList())
     val live by PaLive.job.collectAsStateWithLifecycle()
+    var lastLive by remember { mutableStateOf<PaLive.Job?>(null) }
+    if (live != null) lastLive = live
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
 
@@ -141,7 +144,13 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
                     }
                 }
             }
-            live?.let { job -> item { LiveCard(job, now) } }
+            item(key = "live") {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = live != null,
+                    enter = androidx.compose.animation.expandVertically(Motion.settle()) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+                    exit = androidx.compose.animation.shrinkVertically(Motion.settle()) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120))
+                ) { lastLive?.let { LiveCard(it, now) } }
+            }
 
             // the rail
             item { Spacer(Modifier.height(12.dp)) }
@@ -152,10 +161,10 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
                         modifier = Modifier.clickable { showAllPast = true }.padding(vertical = 4.dp))
                 }
             }
-            past.forEach { a -> item(key = "a${a.id}") { RailRow(hm.format(Date(a.at)), Dot.Past) { PastLine(a) } } }
+            past.forEach { a -> item(key = "a${a.id}") { RailRow(mod = Modifier.animateItem(), time = hm.format(Date(a.at)), dot = Dot.Past) { PastLine(a) } } }
             missed.forEach { t ->
                 item(key = "m${t.id}") {
-                    RailRow(hm.format(Date(t.dueTimestamp!!)), Dot.Missed) {
+                    RailRow(mod = Modifier.animateItem(), time = hm.format(Date(t.dueTimestamp!!)), dot = Dot.Missed) {
                         TaskCard(t, sub = "Missed · " + whenText(t.dueTimestamp, now), needsYou = true,
                             onDone = { vm.done(t.id) }, onLater = { vm.later(t) }, onOpen = { onOpenTask(t) })
                     }
@@ -164,7 +173,7 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
             item { NowLine(hma.format(Date(now)).lowercase()) }
             ahead.forEach { t ->
                 item(key = "t${t.id}") {
-                    RailRow(hm.format(Date(t.dueTimestamp!!)), Dot.Future) {
+                    RailRow(mod = Modifier.animateItem(), time = hm.format(Date(t.dueTimestamp!!)), dot = Dot.Future) {
                         TaskCard(t, sub = inMinutes(t.dueTimestamp - now), needsYou = false,
                             onDone = { vm.done(t.id) }, onLater = { vm.later(t) }, onOpen = { onOpenTask(t) })
                     }
@@ -172,7 +181,7 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
             }
             anyTime.forEach { t ->
                 item(key = "y${t.id}") {
-                    RailRow("Any", Dot.Future, dimTime = true) {
+                    RailRow(mod = Modifier.animateItem(), time = "Any", dot = Dot.Future, dimTime = true) {
                         PaaCard(Modifier.clickable { onOpenTask(t) }, dashed = true) {
                             Text(t.title, style = Paa.T15.copy(fontSize = 17.sp))
                             sourceLine(t)?.let { Text(it, style = Paa.T13) }
@@ -203,9 +212,13 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
         }
 
         // talk to PA
+        val fabSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val fabIn = remember { androidx.compose.animation.core.Animatable(0.6f) }
+        LaunchedEffect(Unit) { fabIn.animateTo(1f, Motion.snappy()) }
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp).size(60.dp).clip(RoundedCornerShape(18.dp))
-                .background(Paa.Accent).combinedClickable(onClick = onTalk, onLongClick = { newTask = TaskEntity(title = "") })
+            Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer { scaleX = fabIn.value; scaleY = fabIn.value; alpha = ((fabIn.value - 0.6f) / 0.4f).coerceIn(0f, 1f) }
+                .pressSqueeze(fabSrc, 0.92f).size(60.dp).clip(RoundedCornerShape(18.dp))
+                .background(Paa.Accent).combinedClickable(interactionSource = fabSrc, indication = null, onClick = onTalk, onLongClick = { newTask = TaskEntity(title = "") })
                 .semantics { contentDescription = "Talk to PA. Long-press to add a task" },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Outlined.Mic, null, tint = Paa.OnAccent, modifier = Modifier.size(26.dp)) }
@@ -230,8 +243,8 @@ private enum class Dot { None, Past, Missed, Future }
 
 /** One step on the rail: time on the left, line + dot, then content. */
 @Composable
-private fun RailRow(time: String, dot: Dot, dimTime: Boolean = false, content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(end = 20.dp)) {
+private fun RailRow(time: String, dot: Dot, dimTime: Boolean = false, mod: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(mod.fillMaxWidth().height(IntrinsicSize.Min).padding(end = 20.dp)) {
         Text(time, style = Paa.T13.copy(color = if (dot == Dot.Future && !dimTime) Paa.Text else Paa.Text3),
             textAlign = TextAlign.End, modifier = Modifier.width(56.dp).padding(top = 2.dp))
         Box(Modifier.width(28.dp).fillMaxHeight()) {

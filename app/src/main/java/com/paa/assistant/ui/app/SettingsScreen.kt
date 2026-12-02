@@ -10,7 +10,13 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,14 +71,33 @@ import java.util.Locale
 
 // ── shared bits ───────────────────────────────────────────────────────────────
 
+/**
+ * Custom toggle: the thumb slides on a spring with a small overshoot, stretches while pressed
+ * (like a finger squashing it), the track fills cream in ~150 ms, and it ticks.
+ */
 @Composable
-fun PaaSwitch(on: Boolean, onChange: (Boolean) -> Unit) = Switch(
-    checked = on, onCheckedChange = onChange,
-    colors = SwitchDefaults.colors(
-        checkedThumbColor = Paa.Bg, checkedTrackColor = Paa.Text, checkedBorderColor = Paa.Text,
-        uncheckedThumbColor = Paa.Text2, uncheckedTrackColor = Paa.SwitchOff, uncheckedBorderColor = Paa.SwitchOff
-    )
-)
+fun PaaSwitch(on: Boolean, onChange: (Boolean) -> Unit) {
+    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val h = rememberHaptics()
+    val pos by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.snappy(), label = "thumb")
+    val stretch by androidx.compose.animation.core.animateDpAsState(if (pressed) 6.dp else 0.dp, Motion.snappy(), label = "stretch")
+    val track by androidx.compose.animation.animateColorAsState(if (on) Paa.Text else Paa.SwitchOff, androidx.compose.animation.core.tween(150), label = "track")
+    val thumb by androidx.compose.animation.animateColorAsState(if (on) Paa.Bg else Paa.Text2, androidx.compose.animation.core.tween(150), label = "thumbC")
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(width = 48.dp, height = 28.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(track)
+            .toggleable(value = on, interactionSource = src, indication = null, role = androidx.compose.ui.semantics.Role.Switch) { h.tick(false); onChange(it) }
+    ) {
+        val travel = 48.dp - 22.dp - 6.dp - stretch
+        androidx.compose.foundation.layout.Box(
+            Modifier.padding(3.dp)
+                .offset(x = travel * pos)   // right edge stays put when stretching while on
+                .size(width = 22.dp + stretch, height = 22.dp)
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(11.dp)).background(thumb)
+        )
+    }
+}
 
 @Composable
 private fun SwitchRow(title: String, sub: String? = null, on: Boolean, last: Boolean = false, onChange: (Boolean) -> Unit) {

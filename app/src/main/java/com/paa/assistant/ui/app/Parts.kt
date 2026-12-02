@@ -1,6 +1,15 @@
 package com.paa.assistant.ui.app
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.foundation.background
@@ -50,38 +59,55 @@ fun PaaCard(modifier: Modifier = Modifier, dashed: Boolean = false, content: @Co
     )
 }
 
-/** Small outlined action (Done, Later, Reply). */
+/** Small outlined action (Done, Later, Reply). Fills in while pressed, squeezes, ticks. */
 @Composable
 fun Chip(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    OutlinedButton(
-        onClick = onClick, modifier = modifier.height(36.dp),
-        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, Paa.ChipLine),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = Paa.Text)
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val bg by animateColorAsState(if (pressed) Paa.ChipLine else Paa.Bg.copy(alpha = 0f), tween(90), label = "chipBg")
+    val h = rememberHaptics()
+    Box(
+        modifier.height(36.dp).pressSqueeze(src, 0.94f).clip(RoundedCornerShape(10.dp)).background(bg)
+            .border(1.dp, Paa.ChipLine, RoundedCornerShape(10.dp))
+            .clickable(interactionSource = src, indication = null, role = Role.Button) { h.tick(false); onClick() }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center
     ) { Text(label, style = Paa.T15.copy(fontSize = 14.sp)) }
+}
+
+@Composable
+private fun PaaButton(label: String, onClick: () -> Unit, modifier: Modifier, height: Int, bg: Color, fg: Color, strong: Boolean, style: TextStyle) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val fill by animateColorAsState(if (pressed) androidx.compose.ui.graphics.lerp(bg, fg, 0.12f) else bg, tween(90), label = "btn")
+    val h = rememberHaptics()
+    Box(
+        modifier.heightIn(min = height.dp).pressSqueeze(src, 0.96f).clip(RoundedCornerShape(12.dp)).background(fill)
+            .clickable(interactionSource = src, indication = null, role = Role.Button) { h.tick(strong); onClick() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, style = style.copy(color = fg)) }
 }
 
 /** The one filled button on a screen. */
 @Composable
-fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(
-        onClick = onClick, modifier = modifier.height(48.dp), shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Paa.Text, contentColor = Paa.OnAccent)
-    ) { Text(label, style = Paa.T17.copy(color = Paa.OnAccent)) }
-}
+fun PrimaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    PaaButton(label, onClick, modifier, 48, Paa.Text, Paa.OnAccent, true, Paa.T17)
 
 @Composable
-fun SecondaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Button(
-        onClick = onClick, modifier = modifier.height(44.dp), shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = Paa.Raised2, contentColor = Paa.Text),
-        contentPadding = PaddingValues(horizontal = 16.dp)
-    ) { Text(label, style = Paa.T15.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) }
-}
+fun SecondaryButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) =
+    PaaButton(label, onClick, modifier, 44, Paa.Raised2, Paa.Text, false, Paa.T15.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
 
 @Composable
 fun QuietButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.heightIn(min = 44.dp)) { Text(label, style = Paa.T15.copy(color = Paa.Text2)) }
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val c by animateColorAsState(if (pressed) Paa.Text else Paa.Text2, tween(90), label = "quiet")
+    Box(
+        modifier.heightIn(min = 44.dp).pressSqueeze(src, 0.96f).clip(RoundedCornerShape(10.dp))
+            .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onClick).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart
+    ) { Text(label, style = Paa.T15.copy(color = c)) }
 }
 
 @Composable
@@ -100,12 +126,18 @@ fun SectionLabel(text: String) {
 /** List row with a bottom line; at least 56 dp tall. */
 @Composable
 fun PaaRow(onClick: (() -> Unit)? = null, last: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val rowBg by animateColorAsState(if (pressed) Paa.Surface else Paa.Bg.copy(alpha = 0f), tween(90), label = "row")
     Column {
         Row(
             Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 56.dp)
-                .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+                .let { m ->
+                    if (onClick == null) m else m.pressSqueeze(src, 0.985f).clip(RoundedCornerShape(10.dp)).background(rowBg)
+                        .clickable(interactionSource = src, indication = null, onClick = onClick)
+                }
                 .padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
