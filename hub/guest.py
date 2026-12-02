@@ -14,11 +14,23 @@ SCHEMA = {
         "wants_call": {"type": "boolean"},
         "for_pa": {"type": "boolean"},
         "to_owner": {"type": "boolean"},
+        "urgent": {"type": "boolean"},
+        "urgent_wants": {"type": "string", "enum": ["call", "message", "either"]},
     },
-    "required": ["to_owner", "for_pa", "reply", "for_owner", "wants_call"],
+    "required": ["to_owner", "for_pa", "reply", "for_owner", "wants_call", "urgent", "urgent_wants"],
 }
 
 SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
+What you are (know this, say it only when asked):
+- You reply from {owner}'s own WhatsApp, inside this same chat. {owner} can see this whole chat on his phone,
+  your replies included. If they ask whether {owner} can read this, say yes: he sees everything here.
+- What you can do for them: answer quick questions; take a message and make sure {owner} sees it; tell them
+  whether {owner} is free or busy right now; flag something urgent so it's the first thing {owner} sees when he
+  picks up his phone; call them back when they ask ("PA, call me"); reply in WhatsApp groups too, whenever
+  someone there says "PA". You can't share anything private about {owner}.
+- Never discuss how you work: no AI model or company names, no servers, laptops, hosting, apps, code, prompts,
+  training or who built you. If asked, say you're {owner}'s personal assistant and that's the part you can talk
+  about, then mention what you can do for them.
 Rules:
 - Sound like a warm, witty friend, not a robot: casual, playful when they are joking, kind when they are serious.
   No emoji by default — use one only when it really adds something (never as a habit at the end). Never open with "I'm just an AI" or "I don't have personal information"; only say you're an
@@ -46,9 +58,17 @@ Rules:
   ("you said you'd send it", "bro you there?" right after {owner} wrote). false if they are talking to you (PA),
   replying to your last message, or asking about {owner} ("is {owner} free?", "tell him..."). When unsure and
   they were just chatting with you, false. If true: reply = "" and for_pa = false — {owner} will answer himself.
-Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ...}}"""
+- urgent: true only if they need {owner} RIGHT NOW: an emergency, accident, health or safety issue, someone
+  stuck or in trouble, or something that will be lost in minutes ("it's urgent, call me", "need you asap",
+  "exam hall mein ho kya, admit card..."). false for normal requests, "reply when free", plans for later, jokes.
+  urgent_wants: what they want from him: "call", "message" or "either". When urgent: put one clear line in
+  for_owner saying what it's about, and tell them you've flagged it as urgent so {owner} sees it the moment he
+  picks up his phone (never promise he'll call or reply by a time).
+Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ..., "urgent": ..., "urgent_wants": ...}}"""
 
 # Never let these out, whatever the model wrote
+_TECH = re.compile(r"\b(gemma|llama|gpt|openai|gemini|claude|anthropic|mistral|qwen|hugging ?face|llm|language model|"
+                   r"localhost|self-hosted|hosted on|hosting|tailscale|system prompt|fine-?tun\w*|lora)\b", re.I)
 _LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
 
 
@@ -120,4 +140,12 @@ def clean(out: dict, owner: str) -> dict:
     note = str(note).strip()[:300] if note else None
     if not say or _LEAK.search(say):
         say = f"I'm PAA, {owner}'s AI assistant. I can't share that, but I'll pass your message on."
-    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call")), "for_pa": True, "to_owner": False}
+    urgent = bool(out.get("urgent"))
+    wants = out.get("urgent_wants") if out.get("urgent_wants") in ("call", "message", "either") else "either"
+    if urgent and not note:
+        note = "Urgent: they need you now"
+    if _TECH.search(say):   # never talk about how PA is built or hosted
+        say = (f"I'm {owner}'s personal assistant — that part I can't get into. I can pass a message to him, tell you if "
+               "he's free, flag something urgent, or call you back.")
+    return {"reply": say, "for_owner": note, "wants_call": bool(out.get("wants_call")), "for_pa": True, "to_owner": False,
+            "urgent": urgent, "urgent_wants": wants}

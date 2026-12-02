@@ -156,11 +156,22 @@ fun VoiceOverlayScreen(
                             .border(1.dp, Paa.ChipLine, RoundedCornerShape(14.dp)).padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (p.choose) {
+                            Text("Which one? Tap a name, or say something that tells them apart", style = Paa.T13)
+                            Text(p.text, style = Paa.T17.copy(fontWeight = FontWeight.Normal))
+                            (listOf(p.contact) + p.alternatives).forEach { o ->
+                                Text(o.name, style = Paa.T17.copy(color = Paa.Text),
+                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                        .border(1.dp, Paa.ChipLine, RoundedCornerShape(10.dp)).clickable { viewModel.choose(o) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp))
+                            }
+                        } else {
                         Text("PA wants to send this to ${p.contact.name}" + if (p.sms) " by SMS" else "", style = Paa.T13)
                         Text(p.text, style = Paa.T17.copy(fontWeight = FontWeight.Normal))
                         p.alternatives.forEach { alt ->
                             Text("Send to ${alt.name} instead", style = Paa.T15.copy(color = Paa.Accent),
                                 modifier = Modifier.clickable { viewModel.confirmSend(alt) }.padding(vertical = 6.dp))
+                        }
                         }
                     }
                 }
@@ -204,6 +215,7 @@ fun VoiceOverlayScreen(
             // actions
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
+                    ui.pendingSend?.choose == true -> SecondaryButton("Cancel", { viewModel.cancelSend() }, Modifier.weight(1f).height(48.dp))
                     ui.pendingSend != null -> {
                         PrimaryButton("Send", { viewModel.confirmSend() }, Modifier.weight(1f))
                         SecondaryButton("Cancel", { viewModel.cancelSend() }, Modifier.height(48.dp))

@@ -166,7 +166,7 @@ class GuestChat @Inject constructor(
         val continuing = inConversation(chat)
         // the real chat (the owner's own lines too), so the laptop can tell "talking to PA" from "talking to the owner"
         val chatRecent = runCatching { history.recent("WHATSAPP|$chat", 12).reversed() }.getOrDefault(emptyList())
-        val fromHub = hub?.guest(ownerName, sender, q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null,
+        val fromHub = hub?.guest(ownerName, com.paa.assistant.core.messaging.ContactResolver.firstName(sender), q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null,
             chatRecent)?.getOrNull()
         if (fromHub?.toOwner == true) { stepBack(chat, "they're talking to you, not PA"); return }
         // laptop away: only the plain name check ("Riya, …" to an owner called Riya) can tell
@@ -198,9 +198,15 @@ class GuestChat @Inject constructor(
                 if (!inConversation(chat)) mem.history(ctx, memId, HubSettings(ctx).let { x -> x.pairing?.takeIf { x.enabled }?.let { HubClient(it) } }, kind, wname)
             }
         }
+        // they need the owner right now: a popup that's the first thing the owner sees (the owner decides what to do)
+        if (g.urgent) {
+            DetectionLog.add("system", "PA reply", "urgent: popup shown to you (${g.urgentWants})")
+            com.paa.assistant.ui.overlay.UrgentActivity.show(ctx, sender, if (isGroup) groupTitle else sender, note, q, g.urgentWants)
+        }
         if (note != null) {
-            repository.createTask(TaskEntity(title = note.take(120), sourceApp = "WhatsApp (via PAA)", sourceMessage = q.take(500)))
-            notifyOwner("📨 $sender, via PAA", note)
+            repository.createTask(TaskEntity(title = note.take(120), sourceApp = "WhatsApp (via PAA)", sourceMessage = q.take(500),
+                priority = if (g.urgent) 3 else 1))
+            if (!g.urgent) notifyOwner("📨 $sender, via PAA", note)
         }
     }
 
@@ -259,7 +265,7 @@ class GuestChat @Inject constructor(
          */
         fun signed(text: String, groupMember: String?): String {
             val t = text.trim().removePrefix("🤖").trim()
-            return "🤖 " + (if (!groupMember.isNullOrBlank()) "${groupMember.trim()}, " else "") + t
+            return "🤖 " + (if (!groupMember.isNullOrBlank()) "${com.paa.assistant.core.messaging.ContactResolver.firstName(groupMember)}, " else "") + t
         }
 
         const val PAA_PKG = "com.whatsapp.w4b"

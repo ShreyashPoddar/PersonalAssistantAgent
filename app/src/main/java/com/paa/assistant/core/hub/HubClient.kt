@@ -183,7 +183,8 @@ class HubClient(private val pairing: HubPairing) {
         if (o.optBoolean("addressed")) o.optString("message").takeIf { it.isNotBlank() && it != "null" } else null
     }
 
-    data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean, val forPa: Boolean = true, val toOwner: Boolean = false)
+    data class GuestReply(val reply: String, val forOwner: String?, val wantsCall: Boolean, val forPa: Boolean = true, val toOwner: Boolean = false,
+                           val urgent: Boolean = false, val urgentWants: String = "either")
 
     suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null,
                       continuing: Boolean = false, privateNotes: String = "", groupNotes: String = "",
@@ -192,7 +193,8 @@ class HubClient(private val pairing: HubPairing) {
             .put("status", status ?: "").put("continuing", continuing).put("private_notes", privateNotes)
             .put("group_notes", groupNotes).put("group", group ?: "").put("chat_recent", org.json.JSONArray(chatRecent)), readTimeoutMs = 45_000)
         GuestReply(o.optString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"),
-            o.optBoolean("for_pa", true), o.optBoolean("to_owner", false))
+            o.optBoolean("for_pa", true), o.optBoolean("to_owner", false),
+            o.optBoolean("urgent", false), o.optString("urgent_wants", "either"))
     }
 
     /** The laptop works out what the owner wants from an AI call: {goal, summary, language, ok, problem}. */

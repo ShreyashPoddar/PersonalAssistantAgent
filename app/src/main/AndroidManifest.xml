@@ -127,6 +127,16 @@
             </intent-filter>
         </activity>
 
+        <!-- Someone needs the owner right now: over the lock screen, Call / Message / Later -->
+        <activity
+            android:name=".ui.overlay.UrgentActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PAA.Overlay"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:launchMode="singleTop" />
+
         <!-- Power-button hold with the phone unlocked: read the screen, schedule the task -->
         <activity
             android:name=".ui.overlay.ScreenTaskActivity"

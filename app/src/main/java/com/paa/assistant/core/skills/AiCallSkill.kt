@@ -52,7 +52,7 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
             }
             return ActionResult(true, "Calling ${action.contactName} — PAA will talk silently (your mic is muted). I'll tell you what was agreed.")
         }
-        val started = hub.callStart(action.number, action.contactName, action.brief, owner, action.language)
+        val started = hub.callStart(action.number, com.paa.assistant.core.messaging.ContactResolver.firstName(action.contactName), action.brief, owner, action.language)
         val (id, msg) = started.getOrElse {
             return ActionResult(false, "The laptop isn't ready for AI calls: keep Bluetooth on and this phone connected to the " +
                 "laptop, with the laptop awake. Nothing was dialled.")

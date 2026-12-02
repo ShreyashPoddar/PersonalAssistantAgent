@@ -357,6 +357,8 @@ private fun permissionStates(ctx: Context): List<PermState> {
         PermState("Music and audio", "Find tasks in call recordings", granted(ctx, audio), "audio"),
         PermState("Location", "Place-based reminders", granted(ctx, Manifest.permission.ACCESS_FINE_LOCATION), "location"),
         PermState("Display over other apps", "The floating button and the listener", Settings.canDrawOverlays(ctx), "overlay"),
+        PermState("Full-screen alerts", "Urgent messages and due alarms show over the lock screen",
+            Build.VERSION.SDK_INT < 34 || ctx.getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent(), "fullscreen"),
     )
 }
 
@@ -378,6 +380,7 @@ fun PermissionsPage(onBack: () -> Unit) {
             "audio" -> ask.launch(arrayOf(if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE))
             "location" -> ask.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             "overlay" -> ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg))
+            "fullscreen" -> if (Build.VERSION.SDK_INT >= 34) ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg))
         }
     }
     Page("Permissions", "What PA needs from Android, and why.", onBack) {

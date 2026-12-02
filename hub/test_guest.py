@@ -11,7 +11,7 @@ class GuestTest(unittest.TestCase):
 
     def test_note_kept(self):
         out = guest.clean({"reply": "Sure, I'll tell her.", "for_owner": "Ravi: match at 5"}, "Asha")
-        self.assertEqual(out, {"reply": "Sure, I'll tell her.", "for_owner": "Ravi: match at 5", "wants_call": False, "for_pa": True, "to_owner": False})
+        self.assertEqual(out, {"reply": "Sure, I'll tell her.", "for_owner": "Ravi: match at 5", "wants_call": False, "for_pa": True, "to_owner": False, "urgent": False, "urgent_wants": "either"})
 
     def test_empty_reply(self):
         self.assertIn("AI assistant", guest.clean({"reply": "", "for_owner": None}, "Asha")["reply"])

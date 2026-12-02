@@ -53,7 +53,9 @@ data class PendingSend(
     val source: com.paa.assistant.core.agent.CommandSource = com.paa.assistant.core.agent.CommandSource.OWNER_VOICE,
     val voiceVerified: Boolean = false,
     /** Send as an SMS instead of WhatsApp ("sms Riya that …"). */
-    val sms: Boolean = false
+    val sms: Boolean = false,
+    /** The name fits several contacts: PA asked "which one?" and nothing is chosen yet. */
+    val choose: Boolean = false
 )
 
 /**
@@ -238,6 +240,7 @@ class VoiceOverlayViewModel @Inject constructor(
     private var pendingBulk: com.paa.assistant.core.router.BulkTasks? = null
 
     fun processCommand(input: String, localOnly: Boolean = false, spoken: Boolean = false, skipBrain: Boolean = false) {
+        if (!localOnly && chooseBySaying(input)) { _uiState.value = _uiState.value.copy(finalUserText = input, partialText = ""); return }
         if (!localOnly) pendingBulk?.let { bulk ->
             pendingBulk = null
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
@@ -724,7 +727,15 @@ class VoiceOverlayViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(errorMessage = "PAA needs Contacts permission to find $who — allow it, then ask again.")
             return "I need access to your contacts to find $who."
         }
-        var matches = com.paa.assistant.core.messaging.ContactResolver.find(ctx, who)
+        // "Sarthak from SRM" / "Sarthak my brother": the extra words pick the right contact; still unclear → ask
+        val pick = com.paa.assistant.core.messaging.ContactResolver.resolve(ctx, who)
+        if (pick is com.paa.assistant.core.messaging.ContactResolver.Pick.Many) {
+            _uiState.value = _uiState.value.copy(pendingSend = PendingSend(pick.options.first(), text, pick.options.drop(1).take(4),
+                commandSource, commandVoiceVerified, sms = smsNext, choose = true))
+            return com.paa.assistant.core.messaging.ContactResolver.whichOne(pick)
+        }
+        var matches = (pick as? com.paa.assistant.core.messaging.ContactResolver.Pick.One)?.contact?.let { listOf(it) }
+            ?: com.paa.assistant.core.messaging.ContactResolver.find(ctx, who)
         // Two words heard ("Riya ECE") but saved as just "Riya": try the first word.
         if (matches.isEmpty() && who.contains(' ')) matches = com.paa.assistant.core.messaging.ContactResolver.find(ctx, who.substringBefore(' '))
         if (matches.isEmpty()) {
@@ -767,6 +778,25 @@ class VoiceOverlayViewModel @Inject constructor(
             val result = executor.submit(action, p.source, preConfirmed = true, voiceVerified = p.voiceVerified)
             deliverResponse(if (result.ok || result.message.startsWith("I've already")) result.message else "Not sent: ${result.message}")
         }
+    }
+
+    /** The owner picked one of the people PA asked about. */
+    fun choose(contact: com.paa.assistant.core.messaging.Contact) {
+        val p = _uiState.value.pendingSend ?: return
+        _uiState.value = _uiState.value.copy(pendingSend = p.copy(contact = contact, alternatives = emptyList(), choose = false))
+        deliverResponse("Send to ${contact.name}?\n\"${p.text}\"")
+    }
+
+    /** "the SRM one" / "Sarthak bhai": a spoken answer to "which one?" — the option whose saved name has those words. */
+    private fun chooseBySaying(said: String): Boolean {
+        val p = _uiState.value.pendingSend?.takeIf { it.choose } ?: return false
+        val opts = listOf(p.contact) + p.alternatives
+        val shared = opts.map { it.name.lowercase().split(Regex("\\s+")).first() }.toSet()
+        val words = said.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 && it !in shared }
+        val hit = opts.filter { o -> val n = o.name.lowercase().split(Regex("\\s+")); words.any { w -> n.any { it.startsWith(w) } } }
+        if (hit.size != 1) return false
+        choose(hit.first())
+        return true
     }
 
     fun cancelSend() {
