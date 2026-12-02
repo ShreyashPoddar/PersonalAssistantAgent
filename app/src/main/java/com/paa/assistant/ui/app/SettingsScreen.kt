@@ -229,6 +229,9 @@ fun SettingsScreen(nav: NavHostController, vm: MainViewModel = hiltViewModel()) 
         NavRow("Screen reading", "What PA may read on screen") { nav.navigate("set/screen") }
         NavRow("Remove tasks PA found in chats", "Tasks you added yourself stay", last = true) { confirmClear = true }
 
+        SectionLabel("College")
+        NavRow("SRM Academia", "Timetable, attendance, marks, exam dates", last = true) { nav.navigate("set/college") }
+
         SectionLabel("Phone")
         NavRow("Alarms", "Ringing hours, alarm sound, all alarms off") { nav.navigate("set/alarms") }
         NavRow("Safety rules", "What PA may do without asking") { nav.navigate("set/safety") }

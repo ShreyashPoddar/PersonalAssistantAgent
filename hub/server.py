@@ -274,6 +274,19 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                     return self._send(400, {"error": "bad json"})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/srm/parse":   # {pages: {name: raw page}, today} → the owner's timetable, attendance, marks, exams
+                import srm
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= 8 * 1024 * 1024:
+                    return self._send(413, {"error": "too big"})
+                try:
+                    b = json.loads(self.rfile.read(n))
+                    pages = {str(k)[:80]: str(v) for k, v in (b.get("pages") or {}).items()}
+                    return self._send(200, srm.build(pages, str(b.get("today") or "")))
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
+                except Exception as e:
+                    return self._send(500, {"error": f"srm: {type(e).__name__}"})
             if self.path == "/screen_task":   # {screen, app, now, owner} → {tasks, none_reason}: power-button hold, phone unlocked
                 if not llm:
                     return self._send(503, {"error": "no model on this hub"})

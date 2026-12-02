@@ -129,6 +129,10 @@
 
         <!-- Someone needs the owner right now: over the lock screen, Call / Message / Later -->
         <activity
+            android:name=".core.srm.SrmLoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.PAA" />
+        <activity
             android:name=".ui.overlay.UrgentActivity"
             android:exported="false"
             android:theme="@style/Theme.PAA.Overlay"

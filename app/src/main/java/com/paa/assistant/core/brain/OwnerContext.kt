@@ -47,7 +47,10 @@ object OwnerContext {
             events.take(10).forEach { e -> b.append("- ").append(fmt.format(Date(e.begin))).append(": ").append(e.title).append('\n') }
         }
         b.append("\nRight now: ").append(status(ctx, repo)?.phrase ?: "no known commitment").append('\n')
-        return b.toString().take(maxChars)
+        // college (SRM Academia): next 7 days of classes, attendance, marks, exam dates; the owner's own context only
+        val srm = runCatching { com.paa.assistant.core.srm.Srm.summaryForPa(ctx, now) }.getOrDefault("")
+        return b.toString().take(maxChars) +
+            (if (srm.isNotBlank()) "\nCollege (SRM Academia; today is ${com.paa.assistant.core.srm.Srm.isoOf(now)})\n$srm" else "")
     }
 
     /** What other people may be told: a category only (never what, where or with whom). */
@@ -62,6 +65,11 @@ object OwnerContext {
         if (events.any { EXAM.containsMatchIn(it.title) } || tasks.any { EXAM.containsMatchIn(it.first) })
             return Status("exam", "he has an exam, so he's busy")
         if (events.isNotEmpty()) return Status("busy", "he's busy right now")
+        val d = com.paa.assistant.core.srm.Srm.isoOf(now)
+        if (com.paa.assistant.core.srm.Srm.classes(ctx, d).any { c ->
+                val s = com.paa.assistant.core.srm.Srm.at(d, c.start); val e = com.paa.assistant.core.srm.Srm.at(d, c.end)
+                s != null && e != null && now in s until e })
+            return Status("class", "he's in class right now")
         if (tasks.any { it.third }) return Status("important", "he's busy with some important work")
         val dnd = ctx.getSystemService(NotificationManager::class.java).currentInterruptionFilter
         if (dnd != NotificationManager.INTERRUPTION_FILTER_ALL && dnd != NotificationManager.INTERRUPTION_FILTER_UNKNOWN)

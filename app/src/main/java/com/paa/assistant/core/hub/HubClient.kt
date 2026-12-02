@@ -84,6 +84,11 @@ class HubClient(private val pairing: HubPairing) {
         } finally { c.disconnect() }
     }
 
+    /** SRM Academia pages (fetched by the phone with its own sign-in) → timetable, schedule, attendance, marks, exams. */
+    suspend fun srmParse(pages: JSONObject, today: String): Result<JSONObject> = runCatching {
+        call("/srm/parse", JSONObject().put("pages", pages).put("today", today), readTimeoutMs = 60_000)
+    }
+
     suspend fun health(): Result<String> = runCatching {
         val o = call("/health")
         "Hub OK (v${o.optString("version")}, up ${o.optLong("uptime_s") / 60} min) · laptop AI " +

@@ -110,6 +110,7 @@ fun AppShell() {
                 composable("set/checks") { ChatChecksPage(back) }
                 composable("set/screen") { ScreenPage(back) }
                 composable("set/alarms") { AlarmsPage(back) }
+                composable("set/college") { CollegePage(back) }
                 composable("set/safety") { SafetyPage(back) }
                 composable("set/perms") { PermissionsPage(back) }
                 composable("set/ai") { PhoneAiPage(back) }

@@ -104,6 +104,14 @@ class PAAApplication : Application(), Configuration.Provider {
             PeriodicWorkRequestBuilder<com.paa.assistant.workers.MeProfileWorker>(6, TimeUnit.HOURS).build()
         )
 
+        // SRM Academia: timetable, attendance, marks, exams (no-op until the owner signs in on the College page)
+        workManager.enqueueUniquePeriodicWork(
+            "paa_srm_sync",
+            ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<com.paa.assistant.core.srm.SrmSyncWorker>(6, TimeUnit.HOURS)
+                .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build()).build()
+        )
+
         // New bank statement PDFs in the owner's chosen folder → imported on the phone (no-op until a folder is picked)
         workManager.enqueueUniquePeriodicWork(
             "paa_statement_auto_import",

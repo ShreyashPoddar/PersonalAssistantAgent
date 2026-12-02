@@ -125,6 +125,14 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
     val done = actions.filter { it.at in today0..now && it.ok }.sortedBy { it.at }
     var showAllPast by remember { mutableStateOf(false) }
     var newTask by remember { mutableStateOf<TaskEntity?>(null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val todayIso = remember(today0) { com.paa.assistant.core.srm.Srm.isoOf(now) }
+    val srmDay = remember(todayIso, now) { com.paa.assistant.core.srm.Srm.day(ctx, todayIso) }
+    val classes = remember(todayIso, now) { com.paa.assistant.core.srm.Srm.classes(ctx, todayIso)
+        .mapNotNull { c -> com.paa.assistant.core.srm.Srm.at(todayIso, c.start)?.let { s -> Triple(c, s, com.paa.assistant.core.srm.Srm.at(todayIso, c.end) ?: s) } } }
+    val classesLeft = classes.filter { it.third > now }
+    // tasks and classes still to come, in time order
+    val upcoming: List<Pair<Long, Any>> = (ahead.map { it.dueTimestamp!! to (it as Any) } + classesLeft.map { it.second to (it as Any) }).sortedBy { it.first }
     val left = ahead.size + anyTime.size + missed.size
 
     Box(Modifier.fillMaxSize().background(Paa.Bg)) {
@@ -132,7 +140,11 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.Bottom) {
                     Column(Modifier.weight(1f)) {
-                        Text(dayLine.format(Date(now)), style = Paa.T13)
+                        Text(dayLine.format(Date(now)) + when {
+                            srmDay?.dayOrder != null -> " · Day order ${srmDay.dayOrder}"
+                            srmDay?.holiday == true -> " · " + srmDay.event.ifBlank { "Holiday" }
+                            else -> ""
+                        }, style = Paa.T13)
                         Text(buildAnnotatedString {
                             append(partOfDay(now))
                             withStyle(SpanStyle(color = Paa.Dim)) { append(if (left == 0) ", all clear" else ", $left left") }
@@ -171,11 +183,23 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
                 }
             }
             item { NowLine(hma.format(Date(now)).lowercase()) }
-            ahead.forEach { t ->
-                item(key = "t${t.id}") {
-                    RailRow(mod = Modifier.animateItem(), time = hm.format(Date(t.dueTimestamp!!)), dot = Dot.Future) {
-                        TaskCard(t, sub = inMinutes(t.dueTimestamp - now), needsYou = false,
-                            onDone = { vm.done(t.id) }, onLater = { vm.later(t) }, onOpen = { onOpenTask(t) })
+            upcoming.forEach { (at, x) ->
+                if (x is TaskEntity) item(key = "t${x.id}") {
+                    RailRow(mod = Modifier.animateItem(), time = hm.format(Date(at)), dot = Dot.Future) {
+                        TaskCard(x, sub = inMinutes(at - now), needsYou = false,
+                            onDone = { vm.done(x.id) }, onLater = { vm.later(x) }, onOpen = { onOpenTask(x) })
+                    }
+                } else (x as? Triple<*, *, *>)?.let { tr ->
+                    val c = tr.first as com.paa.assistant.core.srm.Srm.Class
+                    val on = at <= now
+                    item(key = "c${c.code}${c.start}") {
+                        RailRow(mod = Modifier.animateItem(), time = hm.format(Date(at)), dot = Dot.Future, dimTime = true) {
+                            Column {
+                                Text(c.title + if (c.lab) " (lab)" else "", style = Paa.T15.copy(color = if (on) Paa.Accent else Paa.Text))
+                                Text((if (on) "Now, until ${c.end}" else "${c.start}–${c.end}") +
+                                    listOf(c.room, c.faculty).filter { it.isNotBlank() }.joinToString(" · ", prefix = " · "), style = Paa.T13)
+                            }
+                        }
                     }
                 }
             }
@@ -189,7 +213,7 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
                     }
                 }
             }
-            if (tasks.isEmpty() && done.isEmpty()) item {
+            if (tasks.isEmpty() && done.isEmpty() && classesLeft.isEmpty()) item {
                 RailRow("", Dot.None) { Text("Nothing planned. Tap the mic and tell PA what's coming up.", style = Paa.T15.copy(color = Paa.Text2)) }
             }
             item {
