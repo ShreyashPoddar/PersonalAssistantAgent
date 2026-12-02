@@ -1,5 +1,6 @@
 package com.paa.assistant.core.skills
 
+import com.paa.assistant.core.agent.PaLive
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -45,7 +46,8 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
         // Phone powers on: the phone carries the call itself — silent, from anywhere (the laptop only thinks)
         if (com.paa.assistant.core.shell.PhonePowers.helperAlive(ctx)) {
             scope.launch {
-                val o = PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language)
+                PaLive.start("On a call for you", "${action.contactName}: ${action.brief}")
+                val o = try { PhoneCallAgent.run(ctx, hub, action.number, action.brief, owner, action.language) } finally { PaLive.end() }
                 notify("AI call to ${action.contactName} " + if (o.success) "✓" else "", o.text)
             }
             return ActionResult(true, "Calling ${action.contactName} — PAA will talk silently (your mic is muted). I'll tell you what was agreed.")
@@ -56,7 +58,8 @@ class AiCallSkill @Inject constructor(@ApplicationContext private val ctx: Conte
                 "laptop, with the laptop awake. Nothing was dialled.")
         }
         ctx.startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(action.number)}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        scope.launch { follow(hub, id, action.contactName) }
+        PaLive.start("On a call for you", "${action.contactName}: ${action.brief}")
+        scope.launch { try { follow(hub, id, action.contactName) } finally { PaLive.end() } }
         return ActionResult(true, msg.ifBlank { "Calling ${action.contactName} — I'll tell you what was agreed." })
     }
 
