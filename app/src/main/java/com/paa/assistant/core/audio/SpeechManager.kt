@@ -98,6 +98,8 @@ class SpeechManager @Inject constructor(
     private var usingOnDevice = false
     /** Set once on-device recognition fails for our language, so we stop trying it. */
     private var onDeviceUnsupported = false
+    private var busyRetries = 0
+    private var busyVosk = false       // this request only: both busy, use Vosk
     /** Ask for offline recognition; switched off if the phone has no offline pack for the language. */
     private var preferOffline = true
     private var lastLanguage = HINGLISH_LANGUAGE
@@ -198,6 +200,7 @@ class SpeechManager @Inject constructor(
         recognizer?.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
                 Log.d(tag, "onReadyForSpeech")
+                busyRetries = 0
                 isListening = true
                 _speechEvents.trySend(SpeechEvent.ListeningStarted)
             }
@@ -252,6 +255,19 @@ class SpeechManager @Inject constructor(
                     try { recognizer?.destroy() } catch (_: Exception) {}
                     recognizer = null
                     startListening(lastLanguage)
+                    return
+                }
+
+                // "Capacity full": Android's on-device recognizer still counts an old session (ours or another app's).
+                // Free ours and try once more; then this request uses the bundled Vosk model (still fully on the phone,
+                // never Google's online recognizer).
+                if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY && busyRetries < 2) {
+                    busyRetries++
+                    Log.i(tag, "Recognizer busy: retry $busyRetries")
+                    try { recognizer?.destroy() } catch (_: Exception) {}
+                    recognizer = null
+                    if (busyRetries == 2) busyVosk = true
+                    mainHandler.postDelayed({ startListening(lastLanguage, retry = true) }, 500L)
                     return
                 }
 
@@ -315,8 +331,14 @@ class SpeechManager @Inject constructor(
      * Start listening to the user.
      * Uses device default locale tag or supplied language.
      */
-    fun startListening(language: String = HINGLISH_LANGUAGE) {
+    fun startListening(language: String = HINGLISH_LANGUAGE, retry: Boolean = false) {
         lastLanguage = language
+        if (!retry && (busyRetries > 0 || busyVosk)) {   // a new request: back to the normal engine
+            busyRetries = 0; busyVosk = false
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+        }
+        if (busyVosk) { mainHandler.post { startVosk() }; return }
         // Fully offline: Android's on-device recognizer if it supports en-IN, else the bundled Vosk model
         if (useVosk || !androidOnDeviceAvailable()) {
             useVosk = true
@@ -375,7 +397,7 @@ class SpeechManager @Inject constructor(
      * Stop listening immediately.
      */
     fun stopListening() {
-        if (useVosk) {
+        if (useVosk || busyVosk) {
             vosk.stop()
             isListening = false
             return
@@ -440,6 +462,16 @@ class SpeechManager @Inject constructor(
      */
     fun stopSpeaking() {
         tts?.stop()
+    }
+
+    /** Frees the speech session (the listener closed): Android's on-device recognizer only allows a few at once. */
+    fun releaseRecognizer() {
+        cancelFallbackCommit()
+        mainHandler.post {
+            try { recognizer?.cancel() } catch (_: Exception) {}
+            try { recognizer?.destroy() } catch (_: Exception) {}
+            recognizer = null
+        }
     }
 
     /**

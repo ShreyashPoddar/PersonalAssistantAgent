@@ -40,6 +40,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -130,7 +132,7 @@ fun VoiceOverlayScreen(
 
             // status
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(10.dp).clip(CircleShape).background(if (listening) Paa.Accent else Paa.Text3))
+                StatusDot(listening, ui.state == AssistantState.PROCESSING)
                 Text(status, style = Paa.T15.copy(fontWeight = FontWeight.SemiBold),
                     modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
                 Text("EN · हिं", style = Paa.T13, modifier = Modifier.border(1.dp, Paa.ChipLine, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp))
@@ -145,9 +147,8 @@ fun VoiceOverlayScreen(
                         Text("Say something like “remind me at 9 to call Mom”", style = Paa.T21.copy(color = Paa.Text3, fontWeight = FontWeight.Medium))
                 }
 
-                if (ui.state == AssistantState.PROCESSING) Text("Working on it…", style = Paa.T15.copy(color = Paa.Text2))
 
-                if (ui.responseText.isNotBlank()) Text(ui.responseText, style = Paa.T21.copy(fontWeight = FontWeight.Medium, lineHeight = 28.sp))
+                if (ui.responseText.isNotBlank() && ui.state != AssistantState.PROCESSING) Text(ui.responseText, style = Paa.T21.copy(fontWeight = FontWeight.Medium, lineHeight = 28.sp))
 
                 // confirm: nothing is sent until the owner taps Send
                 ui.pendingSend?.let { p ->
@@ -182,7 +183,10 @@ fun VoiceOverlayScreen(
                 }
             }
 
-            VoiceLine(listening, level, Modifier.fillMaxWidth().height(36.dp))
+            androidx.compose.animation.Crossfade(ui.state == AssistantState.PROCESSING, animationSpec = tween(160), label = "think") { thinking ->
+                if (thinking) ThinkingWave(Modifier.fillMaxWidth().height(36.dp))
+                else VoiceLine(listening, level, Modifier.fillMaxWidth().height(36.dp))
+            }
 
             // shortcuts before you've said anything
             if (!hasAnswer && words.isBlank() && !typing) {
@@ -270,5 +274,42 @@ private fun VoiceLine(active: Boolean, level: Float, modifier: Modifier) {
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, Paa.Accent, style = Stroke(2.25.dp.toPx()))
+    }
+}
+
+
+/** Status dot: solid orange while listening, a quick orange pulse while PA is thinking. */
+@Composable
+private fun StatusDot(listening: Boolean, thinking: Boolean) {
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "dot")
+    val s by pulse.animateFloat(0.7f, 1.15f, androidx.compose.animation.core.infiniteRepeatable(
+        tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing), androidx.compose.animation.core.RepeatMode.Reverse), label = "s")
+    Box(Modifier.size(10.dp).graphicsLayer { if (thinking) { scaleX = s; scaleY = s } }.clip(CircleShape)
+        .background(if (listening || thinking) Paa.Accent else Paa.Text3))
+}
+
+/**
+ * PA is thinking: five dots ride a quick wave across the line (one cycle in 0.9 s), cream with the crest in orange.
+ * Flat, no glow; replaces the voice line until the answer arrives.
+ */
+@Composable
+fun ThinkingWave(modifier: Modifier) {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "think")
+    val phase by t.animateFloat(0f, (2 * Math.PI).toFloat(), androidx.compose.animation.core.infiniteRepeatable(
+        tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "phase")
+    androidx.compose.foundation.Canvas(modifier) {
+        val n = 5
+        val gap = 18.dp.toPx()
+        val cx = size.width / 2; val mid = size.height / 2
+        val amp = size.height * 0.28f
+        drawLine(Paa.Line, androidx.compose.ui.geometry.Offset(0f, mid), androidx.compose.ui.geometry.Offset(size.width, mid), strokeWidth = 2.dp.toPx())
+        for (i in 0 until n) {
+            val a = phase - i * 0.9f
+            val y = kotlin.math.sin(a.toDouble()).toFloat()
+            val x = cx + (i - (n - 1) / 2f) * gap
+            val lift = (-y).coerceAtLeast(0f)   // 0..1 at the crest
+            drawCircle(if (lift > 0.75f) Paa.Accent else Paa.Text, radius = 3.dp.toPx() + 1.5.dp.toPx() * lift,
+                center = androidx.compose.ui.geometry.Offset(x, mid + y * amp))
+        }
     }
 }

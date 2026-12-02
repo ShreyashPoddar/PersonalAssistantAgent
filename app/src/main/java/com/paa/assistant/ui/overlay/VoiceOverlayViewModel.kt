@@ -846,5 +846,6 @@ class VoiceOverlayViewModel @Inject constructor(
     fun release() {
         speechManager.stopListening()
         speechManager.stopSpeaking()
+        speechManager.releaseRecognizer()
     }
 }
