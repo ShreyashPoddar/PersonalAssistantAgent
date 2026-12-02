@@ -68,12 +68,29 @@ class SrmLoginActivity : ComponentActivity() {
                             settings.domStorageEnabled = true
                             @Suppress("DEPRECATION") settings.saveFormData = false
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            settings.loadsImagesAutomatically = true
+                            settings.blockNetworkImage = false
+                            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            // the page's own script errors (never field values) → logcat, to see why a part doesn't load
+                            webChromeClient = object : android.webkit.WebChromeClient() {
+                                override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
+                                    if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING)
+                                        android.util.Log.w("PAA_SrmWeb", "${m.messageLevel()} ${m.sourceId()?.substringAfterLast('/')}:${m.lineNumber()} ${m.message().take(200)}")
+                                    return true
+                                }
+                            }
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                                     val host = req.url.host.orEmpty()
                                     return !(host.endsWith("srmist.edu.in") || host.endsWith("zoho.com") || host.endsWith("zoho.in"))
                                 }
                                 override fun onPageFinished(view: WebView, url: String) = check(url)
+                                override fun onReceivedError(view: WebView, req: WebResourceRequest, err: android.webkit.WebResourceError) {
+                                    android.util.Log.w("PAA_SrmWeb", "load error ${err.errorCode} ${err.description} for ${req.url.path}")
+                                }
+                                override fun onReceivedHttpError(view: WebView, req: WebResourceRequest, resp: android.webkit.WebResourceResponse) {
+                                    android.util.Log.w("PAA_SrmWeb", "http ${resp.statusCode} for ${req.url.path}")
+                                }
                             }
                             loadUrl(if (portal) StudentPortal.LOGIN else Srm.SERVICE_URL)
                         }
