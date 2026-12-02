@@ -103,4 +103,4 @@ jobs:
   - {id: data-v21, step: gen_data, ref: a916778a374c, out: data-v21, gpus: 1, args: "--n 25000 --seed 21"}
   - {id: lora-12b-v20, step: train, ref: d9b1b9150a1e, out: train-12b-v20, after: data-v19, gpus: 2, args: "--lora --base google/gemma-4-12B-it --extra-data data-v18 --epochs 2 --upsample in.pieces:3,spread.over.several:2,own.name.or.nickname:3,polite.question:2,only.states.what:2,no.name.or:2,others.to.pay.the.owner:3"}
   - {id: lora-12b-v20n, step: train, ref: 715734042050, out: train-12b-v20n, after: data-v19, args: "--lora --base google/gemma-4-12B-it --extra-data data-v18 --epochs 2"}
-control: {status: 118, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12]}
+control: {status: 119, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12]}
