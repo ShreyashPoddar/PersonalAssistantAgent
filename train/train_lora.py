@@ -43,6 +43,24 @@ def owner_in_title(r: dict) -> bool:
                for t in r["target"].get("tasks") or [])
 
 
+def upsample(rows: list, spec: str) -> list:
+    """--upsample pattern:N,pattern:N (no spaces: the DGX splits job args on whitespace; use . for a space): rows whose category matches a pattern (regex, any case) appear N times in
+    total (first match wins). The real set's weakest categories (requests in pieces, owner named, plain requests)
+    stayed flat across rounds while their share of the data stayed small."""
+    import re
+    rules = []
+    for part in filter(None, (p.strip() for p in re.split(r"[,;]", spec))):
+        pat, _, n = part.rpartition(":")
+        if not pat or not n.isdigit() or int(n) < 1:
+            raise SystemExit(f"--upsample: bad rule {part!r} (want pattern:N)")
+        rules.append((re.compile(pat, re.I), int(n)))
+    out = []
+    for r in rows:
+        n = next((k for rx, k in rules if rx.search(r.get("category", ""))), 1)
+        out += [r] * n
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lora", action="store_true")
@@ -59,6 +77,7 @@ def main():
     ap.add_argument("--resume", action="store_true")
     ap.add_argument("--then-eval", default="")   # accepted for queue compatibility; scoring happens on the laptop
     ap.add_argument("--hold", action="store_true")
+    ap.add_argument("--upsample", default="", help="repeat weak categories: pattern:N,pattern:N (regex on category, . for a space)")
     a = ap.parse_args()
     import signal   # shared GPU budget asks for the card back: stop; a --resume run continues from the last checkpoint
     signal.signal(signal.SIGUSR1, lambda *_: (print("PAUSED (shared GPU budget)", flush=True), os._exit(75)))
@@ -98,6 +117,10 @@ def main():
     for name in filter(None, a.extra_data.split(",")):
         rows += [r for r in load(data.parent / name / "train.jsonl")
                  if not (no_task_category(r.get("category", "")) and r["target"].get("tasks")) and not owner_in_title(r)]
+    if a.upsample:
+        n0 = len(rows)
+        rows = upsample(rows, a.upsample)
+        print(f"upsample: {n0} -> {len(rows)} rows", flush=True)
     val_rows = load(data / "val.jsonl")
 
     tok = AutoTokenizer.from_pretrained(a.base)
@@ -151,7 +174,7 @@ def main():
     tok.save_pretrained(out / "adapter")
 
     gguf = to_gguf(out / "adapter", a.base, out / "paa-lora.gguf")
-    summary = {"base": a.base, "data": str(data.resolve()), "extra_data": a.extra_data, "train": len(train),
+    summary = {"base": a.base, "data": str(data.resolve()), "extra_data": a.extra_data, "upsample": a.upsample, "train": len(train),
                "val": len(val), "train_loss": res.training_loss, "eval_loss": ev.get("eval_loss"), "rank": a.rank,
                "epochs": a.epochs, "lr": a.lr, "gguf": gguf}
     (out / "train_summary.json").write_text(json.dumps(summary, indent=1))
