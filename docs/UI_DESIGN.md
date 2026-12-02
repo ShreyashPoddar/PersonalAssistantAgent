@@ -77,7 +77,7 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
   - the Money total counts up in about 300 ms;
   - list items animate in and out (a finished task folds away);
   - the live card expands in and out.
-- **Logo:** the owner's line sketch: one cream line where a woman's profile flows across an infinity loop into PA's head (an outlined box with an antenna and an orange dot), plus two orange arcs that close the loop. Emerald `#041A12` background. Vector adaptive icon with a monochrome layer.
+- **Logo:** a true infinity (lemniscate) in one stroke width. The cream strand runs from a woman's silhouette (profile with a hair bun, facing PA) at the bottom of the left loop, through the centre, up to PA's head (rounded, two eyes, centred antenna with an orange ball) on the right loop. The orange strand passes behind with a clean gap at the crossing. Emerald `#041A12` background; vector adaptive icon with a monochrome layer.
 - With **Less motion** on, there are no springs, only fades, and the voice line becomes a static level bar.
 
 ## 5. Screens
