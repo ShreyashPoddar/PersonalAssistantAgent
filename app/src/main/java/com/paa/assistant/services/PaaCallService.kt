@@ -111,7 +111,7 @@ class PaaCallService : ConnectionService() {
                 putString(ReminderScheduler.EXTRA_TITLE, title)
             })
             true
-        }.onFailure { Log.w(TAG, "Ring failed: ${it.javaClass.simpleName}") }.getOrDefault(false)
+        }.onFailure { Log.w(TAG, "Ring failed: ${it.javaClass.simpleName}: ${it.message}") }.getOrDefault(false)
 
         /** Tag on tasks the owner wants a call for. */
         const val TAG_CALL_ME = "#callme"

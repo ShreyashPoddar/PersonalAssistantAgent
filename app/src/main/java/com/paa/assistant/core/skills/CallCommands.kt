@@ -51,6 +51,12 @@ object CallCommands {
 
     /** The brain's "call X": a normal phone call. */
     suspend fun plainCall(ctx: Context, who: String, submit: suspend (Action) -> ActionResult): String {
+        // "call me now" / "mujhe call karo": "me" is the owner, never a contact (it once matched "Meena", "MIT Admission")
+        if (com.paa.assistant.core.messaging.ContactResolver.isSelf(who)) {
+            val repo = dagger.hilt.android.EntryPointAccessors.fromApplication(ctx.applicationContext, com.paa.assistant.core.srm.Srm.Deps::class.java).tasks()
+            val rest = who.trim().replace(Regex("^\\S+(\\s+ko)?\\s*", RegexOption.IGNORE_CASE), "").ifBlank { "now" }
+            return RingMe.schedule(ctx, repo, rest)
+        }
         val (name, number) = when (val p = com.paa.assistant.core.messaging.ContactResolver.resolve(ctx, who)) {
             is com.paa.assistant.core.messaging.ContactResolver.Pick.One -> p.contact.name to p.contact.phoneE164
             is com.paa.assistant.core.messaging.ContactResolver.Pick.Many -> return com.paa.assistant.core.messaging.ContactResolver.whichOne(p) + " Say it again with something that tells them apart, like \"call ${p.options.first().name}\"."

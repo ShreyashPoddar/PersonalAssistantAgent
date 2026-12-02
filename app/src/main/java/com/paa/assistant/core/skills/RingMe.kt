@@ -27,26 +27,48 @@ object RingMe {
         EN.matchEntire(t)?.let { m ->
             val rest = m.groupValues[1].trim()
             // "call me back later" with no time isn't a request PAA can schedule; it must say when
-            return rest.takeIf { LocalTaskParser().resolveWhen(it) != null || Regex("\\d|baje|tomorrow|tonight|morning|evening|kal", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+            return rest.takeIf { LocalTaskParser().resolveWhen(it) != null || Regex("\\d|baje|tomorrow|tonight|morning|evening|kal|now|abhi|turant|minute", RegexOption.IGNORE_CASE).containsMatchIn(it) }
         }
         WAKE.matchEntire(t)?.let { return "wake up " + it.groupValues[1].trim() }
         HI.matchEntire(t)?.let { return (it.groupValues[1] + " " + it.groupValues[2]).trim() }
         return null
     }
 
+    /** "call me now" arrives as this very minute (already begun): ring in a few seconds instead of refusing it. */
+    fun soonest(at: Long?): Long? {
+        val now = System.currentTimeMillis()
+        return when {
+            at == null -> null
+            at in (now - 3 * 60_000L)..(now + 5_000L) -> now + 5_000L
+            else -> at
+        }
+    }
+
+    fun said(at: Long, title: String): String {
+        val inMs = at - System.currentTimeMillis()
+        val about = if (title == "Call from PA") "" else " about: $title"
+        val mins = (inMs + 30_000) / 60_000
+        return when {
+            inMs <= 15_000 -> "Calling you now$about."
+            inMs <= 90 * 60_000L -> "Okay, I'll call you in $mins minute" + (if (mins == 1L) "" else "s") + "$about."
+            else -> "Okay, I'll call you at " + SimpleDateFormat("h:mm a, EEE d MMM", Locale.ENGLISH).format(Date(at)) + "$about."
+        }
+    }
+
     /** Creates the #callme reminder; returns what to tell the owner. */
     suspend fun schedule(ctx: Context, repo: TaskRepository, rest: String): String {
         val phrase = "remind me " + rest.replace(Regex("^(and|to|,)\\s+", RegexOption.IGNORE_CASE), "")
-        val act = CommandBrain.ask(ctx, phrase)
-        val whenMs = act?.whenMs ?: LocalTaskParser().resolveWhen(rest)
-            ?: return "When should I call you? Say it like \"call me at 7 to study\"."
+        val nowWord = Regex("^(now|right now|abhi|turant|immediately)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rest.trim())
+        val bare = rest.trim().matches(Regex("(now|right now|abhi|turant|immediately)", RegexOption.IGNORE_CASE))
+        val act = if (bare) null else CommandBrain.ask(ctx, phrase)
+        val whenMs = soonest(if (nowWord) System.currentTimeMillis() else act?.whenMs ?: LocalTaskParser().resolveWhen(rest))
+            ?: return "When should I call you? Say it like \"call me at 7 to study\", or \"call me now\"."
         if (whenMs <= System.currentTimeMillis()) return "That time has already passed — tell me a later time."
         val title = act?.title?.takeIf { it.isNotBlank() }
             ?: rest.replace(Regex("^(at|in|by)\\s+\\S+(\\s+(am|pm|minutes?|mins?|hours?))?\\s*(and|to)?\\s*", RegexOption.IGNORE_CASE), "")
-                .ifBlank { "Call from PAA" }
+                .replace(Regex("^(now|right now|abhi)\\b\\s*(and|to)?\\s*", RegexOption.IGNORE_CASE), "").ifBlank { "Call from PA" }
         repo.createTask(TaskEntity(title = title.replaceFirstChar { it.uppercase() }, dueTimestamp = whenMs,
             tags = PaaCallService.TAG_CALL_ME, sourceApp = "paa"))
-        return "Okay, I'll call you at " + SimpleDateFormat("h:mm a, EEE d MMM", Locale.ENGLISH).format(Date(whenMs)) +
-            " about: $title."
+        return said(whenMs, title.replaceFirstChar { it.uppercase() })
     }
 }

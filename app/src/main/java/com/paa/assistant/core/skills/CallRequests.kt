@@ -77,6 +77,7 @@ object CallRequests {
     /** The best-matching contact's (name, number), or null (no permission / no match). */
     fun findContact(ctx: Context, name: String): Pair<String, String>? {
         dictatedNumber(name)?.let { return name to it }
+        if (com.paa.assistant.core.messaging.ContactResolver.isSelf(name)) return null
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
         val q = name.trim()
         return runCatching {

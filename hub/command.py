@@ -186,6 +186,10 @@ def fix(out: dict, text: str) -> dict:
     """Rules where the words are unambiguous: a named shop wins (instamart is never Swiggy food), and a buy verb means
     buy even when it ends in "wherever it's cheapest"."""
     t = text.lower()
+    # "call me now" isn't a wake-up call: only say "Wake up" when he asked to be woken
+    if out["intent"] == "ring_me" and (out.get("title") or "").strip().lower() == "wake up" and \
+            not re.search(r"\b(wake|utha\w*|jaga\w*|uthna)\b", t):
+        out["title"] = None
     if out.get("items"):
         import shop_parse
         shop_parse.fix_sizes(out["items"], text)

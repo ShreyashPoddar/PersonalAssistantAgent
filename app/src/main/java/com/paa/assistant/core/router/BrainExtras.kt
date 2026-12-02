@@ -27,14 +27,14 @@ object BrainExtras {
                 else CallCommands.aiCall(ctx, who, brief, submit)
             }
             "ring_me" -> {
-                val at = a.whenMs
+                val at = com.paa.assistant.core.skills.RingMe.soonest(a.whenMs)
                 when {
-                    at == null -> "When should I call you? Say it like \"call me at 7 to study\"."
+                    at == null -> "When should I call you? Say it like \"call me at 7 to study\", or \"call me now\"."
                     at <= System.currentTimeMillis() -> "That time has already passed — tell me a later time."
                     else -> {
-                        val title = a.title?.takeIf { it.isNotBlank() } ?: "Call from PAA"
+                        val title = a.title?.takeIf { it.isNotBlank() } ?: "Call from PA"
                         repo.createTask(TaskEntity(title = title, dueTimestamp = at, tags = PaaCallService.TAG_CALL_ME, sourceApp = "paa"))
-                        "Okay, I'll call you at " + SimpleDateFormat("h:mm a, EEE d MMM", Locale.ENGLISH).format(Date(at)) + " about: $title."
+                        com.paa.assistant.core.skills.RingMe.said(at, title)
                     }
                 }
             }

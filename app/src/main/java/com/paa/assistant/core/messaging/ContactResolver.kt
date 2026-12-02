@@ -17,8 +17,13 @@ object ContactResolver {
     fun hasPermission(context: Context) =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
+    /** "me", "me now", "myself", "mujhe", "mere ko": the owner himself, never a contact. */
+    fun isSelf(spoken: String): Boolean =
+        Regex("^(me|myself|i|mujhe|muje|mujhko|mereko|mere ko|apne aap|khud)(\\s+(now|back|abhi|right now|later|in|at|after)\\b.*)?$", RegexOption.IGNORE_CASE)
+            .matches(spoken.trim().trimEnd('.', '!', '?'))
+
     fun find(context: Context, spoken: String): List<Contact> {
-        if (!hasPermission(context)) return emptyList()
+        if (!hasPermission(context) || isSelf(spoken)) return emptyList()
         val all = mutableListOf<Contact>()
         context.contentResolver.query(
             ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -93,7 +98,7 @@ object ContactResolver {
      * nickname, notes and contact labels. Two or more left → [Pick.Many], so PA asks which one.
      */
     fun resolve(context: Context, spoken: String): Pick {
-        if (!hasPermission(context)) return Pick.None
+        if (!hasPermission(context) || isSelf(spoken)) return Pick.None
         val ws = words(spoken).filter { it != "my" }
         if (ws.isEmpty()) return Pick.None
         val first = ws.first()
