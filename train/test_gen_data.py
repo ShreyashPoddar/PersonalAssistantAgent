@@ -17,6 +17,17 @@ def test_no_task_category_detects_not_a_task_labels():
     assert not g.no_task_category("a reminder for the owner - a task")
 
 
+def test_no_task_category_covers_unmarked_no_task_categories():
+    for p in g.NO_TASK_PREFIXES:
+        cats = [c[0] for c in g.CATEGORIES if c[0].startswith(p)]
+        assert len(cats) == 1, p          # each prefix still names exactly one live category
+        assert g.no_task_category(cats[0])
+    # task categories stay task categories
+    for c in g.CATEGORIES:
+        if "- a task" in c[0] or "a task for the owner" in c[0]:
+            assert not g.no_task_category(c[0]), c[0][:60]
+
+
 def test_first_json_skips_think_blocks_and_prose():
     text = '<think>{"tasks": []}</think> here: {"message": "hi", "n": {"a": 1}} done'
     assert g.first_json(text) == {"message": "hi", "n": {"a": 1}}

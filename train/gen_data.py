@@ -276,9 +276,19 @@ TITLE_WORDS = {"the", "and", "for", "lab", "ppt", "pdf", "monday", "tuesday", "w
                "record", "student", "experimental", "independence", "diwali", "holi", "upi", "excel", "word"}
 
 
+# no-task categories whose text doesn't say "not a task"; matched by prefix so labels from older rounds match too.
+# data-v18 kept these with owner tasks: 184/194 "assigns work to someone else", 118/202 someone else's plan,
+# 98/396 bank/OTP, 83/330 casual chat, 63/372 ads, 18/288 announcements, 7/174 small-talk calls
+NO_TASK_PREFIXES = ("a project group assigns work to someone else", "someone else's own plan or reminder",
+                    "a bank / UPI / OTP", "casual chat, jokes", "an advertisement, sale",
+                    "an announcement to the whole class", "a phone call with only small talk")
+
+
 def no_task_category(cat: str) -> bool:
     """Categories written to have NO task for the owner. The teacher's only check is agreeing with itself, and on
     data-v9 it consistently labelled 288/385 "someone promises the OWNER" scenarios as owner tasks; drop those."""
+    if cat.startswith(NO_TASK_PREFIXES):
+        return True
     return bool(re.search(r"[-(] ?not (a|the owner's) task\b", cat)) and not re.search(r"\bOR\b|[-(] ?a task\b", cat)
 
 
