@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="52" android:scaleX="0.9" android:scaleY="0.9" android:translateY="1.5">
+    <path android:pathData="M 23.46 63.84 C 20.51 55.10 23.64 43.88 32.84 42.78 C 40.20 41.86 47.38 48.85 54.00 56.76" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M 82.15 54.37 C 86.57 58.97 86.20 65.78 80.31 68.54 C 74.79 71.30 67.62 67.25 60.99 62.46" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M 28.06 58.60 C 28.98 55.10 30.63 51.61 32.29 49.58 C 33.94 50.50 34.86 51.98 34.96 53.82 L 36.15 55.66 L 37.53 57.50 L 36.15 58.42 L 36.98 59.80 L 36.15 60.90 L 36.80 62.37 C 34.50 63.48 31.92 63.94 29.80 64.58 C 32.29 65.22 34.86 66.24 36.24 67.98 C 31.74 67.06 28.24 68.54 25.94 71.11" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M 25.94 71.11 C 34.50 73.69 45.54 72.40 52.90 65.41 C 58.42 60.07 64.12 52.71 73.14 50.87 C 76.63 50.23 79.21 50.87 81.05 51.98" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M 71.11 50.69 L 71.11 43.88 L 81.05 43.88 L 81.05 51.06" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M 76.08 43.88 L 76.08 40.57" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M74.19 38.36 a2.81 2.81 0 1 0 5.62 0 a2.81 2.81 0 1 0 -5.62 0 z" android:fillColor="#FFFFFFFF"/>
+    </group>
+</vector>
