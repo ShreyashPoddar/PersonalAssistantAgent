@@ -89,13 +89,16 @@ fun AppShell() {
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     var openTask by remember { mutableStateOf<TaskEntity?>(null) }
+    var openChat by remember { mutableStateOf<ChatSummary?>(null) }
     val talk = { ctx.startActivity(Intent(ctx, VoiceOverlayActivity::class.java)) }
 
     Column(Modifier.fillMaxSize().background(Paa.Bg).statusBarsPadding()) {
         Box(Modifier.weight(1f)) {
             NavHost(nav, startDestination = "today") {
                 composable("today") { TodayScreen(onTalk = talk, onOpenTask = { openTask = it; nav.navigate("task") }) }
-                composable("chats") { ChatsScreen() }
+                composable("chats") { ChatsScreen(onOpen = { openChat = it; nav.navigate("chat") }, onActivity = { nav.navigate("activity") }) }
+                composable("chat") { openChat?.let { ChatDetailScreen(it, onBack = { nav.popBackStack() }) } }
+                composable("activity") { SubPage("What PA did", "Every action PA took, and who it may message on its own.", nav) { ActivityCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2) } }
                 composable("money") { MoneyScreen() }
                 composable("you") { YouScreen(nav) }
                 composable("task") { openTask?.let { TaskDetailScreen(it, onBack = { nav.popBackStack() }) } }
@@ -152,16 +155,6 @@ private fun SubPage(title: String, subtitle: String, nav: NavHostController, bod
             body()
             Spacer(Modifier.height(24.dp))
         }
-    }
-}
-
-@Composable
-private fun ChatsScreen() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-        Text("What PA did in your chats", style = Paa.T13, modifier = Modifier.padding(top = 16.dp))
-        Text("Chats", style = Paa.H1, modifier = Modifier.padding(bottom = 16.dp))
-        ActivityCard(Paa.Surface, Paa.Accent, Paa.Text, Paa.Text2)
-        Spacer(Modifier.height(24.dp))
     }
 }
 

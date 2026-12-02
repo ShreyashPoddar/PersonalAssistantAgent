@@ -80,7 +80,7 @@ fun MoneyScreen(vm: MoneyViewModel = hiltViewModel()) {
                                 Text(if (e.direction == "OWED_TO_ME") "${e.person} owes you" else "You owe ${e.person}", style = Paa.T17)
                                 Text(listOfNotNull(e.reason, dm.format(Date(e.createdAt))).joinToString(", "), style = Paa.T13)
                             }
-                            Text(rupees(e.amountPaise), style = Paa.hero(21).copy(color = if (e.direction == "OWED_TO_ME") Paa.Accent else Paa.Text))
+                            Text(rupees(e.amountPaise), style = Paa.hero(21).copy(color = Paa.Text))
                             Chip("Settled", { vm.settle(e) })
                         }
                     }
@@ -102,7 +102,7 @@ fun MoneyScreen(vm: MoneyViewModel = hiltViewModel()) {
                         Text(listOfNotNull(t.category, dm.format(Date(t.at)) + ", " + hma.format(Date(t.at)).lowercase()).joinToString(" · "), style = Paa.T13)
                     }
                     Text((if (t.direction == "CREDIT") "+" else "") + rupees(t.amountPaise),
-                        style = Paa.hero(17).copy(fontSize = 17.sp, color = if (t.direction == "CREDIT") Paa.Accent else Paa.Text))
+                        style = Paa.hero(17).copy(fontSize = 17.sp, color = if (t.direction == "CREDIT") Paa.Text else Paa.Text2))
                 }
             }
         }

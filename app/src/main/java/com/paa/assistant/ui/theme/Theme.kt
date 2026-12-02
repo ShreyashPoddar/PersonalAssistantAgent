@@ -14,7 +14,10 @@ import com.paa.assistant.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Design tokens from docs/UI_DESIGN.md ("Midnight Emerald", extreme shades). Flat: no glows or gradients. */
+/**
+ * Design tokens from docs/UI_DESIGN.md. Three-colour rule: emerald darks dominate, cream is the neutral
+ * for text and main buttons, orange is the single pop (now, mic, live work). Flat: no glows or gradients.
+ */
 @OptIn(ExperimentalTextApi::class)
 object Paa {
     val Bg = Color(0xFF020D09)
@@ -26,17 +29,17 @@ object Paa {
     val ChipLine = Color(0xFF0F5038)
     val SwitchOff = Color(0xFF14603F)
     val Line = Color(0xFF0A2A1E)
-    val Dim = Color(0xFF1E7A55)
+    val Dim = Color(0xFF55675E)
 
-    val Text = Color(0xFFEBFFF6)
-    val Text2 = Color(0xFF9EE6C5)
-    val Text3 = Color(0xFF6FBF9C)
+    val Text = Color(0xFFF3EBDD)      // cream: the light neutral
+    val Text2 = Color(0xFFC4BCAE)
+    val Text3 = Color(0xFF8F8A80)
 
-    val Accent = Color(0xFF3CF0A5)
+    val Accent = Color(0xFFFF6A1F)    // orange: the one pop colour, complement of emerald
     val OnAccent = Color(0xFF020D09)
-    val DeepAccent = Color(0xFF13A46A)
+    val DeepAccent = Color(0xFFC2410C)
 
-    val Warn = Color(0xFFE8C547)
+    val Warn = Color(0xFFFF6A1F)
     val Danger = Color(0xFFC9473A)
     val DangerText = Color(0xFFE58A7B)
 

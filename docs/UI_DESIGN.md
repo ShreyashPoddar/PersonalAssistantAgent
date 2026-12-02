@@ -33,17 +33,17 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
 
 ## 3. Tokens
 
-- **Palette: "Midnight Emerald", pushed to extreme shades.** The darks go nearly black and the lights go nearly white or vivid mint.
-- **Dark colours (default):**
-  - background `#020D09`, deepest `#000604` (call screen, system surfaces);
+- **Three-colour rule:** emerald darks dominate, cream is the neutral, orange is the single pop. Orange is the complement of emerald on the colour wheel.
+- **Dominant (emerald darks):**
+  - background `#020D09`, deepest `#000604`;
   - surface `#041A12`, plate `#03150F`, raised `#072A1E`, raised 2 `#0B3D2B`;
   - chip border `#0F5038`, switch off `#14603F`, line `#0A2A1E`.
-- **Text:** `#EBFFF6`, text2 `#9EE6C5`, text3 `#6FBF9C`.
-- **Accent:**
-  - vivid mint `#3CF0A5`, with `#020D09` for text or icons on the accent;
-  - deep accent `#13A46A` for handles, borders and secondary emphasis.
-- **Primary button:** `#EBFFF6` fill with `#020D09` text.
-- **Status colours:** good is the accent, warn `#E8C547`, danger `#C9473A`, danger text `#E58A7B`.
+- **Neutral (cream):** text `#F3EBDD`, text2 `#C4BCAE`, text3 `#8F8A80`. Primary buttons are cream with `#020D09` text.
+- **Pop (orange `#FF6A1F`):**
+  - used only for "now", the mic, PA's live work and the one key number on a screen;
+  - text and icons on it are `#020D09`;
+  - deep orange `#C2410C` is for rare secondary emphasis.
+- **Status:** missed items use orange with a "Missed" label, and danger is `#C9473A` (text `#E58A7B`). There are no extra hues beyond these.
 - **Type:** Anek at 13 / 15 / 17 / 21 / 28 / 40, with 96–132 for hero times.
   - Times and money use `wdth 75` (condensed) and tabular figures.
 - **Spacing:** 4-pt grid. Screen padding is 20, and card padding is 12–14.
@@ -54,7 +54,7 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
   - no gradients on text, no glow, no purple, and no neon green glow (the palette stays flat);
   - no rows of stat boxes, and no all-caps micro labels;
   - one filled primary button per screen;
-  - the mint accent is used only for "now", for what PA is doing, and for the main voice action.
+  - the orange accent is used only for "now", for what PA is doing, and for the main voice action.
 
 ## 4. Motion rules
 
