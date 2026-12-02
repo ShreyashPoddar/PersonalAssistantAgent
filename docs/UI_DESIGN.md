@@ -33,13 +33,17 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
 
 ## 3. Tokens
 
+- **Palette: "Midnight Emerald"** (`#071D16` `#0E3B2E` `#174D38` `#2E7D5B` `#5EBE97` `#D6F7E8`).
 - **Dark colours (default):**
-  - backgrounds `#0F1112`, surface `#181B1D`, raised `#202427` / `#262B2E`, line `#22272A`;
-  - text `#ECEDEA`, text2 `#A3A9A6`, text3 `#858C89`.
+  - background `#071D16`, deepest `#04140F` (call screen, system surfaces);
+  - surface `#0B2A20`, plate `#0A251C`, raised `#0E3B2E`, raised 2 `#174D38`;
+  - chip border `#1A5540`, switch off `#245F47`, line `#133A2D`.
+- **Text:** `#D6F7E8`, text2 `#8DBFA8`, text3 `#6E9E89`.
 - **Accent:**
-  - orange `#FF7A2F`, with `#111315` for text or icons on the accent;
-  - the light theme uses `#C2410C`.
-- **Status colours:** good `#6FCF97`, warn `#E8C547`, danger `#C9473A`, danger text `#E58A7B`.
+  - mint `#5EBE97`, with `#071D16` for text or icons on the accent;
+  - deep accent `#2E7D5B` for handles, borders and the secondary emphasis.
+- **Primary button:** `#D6F7E8` fill with `#071D16` text.
+- **Status colours:** good is the accent, warn `#E8C547`, danger `#C9473A`, danger text `#E58A7B`.
 - **Type:** Anek at 13 / 15 / 17 / 21 / 28 / 40, with 96–132 for hero times.
   - Times and money use `wdth 75` (condensed) and tabular figures.
 - **Spacing:** 4-pt grid. Screen padding is 20, and card padding is 12–14.
@@ -47,10 +51,10 @@ The screens are drawn on the design canvas (private artifact, "Design: rail + li
 - **Touch targets:** at least 44 px. Primary buttons are 48–56.
 - **Icons:** 24 px line icons with 1.75 stroke, from one set. No emoji anywhere in the UI.
 - **Anti-slop rules:**
-  - no gradients on text, no glow, and no purple;
+  - no gradients on text, no glow, no purple, and no neon green glow (the palette stays flat);
   - no rows of stat boxes, and no all-caps micro labels;
   - one filled primary button per screen;
-  - the accent is used only for "now", for what PA is doing, and for the main voice action.
+  - the mint accent is used only for "now", for what PA is doing, and for the main voice action.
 
 ## 4. Motion rules
 
