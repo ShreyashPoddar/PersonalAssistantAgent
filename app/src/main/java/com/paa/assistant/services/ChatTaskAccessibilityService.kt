@@ -215,13 +215,13 @@ class ChatTaskAccessibilityService : AccessibilityService() {
             if (mine) {
                 // "PA, summarize this for her": the owner asking PA inside this chat (the laptop tells talk-about-PA apart)
                 // only when just sent (reopening a chat must not re-run old requests), and never PA's own replies
-                if (GuestChat.MENTION.containsMatchIn(text) && !GuestChat.isPaWords(text) && paFresh) {
+                if (GuestChat.addressed(text) && !GuestChat.isPaWords(text) && paFresh) {
                     val recent = bubbles.mapNotNull { b ->
                         val bt = b.text?.toString()?.trim() ?: return@mapNotNull null
                         val bb = rowOf(b) ?: return@mapNotNull null
                         isMine(bb, pkg, b) to bt
                     }
-                    scope.launch(Dispatchers.IO) { runCatching { guestChat.ownerSaid(pkg, chat, text, recent) } }
+                    scope.launch(Dispatchers.IO) { runCatching { guestChat.ownerSaid(pkg, chat, text, recent, isGroup) } }
                 }
                 // Sent-tick marker = the owner's message: read from the bubble, however it was sent
                 val msg = ChatMessage(text, ChatApp.WHATSAPP, outgoing = true, chatName = chat, sender = null, isGroup = isGroup, recentMessages = context)

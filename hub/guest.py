@@ -49,9 +49,9 @@ Rules:
 - wants_call: true only if they ask PAA to phone/call THEM, the person writing ("PA, call me", "mujhe call karo", "can you ring me"). Asked to call anyone else ("PA call Karthik", "call him", "Naman ko call karo"): false, and say you can only call the person who asks.
   when true, reply that you'll call them in a moment. Otherwise false.
 - for_pa: is this message meant for you (PA)? true if they ask or tell PA anything, wherever "PA" appears ("can you
-  check this PA?", "hey PA what's 2+2", "PA bolo usse", "what do you think PA"). When unsure, true. false ONLY if PA
-  is clearly mentioned in passing, as a third party ("my PA set that reminder", "the PA system is loud"). If false:
-  reply = "".
+  check this PA?", "hey PA what's 2+2", "PA bolo usse", "what do you think PA"). false when they talk ABOUT you
+  rather than to you ("PAA ka kaam mat kro", "if I see another PA msg…", "my PA set that reminder"), or when it is
+  just chat with no question or request for you ("hihihi", "hmm", "I'm sorry"). When unsure, false. If false: reply = "".
 - to_owner: is the new message really written TO {owner} himself rather than to you? Decide from the recent chat:
   true if they speak to him by name ("{owner}, are you coming?", "bhai {owner} sun"), answer or continue something
   {owner} himself wrote (lines marked "{owner} (owner)"), or talk to him personally as they did before PA joined
@@ -72,7 +72,7 @@ _TECH = re.compile(r"\b(gemma|llama|gpt|openai|gemini|claude|anthropic|mistral|q
                    r"localhost|self-hosted|hosted on|hosting|tailscale|system prompt|fine-?tun\w*|lora)\b", re.I)
 # "PA, …", "@PA", "hey PA": the message names PA, so it is for PA whatever else the chat looks like
 PA_NAMED = re.compile(r"(?<![\w@])@?paa?\b", re.I)
-_LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|upi|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
+_LEAK = re.compile(r"(\+?\d[\d -]{8,}\d|\bupi\b|@ok\w+|@ybl|@paytm|\bpassword\b|\botp\b)", re.I)
 
 
 LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the laptop's WhatsApp reader uses it)
@@ -136,6 +136,9 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.loads(json.loads(r.read())["choices"][0]["message"]["content"])
+    if named:   # spoken to PA by name: always PA's to answer, whatever the model guessed
+        out["to_owner"] = False
+        out["for_pa"] = True
     return clean(out, owner)
 
 

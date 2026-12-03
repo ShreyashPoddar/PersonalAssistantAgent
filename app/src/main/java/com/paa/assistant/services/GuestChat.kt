@@ -42,18 +42,32 @@ class GuestChat @Inject constructor(
 
     fun wants(pkg: String, isGroup: Boolean, text: String, chat: String? = null): Boolean = when {
         isPaWords(text) -> false                                                       // PA's own words
+        isGroup && !groupsOn(ctx) -> false                                             // owner (2026-12-03): 1:1 only for now
         pkg == PAA_PKG && paaNumber(ctx) && !isGroup -> true
-        pkg == "com.whatsapp" && trigger(ctx) && MENTION.containsMatchIn(text) -> true   // PA anywhere; the laptop decides
+        // owner's rule (2026-12-03): PA answers only when it is spoken TO ("PA, …", "hey PA …", "…, PA?"), never when
+        // people talk ABOUT it ("PAA ka kaam", "another PA msg"); a "PA stop" also comes in, to mute it
+        pkg == "com.whatsapp" && trigger(ctx) && (addressed(text) || MENTION.containsMatchIn(text) && stopsPa(text)) -> true
         pkg == "com.whatsapp" && trigger(ctx) && !isGroup && chat != null && inConversation(chat) -> true
         else -> false
     }
 
-    // ── an ongoing chat with PA (1:1): their follow-ups go to PA without "PA" until the owner writes or 20 min pass ──
+    // ── an ongoing chat with PA (1:1): after they spoke TO PA, their follow-ups for 5 min go to PA without "PA",
+    //    until the owner writes or they tell PA to stop ──
     private val conversations = HashMap<String, Long>()
     private fun convKey(chat: String) = chat.lowercase().filter { it.isLetterOrDigit() }
     fun inConversation(chat: String): Boolean = synchronized(conversations) {
-        (conversations[convKey(chat)] ?: 0L) > System.currentTimeMillis() - 20 * 60_000L
+        (conversations[convKey(chat)] ?: 0L) > System.currentTimeMillis() - 5 * 60_000L
     }
+
+    // ── "PA stop": PA goes quiet in that chat (1:1 for 6 h, a group for 1 h) ──
+    private fun mutedUntil(chat: String) = prefs().getLong("mute_" + convKey(chat), 0L)
+    fun muted(chat: String) = mutedUntil(chat) > System.currentTimeMillis()
+    private fun mute(chat: String, isGroup: Boolean) {
+        prefs().edit().putLong("mute_" + convKey(chat), System.currentTimeMillis() + (if (isGroup) 1 else 6) * 3_600_000L).apply()
+        synchronized(conversations) { conversations.remove(convKey(chat)) }
+    }
+    /** The owner turns PA back on in a chat ("PA, …" from the owner there). */
+    fun unmute(chat: String) = prefs().edit().remove("mute_" + convKey(chat)).apply()
     private fun converse(chat: String) = synchronized(conversations) { conversations[convKey(chat)] = System.currentTimeMillis() }
 
     private fun stepBack(chat: String, why: String) {
@@ -82,6 +96,14 @@ class GuestChat @Inject constructor(
         // the owner's own "Message yourself" chat is never a guest conversation (SelfChatInbox handles it)
         if (com.paa.assistant.core.messaging.SelfIdentity.isSelf(ctx, chat) ||
             Regex("\\(\\s*you\\s*\\)\\s*$", RegexOption.IGNORE_CASE).containsMatchIn(chat)) return
+        val inGroup = sender != chat
+        if (inGroup && !groupsOn(ctx)) { DetectionLog.add("system", "PA reply", "group replies are off (1:1 only for now)"); return }
+        if (stopsPa(text) && (MENTION.containsMatchIn(text) || inConversation(chat))) {
+            mute(chat, inGroup)
+            DetectionLog.add("system", "PA reply", "told to stop: PA stays quiet here for ${if (inGroup) "1 h" else "6 h"}")
+            return
+        }
+        if (muted(chat)) { DetectionLog.add("system", "PA reply", "muted in this chat (they said stop)"); return }
         // WhatsApp shows the same message to PAA more than once (notification re-posts): answer it once
         // The same message reaches PAA more than once (notification re-posts, the open-chat reader, a cut-off preview):
         // answer it once. Different messages are always answered. Never react to PAA's own words.
@@ -169,7 +191,7 @@ class GuestChat @Inject constructor(
         val chatRecent = runCatching { history.recent("WHATSAPP|$chat", 12).reversed() }.getOrDefault(emptyList())
         val fromHub = hub?.guest(ownerName, com.paa.assistant.core.messaging.ContactResolver.firstName(sender), q, hist, status, continuing, privateNotes, groupNotes, if (isGroup) groupTitle else null,
             chatRecent, savedAs = if (isGroup) "" else WhatsAppSender.cleanTitle(sender),
-            named = MENTION.containsMatchIn(text))?.getOrNull()   // "PA" was stripped from q: say it was there
+            named = addressed(text))?.getOrNull()   // spoken to PA ("PA" was stripped from q): the laptop must answer
         if (fromHub?.toOwner == true) { stepBack(chat, "they're talking to you, not PA"); return }
         // laptop away: only the plain name check ("Riya, …" to an owner called Riya) can tell
         if (fromHub == null && !isGroup && continuing && !MENTION.containsMatchIn(text) && addressesOwner(text)) {
@@ -199,7 +221,7 @@ class GuestChat @Inject constructor(
             }
         }
         if (send(reply)) {
-            countReply(chat); if (sender == chat) converse(chat)
+            countReply(chat); if (sender == chat && (addressed(text) || inConversation(chat))) converse(chat)
             mem.add(ctx, memId, "paa", (if (isGroup) "(to $sender) " else "") + reply, hub, kind, wname)
             // quiet for 20 min = the conversation ended: shrink it then (also done the next time they write)
             bg.launch {
@@ -223,8 +245,10 @@ class GuestChat @Inject constructor(
      * The owner sent "PA, …" in [chat] (seen in the open chat). If the laptop decides it's really an instruction to PA
      * (not just talk about PA), PA posts its answer in that chat — made only from the chat's own recent messages.
      */
-    suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>) {
-        if (!MENTION.containsMatchIn(text) || isPaWords(text)) return
+    suspend fun ownerSaid(pkg: String, chat: String, text: String, recent: List<Pair<Boolean, String>>, isGroup: Boolean = false) {
+        if (isGroup && !groupsOn(ctx)) return
+        if (!addressed(text) || isPaWords(text)) return
+        unmute(chat)
         // "ask PA who you are", "PA se pooch": the owner tells the OTHER person to use PA — they'll write to PA themselves
         if (TELLS_THEM.containsMatchIn(text)) { DetectionLog.add("system", "PA reply", "you told them to ask PA — waiting for them"); return }
         val key = "owner|$pkg|${chat.lowercase()}|${text.lowercase().filter { it.isLetterOrDigit() }}"
@@ -325,8 +349,18 @@ class GuestChat @Inject constructor(
 
         /** "PA" anywhere in a message (whole word, or @PA); whether it's really for PA is the laptop's call. */
         val MENTION = Regex("(?:^|[^\\p{L}\\p{N}@])@?(?:pa|paa)(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        /** Spoken TO PA: starts with it ("PA, …", "@PA", "hey PA", "oye PA") or ends with it as a call ("…, PA", "… PA?"). */
+        private val ADDRESS_START = Regex("^\\W*(?:(?:hi|hii+|hey|hello|helo|oye+|arre|are|ok|okay|acha|achha|bhai|yo)[\\s,!]+)?@?paa?(?![\\p{L}\\p{N}])", RegexOption.IGNORE_CASE)
+        private val ADDRESS_END = Regex("(?:,\\s*@?paa?|\\s@?paa?\\s*\\?+)[\\s.!?]*$", RegexOption.IGNORE_CASE)
+        fun addressed(text: String): Boolean = !isPaWords(text) && text.trim().let { ADDRESS_START.containsMatchIn(it) || ADDRESS_END.containsMatchIn(it) }
+        /** "PA stop", "shut up", "chup", "stfu", "why is PA talking" — told to be quiet. */
+        private val STOP = Regex("\\b(?:stop|shut\\s*up|stfu|chup+|band\\s*kar\\w*|bas\\s*kar\\w*|be\\s*quiet|quiet|mat\\s*bol\\w*|don'?t\\s*talk|shush|go\\s*away|leave\\s*it|why\\s*(?:tf\\s*)?is\\s*(?:pa|paa|it|this)\\s*talking|pissing|irritat\\w*|annoying|explode)\\b", RegexOption.IGNORE_CASE)
+        fun stopsPa(text: String): Boolean = !isPaWords(text) && STOP.containsMatchIn(text)
         val TRIGGER = Regex("^\\s*(?:@|oye+ |oyee |hey )?paa?\\b[\\s,:!.-]*", RegexOption.IGNORE_CASE)
 
+        /** PA in WhatsApp groups. Off (owner, 2026-12-03: "only message someone personally, not in group, until I make
+         *  it properly"); turn on with prefs paa_guest_chat/groups = true once group replies are reworked. */
+        fun groupsOn(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("groups", false)
         fun trigger(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("trigger", false)
         fun paaNumber(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("paa_number", false)
         fun ownerChat(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("owner_chat", "") ?: ""
