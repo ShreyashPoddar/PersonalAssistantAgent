@@ -23,5 +23,14 @@ class PaAddressTest {
         listOf("PA stop", "PA STFU", "Isko chup karao bhai", "Bruh... Shut up", "Why tf is PA talking", "Pissing me off",
             "wth,, PA stop").forEach { assertTrue(it, GuestChat.stopsPa(it)) }
         listOf("PA what's 2+2", "PA call me", "Hello").forEach { assertFalse(it, GuestChat.stopsPa(it)) }
+        listOf("PA stop it", "PA stop talking now", "stop", "Stop!!", "PA leave it", "you're so annoying", "quiet please")
+            .forEach { assertTrue(it, GuestChat.stopsPa(it)) }
+    }
+
+    /** A "stop"/"quiet" inside a real request must not mute PA for 6 h. */
+    @Test fun notAStop() {
+        listOf("PA, which bus stop for SRM?", "PA is the library quiet?", "PA remind me to stop at the bank",
+            "PA can you stop by the shop later", "my prof is annoying, PA remind me to submit", "PA, next stop?",
+            "PA non-stop flights to Delhi", "PA leave it at the door").forEach { assertFalse(it, GuestChat.stopsPa(it)) }
     }
 }

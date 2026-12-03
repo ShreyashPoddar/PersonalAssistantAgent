@@ -354,8 +354,12 @@ class GuestChat @Inject constructor(
         private val ADDRESS_END = Regex("(?:,\\s*@?paa?|\\s@?paa?\\s*\\?+)[\\s.!?]*$", RegexOption.IGNORE_CASE)
         fun addressed(text: String): Boolean = !isPaWords(text) && text.trim().let { ADDRESS_START.containsMatchIn(it) || ADDRESS_END.containsMatchIn(it) }
         /** "PA stop", "shut up", "chup", "stfu", "why is PA talking" — told to be quiet. */
-        private val STOP = Regex("\\b(?:stop|shut\\s*up|stfu|chup+|band\\s*kar\\w*|bas\\s*kar\\w*|be\\s*quiet|quiet|mat\\s*bol\\w*|don'?t\\s*talk|shush|go\\s*away|leave\\s*it|why\\s*(?:tf\\s*)?is\\s*(?:pa|paa|it|this)\\s*talking|pissing|irritat\\w*|annoying|explode)\\b", RegexOption.IGNORE_CASE)
-        fun stopsPa(text: String): Boolean = !isPaWords(text) && STOP.containsMatchIn(text)
+        private val STOP = Regex("\\b(?:shut\\s*up|stfu|chup+|band\\s*kar\\w*|bas\\s*kar\\w*|be\\s*quiet|mat\\s*bol\\w*|don'?t\\s*talk|shush|go\\s*away|why\\s*(?:tf\\s*)?is\\s*(?:pa|paa|it|this)\\s*talking|pissing\\s*me\\s*off)\\b", RegexOption.IGNORE_CASE)
+        /** Words that only mean "be quiet" as the whole point of the message: "PA stop", "stop it", "you're annoying" —
+         *  not "PA, which bus stop?", "is the library quiet?", "my prof is annoying, remind me…" (those muted PA for 6 h). */
+        private val STOP_WEAK = Regex("(?<!bus |pit |full |next |last |non[- ])\\b(?:stop|quiet|leave\\s*it|irritat\\w*|annoying|explode)\\b(?:\\s+(?:it|this|that|talking|replying|messaging|texting|now|pls|plz|please|bro|bhai|yaar|man|already|ffs))*[\\s.!]*$", RegexOption.IGNORE_CASE)
+        fun stopsPa(text: String): Boolean = !isPaWords(text) &&
+            (STOP.containsMatchIn(text) || !text.trim().endsWith("?") && STOP_WEAK.containsMatchIn(text.trim()))
         val TRIGGER = Regex("^\\s*(?:@|oye+ |oyee |hey )?paa?\\b[\\s,:!.-]*", RegexOption.IGNORE_CASE)
 
         /** PA in WhatsApp groups. Off (owner, 2026-12-03: "only message someone personally, not in group, until I make
