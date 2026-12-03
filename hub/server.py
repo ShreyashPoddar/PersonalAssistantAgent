@@ -22,6 +22,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -150,6 +151,14 @@ def ask_llm(url: str, mode: str, prompt: str, timeout: float = 60) -> str:
         return json.loads(r.read())["choices"][0]["message"]["content"]
 
 
+# Priority gate: requests PA is replying with vs. work that can wait a few seconds
+FOREGROUND = {"/guest", "/owner_pa", "/owner_chat", "/command", "/self_reply", "/call/assist", "/call/agent/start",
+              "/call/agent/hear", "/call/plan", "/screen_task", "/ask/answer", "/ask/plan"}
+BACKGROUND = {"/extract", "/compact", "/task_same", "/me/infer", "/srm/parse", "/srm/sp"}
+_GATE = threading.Condition()
+_BUSY = [0]
+
+
 def make_handler(token: str, started: float, llm: str | None = None, llm_mode: str = "rules", ask=ask_llm, inbox=None,
                  jobs=None):
     class Handler(BaseHTTPRequestHandler):
@@ -201,6 +210,22 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
 
         def do_POST(self):
             self._t0 = time.monotonic()
+            # PA's replies go first (SPEED_PLAN step 3): background model work waits while a reply is being written
+            if self.path in FOREGROUND:
+                with _GATE:
+                    _BUSY[0] += 1
+                try:
+                    return self._do_post()
+                finally:
+                    with _GATE:
+                        _BUSY[0] -= 1
+                        _GATE.notify_all()
+            if self.path in BACKGROUND:
+                with _GATE:
+                    _GATE.wait_for(lambda: _BUSY[0] == 0, timeout=20)
+            return self._do_post()
+
+        def _do_post(self):
             if not authorized(self.headers.get("Authorization"), token):
                 return self._send(401, {"error": "unauthorized"})
             if self.path == "/pair":

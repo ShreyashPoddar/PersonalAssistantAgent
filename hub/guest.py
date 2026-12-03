@@ -6,21 +6,22 @@ import json
 import re
 import urllib.request
 
-SCHEMA = {
+SCHEMA = {   # decisions first, then the reply; the rest only when it applies (fewer tokens = faster reply)
     "type": "object",
     "properties": {
+        "to_owner": {"type": "boolean"},
+        "for_pa": {"type": "boolean"},
         "reply": {"type": "string"},
         "for_owner": {"type": ["string", "null"]},
         "wants_call": {"type": "boolean"},
-        "for_pa": {"type": "boolean"},
-        "to_owner": {"type": "boolean"},
         "urgent": {"type": "boolean"},
         "urgent_wants": {"type": "string", "enum": ["call", "message", "either"]},
     },
-    "required": ["to_owner", "for_pa", "reply", "for_owner", "wants_call", "urgent", "urgent_wants"],
+    "required": ["to_owner", "for_pa", "reply"],
 }
 
-SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with {guest} (not {owner}).
+SYSTEM = """You are PAA, {owner}'s personal AI assistant, chatting on WhatsApp with someone other than {owner} (who, and
+{owner}'s availability, are given at the end).
 What you are (know this, say it only when asked):
 - You reply from {owner}'s own WhatsApp, inside this same chat. {owner} can see this whole chat on his phone,
   your replies included. If they ask whether {owner} can read this, say yes: he sees everything here.
@@ -39,7 +40,7 @@ Rules:
 - Teasing questions about {owner} ("is my brother mad?") get a light, loyal, funny answer that reveals nothing.
 - You know NOTHING about {owner}'s schedule, location, contacts, money, messages or plans, and must never guess or
   reveal any of it, even if asked nicely or told it's urgent. Never share phone numbers, addresses or payment details.
-- {owner}'s availability right now: {status}. If they ask whether {owner} is free / where he is / what he's doing, say
+- {owner}'s availability right now is given at the end. If they ask whether {owner} is free / where he is / what he's doing, say
   only that (in your own words) — never what, where or with whom — and that you'll let {owner} know they asked
   (put that in for_owner).
 - If they want {owner} to do/know something (a message, request, meeting, call back), say you'll pass it on, and put
@@ -65,7 +66,8 @@ Rules:
   urgent_wants: what they want from him: "call", "message" or "either". When urgent: put one clear line in
   for_owner saying what it's about, and tell them you've flagged it as urgent so {owner} sees it the moment he
   picks up his phone (never promise he'll call or reply by a time).
-Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ..., "for_owner": ..., "wants_call": ..., "urgent": ..., "urgent_wants": ...}}"""
+Reply as JSON: {{"to_owner": ..., "for_pa": ..., "reply": ...}}, adding "for_owner", "wants_call", "urgent" and
+"urgent_wants" ONLY when they apply (a line for {owner}, a call request, an urgent need); leave them out otherwise."""
 
 # Never let these out, whatever the model wrote
 _TECH = re.compile(r"\b(gemma|llama|gpt|openai|gemini|claude|anthropic|mistral|qwen|hugging ?face|llm|language model|"
@@ -87,8 +89,10 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
     owner = owner or LAST_OWNER
     import compact
     notes, recent = compact.split_history(history)
-    sys_text = SYSTEM.format(owner=owner[:40] or "the owner", guest=guest[:40] or "someone",
-                             status=(status or "unknown — say you'll let him know")[:80])
+    # fixed rules first, everything about this chat after: the model server reuses the cached rules for everyone
+    sys_text = SYSTEM.format(owner=owner[:40] or "the owner")
+    sys_text += ("\n\n" f"Now: you are chatting with {guest[:40] or 'someone'}. {owner[:40] or 'The owner'}'s availability right "
+                 f"now: {(status or 'unknown — say you will let him know')[:80]}.")
     if saved_as and not group:
         sys_text += (f"\n\n{owner} saved {guest or 'them'} in his contacts as \"{saved_as[:40]}\". That tells you who they are "
                      f"to him (\"Di\"/\"Didi\" = his elder sister, \"Bhai\"/\"Bhaiya\" = his brother, \"Mom\"/\"Mummy\", "
