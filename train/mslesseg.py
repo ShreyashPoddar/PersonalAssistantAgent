@@ -1,0 +1,172 @@
+"""Side job (owner, 2026-12-03): runs a friend's MSLesSeg experiment (U-Net attention-gate study) on the DGX.
+
+    python train/mslesseg.py --out <dir> [--per-gpu 2]     # launched by the DGX poller (step: mslesseg)
+
+Inputs come from the private HF dataset (PAA_HF_REPO, folder mslesseg-input/): code/ (the friend's scripts),
+work/ (his Colab MSLesSeg_work: manifest, splits, pre-processed cache, finished runs) and data/MSLesSeg Dataset.zip.
+Nothing of his is in this repo. Steps, each skipped when already done (so a paused/restarted job resumes):
+  1. download + unzip, rewrite his Colab paths to this box
+  2. venv-mslesseg (system-site-packages over the PAA venv: reuses its CUDA torch) + his extra packages
+  3. the 25 training runs of his notebook section 9 (finished ones skipped, an interrupted one resumes), several
+     at a time on every visible card
+  4. section 10: infer, evaluate, evaluate --raters, stats, make_figures
+  5. results + run summaries -> <repo>/mslesseg-results/ ; big files (data, cache, checkpoints) deleted locally
+"""
+import argparse
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import zipfile
+from pathlib import Path
+
+COLAB_DATA = "/content/drive/MyDrive/MSLesSeg/extracted"
+COLAB_WORK = "/content/drive/MyDrive/MSLesSeg_work"
+JOBS = [(a, s, "hybrid") for s in range(5) for a in ("unet", "att", "res", "resatt")] + [("unet", s, "dice") for s in range(5)]
+CHILDREN: list[subprocess.Popen] = []
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def stop_children(*_):
+    for p in CHILDREN:
+        if p.poll() is None:
+            p.terminate()
+    for p in CHILDREN:
+        try:
+            p.wait(60)
+        except subprocess.TimeoutExpired:
+            p.kill()
+    sys.exit(75)   # poller: paused, resume later (train.py resumes from last.pt)
+
+
+def fetch(out: Path, repo: str):
+    src = out / "src"
+    if not (src / ".downloaded").exists():
+        from huggingface_hub import snapshot_download
+        log("downloading inputs from", repo)
+        snapshot_download(repo, repo_type="dataset", allow_patterns=["mslesseg-input/**"], local_dir=str(out / "dl"),
+                          token=os.environ.get("HF_TOKEN"))
+        if src.exists():
+            shutil.rmtree(src)
+        (out / "dl" / "mslesseg-input").rename(src)
+        shutil.rmtree(out / "dl", ignore_errors=True)
+        (src / ".downloaded").touch()
+    data = out / "data"
+    if not (data / ".done").exists():
+        log("unzipping the dataset")
+        with zipfile.ZipFile(src / "data" / "MSLesSeg Dataset.zip") as z:
+            z.extractall(data)
+        (data / ".done").touch()
+    work = src / "work"
+    # his Colab paths -> this box (manifest, cache geometry json, config)
+    files = [work / "manifest.csv", work / "config.json", *(work / "preproc").glob("*.json")]
+    for f in files:
+        t = f.read_text(encoding="utf-8")
+        n = t.replace(COLAB_DATA, data.as_posix()).replace(COLAB_WORK, work.as_posix())
+        if n != t:
+            f.write_text(n, encoding="utf-8")
+    return src / "code", work
+
+
+def venv(out: Path) -> str:
+    home = Path(os.environ.get("PAA_HOME", Path.home() / "paa"))
+    v = home / "venv-mslesseg"
+    py = v / "bin" / "python"
+    if not (v / ".ok").exists():
+        log("building", v)
+        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(v)], check=True)
+        subprocess.run([str(py), "-m", "pip", "install", "-q", "SimpleITK>=2.3", "statsmodels>=0.14", "scikit-learn>=1.3",
+                        "matplotlib>=3.7", "scipy>=1.10", "pandas>=2.0"], check=True)
+        subprocess.run([str(py), "-c", "import torch, SimpleITK, statsmodels; print('torch', torch.__version__, torch.cuda.is_available())"], check=True)
+        (v / ".ok").touch()
+    return str(py)
+
+
+def train_all(py, code, cfg, work, logs, gpus, per_gpu):
+    todo = [j for j in JOBS if not (work / "runs" / j[2] / j[0] / f"seed{j[1]}" / "run.json").exists()]
+    log(f"{len(JOBS) - len(todo)}/{len(JOBS)} runs already done; {len(todo)} to go on GPUs {gpus} x{per_gpu}")
+    slots = [g for g in gpus for _ in range(per_gpu)]
+    running = {}   # slot index -> (proc, job)
+    failed = []
+    while todo or running:
+        for i in range(len(slots)):
+            if i not in running and todo:
+                arch, seed, loss = todo.pop(0)
+                env = dict(os.environ, CUDA_VISIBLE_DEVICES=slots[i])
+                f = open(logs / f"train_{loss}_{arch}_seed{seed}.log", "a")
+                p = subprocess.Popen([py, "train.py", "--config", str(cfg), "--arch", arch, "--seed", str(seed), "--loss", loss],
+                                     cwd=code, env=env, stdout=f, stderr=subprocess.STDOUT)
+                CHILDREN.append(p)
+                running[i] = (p, (arch, seed, loss), time.time())
+                log(f"start {loss} {arch} seed{seed} on gpu {slots[i]}")
+        time.sleep(15)
+        for i, (p, j, t0) in list(running.items()):
+            if p.poll() is not None:
+                del running[i]
+                ok = p.returncode == 0
+                log(f"{'done' if ok else 'FAILED rc=%d' % p.returncode} {j[2]} {j[0]} seed{j[1]} in {(time.time() - t0) / 60:.1f} min")
+                if not ok:
+                    failed.append(j)
+    if failed:
+        sys.exit(f"failed runs: {failed} (see logs/)")
+
+
+def upload(out: Path, work: Path, logs: Path, repo: str):
+    from huggingface_hub import HfApi
+    res = out / "results"
+    if res.exists():
+        shutil.rmtree(res)
+    shutil.copytree(work / "results", res)
+    shutil.copytree(logs, res / "logs", dirs_exist_ok=True)
+    for f in [*(work / "runs").glob("*/*/seed*/run.json"), *(work / "runs").glob("*/*/seed*/history.csv"), work / "splits.json"]:
+        d = res / "runs" / f.relative_to(work / "runs") if "runs" in f.parts else res / f.name
+        d.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, d)
+    api = HfApi(token=os.environ["HF_TOKEN"])
+    api.upload_folder(folder_path=str(res), path_in_repo="mslesseg-results/results", repo_id=repo, repo_type="dataset",
+                      commit_message="mslesseg results")
+    api.upload_folder(folder_path=str(work / "runs"), path_in_repo="mslesseg-results/runs", repo_id=repo, repo_type="dataset",
+                      allow_patterns=["**/best.pt"], commit_message="mslesseg checkpoints")
+    log("uploaded results ->", repo, "mslesseg-results/")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--per-gpu", type=int, default=2, help="training runs at once on each card")
+    a = ap.parse_args()
+    for s in (signal.SIGUSR1, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, stop_children)
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    repo = os.environ.get("PAA_HF_REPO", "ShreyashPoddar/paa-artifacts")
+    code, work = fetch(out, repo)
+    py = venv(out)
+    cfg = work / "config.json"
+    logs = out / "logs"
+    logs.mkdir(exist_ok=True)
+    gpus = [g for g in os.environ.get("CUDA_VISIBLE_DEVICES", "0").split(",") if g] or ["0"]
+    train_all(py, code, cfg, work, logs, gpus, a.per_gpu)
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpus[0])
+    for step in (["infer.py"], ["evaluate.py"], ["evaluate.py", "--raters"], ["stats.py"], ["make_figures.py"]):
+        log("run", *step)
+        with open(logs / f"{'_'.join(s.strip('-').replace('.py', '') for s in step)}.log", "a") as f:
+            r = subprocess.run([py, *step, "--config", str(cfg)], cwd=code, env=env, stdout=f, stderr=subprocess.STDOUT)
+        if r.returncode and step in (["evaluate.py", "--raters"], ["make_figures.py"]):
+            log(f"{step} failed rc={r.returncode}: optional, carrying on")
+        elif r.returncode:
+            sys.exit(f"{step} failed rc={r.returncode} (see logs/)")
+    upload(out, work, logs, repo)
+    # keep the box (and the poller's own backup of this out dir) small: results only
+    for d in ("src", "data"):
+        shutil.rmtree(out / d, ignore_errors=True)
+    log("all done:", (out / "results" / "results_summary.md").exists() and "results_summary.md written")
+
+
+if __name__ == "__main__":
+    main()

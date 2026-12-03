@@ -143,7 +143,7 @@ def main():
     p.add_argument("--parallel", action="store_true", help="1B and 270M on two cards at once (needs PAA_MAX_GPU_JOBS>=2)")
     p.add_argument("--no-hold", action="store_true", help="release the card(s) when training is done instead of holding")
     p.add_argument("--no-data", action="store_true", help="data-<tag> already exists: queue only the training")
-    p = sub.add_parser("add"); p.add_argument("step", choices=["gen_data", "train", "eval", "export"])
+    p = sub.add_parser("add"); p.add_argument("step", choices=["gen_data", "train", "eval", "export", "mslesseg"])
     p.add_argument("--id", required=True); p.add_argument("--after"); p.add_argument("--args"); p.add_argument("--out")
     p.add_argument("--gpus", type=int); p.add_argument("--resume", action="store_true"); p.add_argument("--ref")
     sub.add_parser("status")
