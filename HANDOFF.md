@@ -11,6 +11,17 @@ Updated 2026-10-18 ~17:00 IST · repo https://github.com/ShreyashPoddar/Personal
 - Read first: `docs/PAA_SYSTEM_PLAN.md` (master plan) → `docs/build/README.md` → `docs/build/STATUS.md` → `P0`…`P5`;
   `docs/MODEL_PLAN.md`; `docs/build/PARALLELISM.md`.
 
+## 2026-12-03 evening — PA reply rules + speed (owner decisions, keep them)
+- **Groups OFF** (`prefs paa_guest_chat/groups=false`, `9dca4e4`): owner: "only message someone personally, not in
+  group, until I make it properly". Don't turn on without him.
+- **PA on the owner's own calls OFF** (`CallCompanion`, `prefs paa_call_companion/on=false`, `d317489`): it answered
+  3× on a friend's call after "Oyee PA" mishears. Don't turn on without him.
+- 1:1 PA answers only when spoken TO (`GuestChat.addressed()`: starts with PA / ends ", PA" or "PA?"); "stop / chup /
+  stfu / why is PA talking" mutes that chat 6 h; follow-ups 5 min; hub must answer when `named`. Tests `PaAddressTest`.
+- Speed (`docs/build/SPEED_PLAN.md`): guest reply p50 2.8 → 1.6 s, 3 at once 9.4 → 4.3 s; llama-server
+  `-np 2 -ctk q8_0 -ctv q8_0` in `hub/start_laptop.ps1`; hub priority gate; timing in `~/.paa-hub/timing.log`.
+- **Needs owner:** OK for step 5 (draft model, ~1 GB download); when to bring back group replies / call companion.
+
 ## 2026-12-03 interactive session — READ FIRST (lecture auto-silent, live bank-SMS alerts, powers reboot fix)
 - Commits on `main`: `5604233` (lecture DND + SMS), `979b886` (powers reboot). Compile + app unit tests green; installed to phone (iQOO I2301, Android 15) via in-place `installDebug` on 2026-12-03 ~16:40 IST (no data wiped). Live runtime verify skipped — the Tailscale adb link drops between commands (install itself reported `Installed on 1 device`).
 
