@@ -74,6 +74,12 @@ class ReaderTest(unittest.TestCase):
         counts = [r.step() for _ in range(len(snaps))]
         return counts, [i["text"] for i in box.after(0)["items"]]
 
+    def test_empty_or_loading_list_does_not_seed(self):
+        top = ["Riya 1:00 pm hi", "Dev 1:00 pm ok"]
+        counts, texts = self.run_snaps([[], ["Loading chats"], top, ["Riya 1:05 pm notes bhej", "Dev 1:00 pm ok"]])
+        self.assertEqual([0, 0, 0, 1], counts)   # the first real list seeds; old previews are not announced
+        self.assertEqual(["notes bhej"], texts)
+
     def test_typing_then_old_preview_is_not_new(self):
         counts, texts = self.run_snaps([["Riya 1:00 pm hi"], ["Riya 1:00 pm typing…"], ["Riya 1:00 pm hi"],
                                         ["Riya 1:01 pm Arjun is typing..."], ["Riya 1:02 pm notes bhej"]])

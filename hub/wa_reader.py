@@ -127,10 +127,13 @@ class Reader:
         rows = self.snapshot()
         if rows is None:          # WhatsApp window closed: keep the old state, try again later
             return 0
-        new = 0
+        new, parsed = 0, 0
         for i, row in enumerate(rows):
             p = parse_row(row)
-            if not p or TRANSIENT.match(p["text"]):
+            if not p:
+                continue
+            parsed += 1
+            if TRANSIENT.match(p["text"]):
                 continue
             seen = self.last.get(p["chat"])
             if seen is not None and p["text"] in seen:
@@ -144,7 +147,9 @@ class Reader:
                     and (not fresh_chat or i < TOP_ROWS)):   # a chat scrolled into view is old, not new
                 self.inbox.add(p)
                 new += 1
-        self.seeded = True
+        # an empty / still-loading list must not seed: with nothing remembered, the next full list would announce
+        # the top chats' old previews as new messages
+        self.seeded = self.seeded or parsed > 0
         return new
 
     def run_forever(self):
