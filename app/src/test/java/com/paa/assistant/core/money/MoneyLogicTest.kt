@@ -33,6 +33,23 @@ class MoneyLogicTest {
         assertEquals(Categorizer.key("SWIGGY ORDER 12345"), Categorizer.key("Swiggy order 999"))
     }
 
+    @Test fun peoplesNamesDontMatchBrandKeywords() {
+        fun c(cp: String) = Categorizer.categorize(t("a", 1, cp = cp), emptyMap())
+        assertEquals("Transfer", c("Chaitanya Rao"))      // not chai → Food
+        assertEquals("Transfer", c("Rahul Solanki"))      // not ola → Travel
+        assertEquals("Transfer", c("Messi Kumar"))        // not mess → Food
+        assertEquals("Transfer", c("Vikas Gupta"))        // not gas / vi → Bills
+        assertEquals("Transfer", c("Parent Uberoi"))      // not rent / uber
+        // brands still match, also glued to UPI prefixes and in longer words that start with the keyword
+        assertEquals("Travel", c("OLA CABS"))
+        assertEquals("Travel", c("UPI/UBER INDIA"))
+        assertEquals("Food", c("Chai Point"))
+        assertEquals("Health", c("Apollo Pharmacy"))
+        assertEquals("Groceries", c("Grocery mart"))
+        assertEquals("Rent", c("Room rent Nov"))
+        assertEquals("Bills", c("VI Postpaid"))
+    }
+
     // ── Ledger ──
     @Test fun creditSuggestsSettling() {
         val iou = Iou(1, "Rahul", 50000, "OWED_TO_ME", "dinner", now - 3 * day)

@@ -8,16 +8,22 @@ object Categorizer {
         "Health", "Transfer", "Income", "Cash", "Uncategorised")
 
     private val RULES = listOf(
-        "Food" to Regex("zomato|swiggy|eatsure|dominos|domino's|pizza|kfc|mcdonald|burger|starbucks|chai|cafe|restaurant|biryani|canteen|mess|bakery"),
-        "Groceries" to Regex("blinkit|zepto|instamart|bigbasket|dmart|jiomart|grocer|kirana|supermarket|more retail|reliance fresh"),
-        "Travel" to Regex("irctc|uber|ola|rapido|redbus|makemytrip|goibibo|indigo|air ?india|vistara|metro|fastag|petrol|fuel|hpcl|bpcl|iocl|cleartrip|ixigo|abhibus"),
-        "Shopping" to Regex("amazon|flipkart|myntra|ajio|meesho|nykaa|croma|decathlon|style union|westside|zudio|lifestyle|tata cliq"),
-        "Bills" to Regex("electricity|bescom|tneb|tangedco|recharge|jio|airtel|\\bvi\\b|vodafone|bsnl|broadband|act fibernet|dth|tata play|gas|water bill|bill ?desk|postpaid"),
-        "Rent" to Regex("\\brent\\b|landlord|nobroker|housing|pg rent|hostel"),
-        "Education" to Regex("srm|college|university|fees|udemy|coursera|unacademy|byju|exam fee|book ?store"),
-        "Entertainment" to Regex("netflix|spotify|hotstar|prime video|bookmyshow|pvr|inox|youtube premium|steam|playstation"),
-        "Health" to Regex("pharm|apollo|medplus|1mg|netmeds|hospital|clinic|diagnostic|lab test|practo"),
+        "Food" to rule("zomato|swiggy|eatsure|dominos|domino's|pizza|kfc|mcdonald|burger|starbucks|chai\\b|chaayos|cafe|restaurant|biryani|canteen|mess\\b|bakery"),
+        "Groceries" to rule("blinkit|zepto|instamart|bigbasket|dmart|jiomart|grocer|kirana|supermarket|more retail|reliance fresh"),
+        "Travel" to rule("irctc|uber\\b|ola\\b|olacabs|rapido|redbus|makemytrip|goibibo|indigo|air ?india|vistara|metro|fastag|petrol|fuel|hpcl|bpcl|iocl|cleartrip|ixigo|abhibus"),
+        "Shopping" to rule("amazon|flipkart|myntra|ajio|meesho|nykaa|croma|decathlon|style union|westside|zudio|lifestyle|tata cliq"),
+        "Bills" to rule("electricity|bescom|tneb|tangedco|recharge|jio\\b|airtel|vi\\b|vodafone|bsnl|broadband|act fibernet|dth\\b|tata play|gas\\b|water bill|bill ?desk|postpaid"),
+        "Rent" to rule("rent\\b|landlord|nobroker|housing|pg rent|hostel"),
+        "Education" to rule("srm\\b|college|university|fees|udemy|coursera|unacademy|byju|exam fee|book ?store"),
+        "Entertainment" to rule("netflix|spotify|hotstar|prime video|bookmyshow|pvr|inox|youtube premium|steam|playstation"),
+        "Health" to rule("pharm|apollo|medplus|1mg|netmeds|hospital|clinic|diagnostic|lab test|practo"),
     )
+
+    /**
+     * Every keyword must start a word, and short ones must also end one, so people's names don't match a brand
+     * ("Chaitanya" isn't chai, "Solanki" isn't Ola, "Messi" isn't a mess bill).
+     */
+    private fun rule(alternatives: String) = Regex("\\b(?:$alternatives)")
 
     /** Normalised key for a counterparty, used for the owner's rules ("SWIGGY*ORDER 123" → "swiggy order"). */
     fun key(counterparty: String?): String =
