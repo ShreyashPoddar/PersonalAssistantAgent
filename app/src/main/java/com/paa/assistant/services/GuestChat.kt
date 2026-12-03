@@ -114,6 +114,7 @@ class GuestChat @Inject constructor(
             DetectionLog.add("system", "PA reply", "skipped duplicate (already answered, $path)"); return
         }
         DetectionLog.add("system", "PA reply", "answering ($path, #${n.hashCode() and 0xfff}, chat #${chatN.hashCode() and 0xfff})")
+        val t0 = System.currentTimeMillis()
         // The message's own Reply button (kept from its notification); else look for the chat's notification now
         suspend fun send(raw: String): Boolean {
             // owner's chat with PAA's own number gets plain replies; everyone else: 🤖 (+ the member's name in groups)
@@ -124,7 +125,7 @@ class GuestChat @Inject constructor(
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     ChatTaskAccessibilityService.replyInOpenChat(pkg, chat, reply)
                 }
-            DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
+            DetectionLog.add("→ $chat", reply, if (ok) "📤 PAA replied in ${(System.currentTimeMillis() - t0) / 100 / 10.0} s" else "❌ PAA couldn't reply (no WhatsApp notification to reply from)")
             if (ok) synchronized(recent) { sentTexts.addLast(reply.trim()); while (sentTexts.size > 20) sentTexts.removeFirst() }
             // PA's reply belongs in the chat's history too (shown as PA in the app, and context for the next message)
             if (ok && pkg == "com.whatsapp") runCatching {
@@ -180,9 +181,16 @@ class GuestChat @Inject constructor(
         val wname = if (isGroup) groupTitle else sender
         mem.add(ctx, memId, "them", said, hub, kind, wname)
         val (reply, note) = g.reply to g.forOwner
+        // owner's rule (2026-12-03): PA calls only the person asking, never someone else they name ("PA call Karthik")
+        if (com.paa.assistant.core.skills.GuestCalls.callsSomeoneElse(q)) {
+            DetectionLog.add("system", "PA reply", "asked to call someone else — refused")
+            if (send("I can only call you, not anyone else. If someone else wants a call, they can ask me themselves.")) countReply(chat)
+            return
+        }
         // "PA, call me": PAA calls them back on its own (owner's standing rule), within GuestCalls' limits
         if (g.wantsCall && hub != null) {
-            val why = com.paa.assistant.core.skills.GuestCalls.request(ctx, hub, chat, sender, ownerName)
+            // the person asking: in a group that's the member who wrote, never the group
+            val why = com.paa.assistant.core.skills.GuestCalls.request(ctx, hub, sender, sender, ownerName)
             if (why != null) {   // not possible right now: say so instead of promising a call
                 send("Sorry, I can't call right now ($why). I've told $ownerName.")
                 notifyOwner("$sender asked PA to call", "Couldn't: $why")
@@ -275,8 +283,15 @@ class GuestChat @Inject constructor(
          * answering ("🤖 Ravi, …").
          */
         fun signed(text: String, groupMember: String?): String {
-            val t = text.trim().removePrefix("🤖").trim()
-            return "🤖 " + (if (!groupMember.isNullOrBlank()) "${com.paa.assistant.core.messaging.ContactResolver.firstName(groupMember)}, " else "") + t
+            var t = text.trim().removePrefix("🤖").trim()
+            if (groupMember.isNullOrBlank()) return "🤖 $t"
+            val first = com.paa.assistant.core.messaging.ContactResolver.firstName(groupMember)
+            // the model often greets them itself ("Karthik, …", "Hi Karthik! …"): drop that so the name shows once
+            if (first.isNotBlank()) {
+                val lead = Regex("^(?:(?:hi|hey|hello|haan|ok|okay)[\\s,!]+)?" + Regex.escape(first) + "\\s*[,!:.\\-–—]+\\s*", RegexOption.IGNORE_CASE)
+                t = t.replace(lead, "").ifBlank { t }
+            }
+            return "🤖 " + (if (first.isNotBlank()) "$first, " else "") + t
         }
 
         const val PAA_PKG = "com.whatsapp.w4b"

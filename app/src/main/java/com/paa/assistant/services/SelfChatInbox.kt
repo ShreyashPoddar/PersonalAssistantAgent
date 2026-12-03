@@ -48,6 +48,12 @@ class SelfChatInbox @Inject constructor(
             t = GuestChat.TRIGGER.replace(t, "").trim().ifEmpty { t }
         }
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
+        val t0 = System.currentTimeMillis()
+        val respondIn = respond
+        @Suppress("NAME_SHADOWING") val respond: (String) -> Unit = { r ->
+            DetectionLog.add("system", "Message yourself", "answered in ${(System.currentTimeMillis() - t0) / 100 / 10.0} s")
+            respondIn(r)
+        }
         val a = CommandBrain.ask(ctx, t)
         if (a == null) com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->   // laptop unreachable: phone rule
             respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return

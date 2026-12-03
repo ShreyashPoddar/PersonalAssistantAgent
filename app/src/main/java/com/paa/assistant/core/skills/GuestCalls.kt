@@ -62,6 +62,21 @@ object GuestCalls {
         return null
     }
 
+    private val SELF = setOf("me", "mujhe", "mujhko", "mereko", "muje", "mjhe", "back", "now", "please", "pls", "plz",
+        "asap", "karo", "kar", "kardo", "karna", "krdo", "kro", "do", "soon", "again", "pa", "paa", "abhi", "jaldi", "na", "us", "you",
+        "kab", "kyu", "kyun", "kiya", "karega", "karegi", "karunga", "karenge", "kare", "ki", "ka", "ke", "nahi", "nhi",
+        "mat", "later", "tomorrow", "kal", "today", "aaj", "tonight", "log", "logs", "history", "number", "no", "it", "this",
+        "that", "if", "when", "and", "or", "to", "in", "at", "on", "for", "from", "is", "was")
+    private val CALL_X = Regex("\\b(?:call|ring|dial)\\s+([\\p{L}][\\p{L}.']*)", RegexOption.IGNORE_CASE)
+    private val X_KO_CALL = Regex("\\b([\\p{L}][\\p{L}.']*)\\s+(?:ko|ku)\\s+(?:call|phone|ring)", RegexOption.IGNORE_CASE)
+
+    /** "PA call Karthik", "Naman ko call karo", "call him": a call for someone other than the person asking. */
+    fun callsSomeoneElse(text: String): Boolean {
+        val t = text.replace(Regex("^\\W*(?:pa|paa)\\b[\\s,:!]*", RegexOption.IGNORE_CASE), "")
+        if (CALL_X.findAll(t).any { it.groupValues[1].lowercase() !in SELF }) return true
+        return X_KO_CALL.findAll(t).any { it.groupValues[1].lowercase().let { w -> w !in SELF && !w.startsWith("mu") && !w.startsWith("me") } }
+    }
+
     // ── owner's call-back redirects ("when X asks, call Y"): kept on the phone only ──
     private fun redirects(ctx: Context) = ctx.getSharedPreferences("paa_guest_calls", Context.MODE_PRIVATE)
     fun redirect(ctx: Context, who: String): String? = redirects(ctx).getString("to_" + CallRequests.key(who), null)

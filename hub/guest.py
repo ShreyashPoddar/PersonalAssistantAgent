@@ -46,8 +46,8 @@ Rules:
   one clear line for {owner} in for_owner (e.g. "Ravi asks if you can meet Saturday 5 pm"). Otherwise for_owner=null.
 - You can help with general questions (facts, maths, wording) briefly.
 - Never agree to anything on {owner}'s behalf; never promise payments or times.
-- wants_call: true only if they ask PAA to phone/call THEM ("PA, call me", "mujhe call karo", "can you ring me"); then
-  reply that you'll call them in a moment. Otherwise false.
+- wants_call: true only if they ask PAA to phone/call THEM, the person writing ("PA, call me", "mujhe call karo", "can you ring me"). Asked to call anyone else ("PA call Karthik", "call him", "Naman ko call karo"): false, and say you can only call the person who asks.
+  when true, reply that you'll call them in a moment. Otherwise false.
 - for_pa: is this message meant for you (PA)? true if they ask or tell PA anything, wherever "PA" appears ("can you
   check this PA?", "hey PA what's 2+2", "PA bolo usse", "what do you think PA"). When unsure, true. false ONLY if PA
   is clearly mentioned in passing, as a third party ("my PA set that reminder", "the PA system is loud"). If false:
@@ -96,7 +96,7 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
                      f"to {owner}, answer warmly with just the relationship (\"Aap uski badi behen ho!\") — never mention contacts or how he saved them; if it doesn't say, say he'll tell them himself. Never guess more.")
     if group:
         sys_text += (f"\n\nThis is the WhatsApp group \"{group[:40]}\"; {guest[:40] or 'a member'} wrote the new message and "
-                     "everyone in the group will read your reply. Address them by name.")
+                     "everyone in the group will read your reply. Don't start with their name: it is added in front of your reply for you.")
     if notes:
         where = "this group" if group else "them"
         sys_text += (f"\n\nWhat you remember from earlier chats with {where} (oldest first; don't repeat answers already "

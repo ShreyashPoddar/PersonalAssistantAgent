@@ -181,7 +181,9 @@ class ChatTaskAccessibilityService : AccessibilityService() {
                 DetectionLog.add("system", "Message yourself", "open chat: message for PAA")
                 // only what's sent while it's open (or in the last 2 minutes), never older history
                 val sentAt = stamp?.let(::parseClockTime)
-                val justSent = !firstLook || (sentAt != null && now - sentAt < 2 * 60_000L)
+                // a readable time decides it: an old bubble scrolled into view ("8:43 PM" yesterday reads as a
+                // future time today) is not new; only an unreadable time falls back to "appeared while open"
+                val justSent = if (sentAt != null) now - sentAt in -60_000L..2 * 60_000L else !firstLook
                 if (justSent && !text.trimStart().startsWith("🤖")) {
                     scope.launch(Dispatchers.IO) {
                         runCatching {
