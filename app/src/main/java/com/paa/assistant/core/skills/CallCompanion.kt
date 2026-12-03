@@ -52,6 +52,8 @@ class CallCompanion @Inject constructor(
 
     private fun start() {
         if (job?.isActive == true || PhoneCallAgent.active) return
+        // owner (2026-12-03): "stop PAA joining my calls for now" — off until he turns it back on
+        if (!enabled(ctx)) return
         job = scope.launch {
             if (!PhonePowers.helperAlive(ctx)) return@launch
             val vosk = VoskEngine(ctx)
@@ -146,6 +148,8 @@ class CallCompanion @Inject constructor(
     }
 
     companion object {
+        /** PAA listening/answering on the owner's own calls. Off by default; prefs paa_call_companion/on = true. */
+        fun enabled(ctx: Context) = ctx.getSharedPreferences("paa_call_companion", Context.MODE_PRIVATE).getBoolean("on", false)
         private val WAKE_PREFIX = Regex("^(?:(?:oye+|oy|oi|o|oh|hey)\\s+)?(?:p\\s*a|pa|paa)\\b[\\s,]*", RegexOption.IGNORE_CASE)
     }
 }
