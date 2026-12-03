@@ -88,6 +88,18 @@ class MoneyLogicTest {
         assertNotNull(MoneyQuery.answer("who owes me money", txns, cats, ious, now))
     }
 
+    @Test fun monthWordsAndNamesMatchWholeWordsOnly() {
+        val thisMonth = MoneyQuery.range("how much did I spend", now)
+        for (q in listOf("how much did I spend at the market", "spent separately on books", "total for junk food", "decide my spending"))
+            assertEquals(q, thisMonth, MoneyQuery.range(q, now))
+        assertEquals(MoneyQuery.range("spent in march", now), MoneyQuery.range("spent in mar", now))
+        assertEquals(MoneyQuery.range("spent in september", now), MoneyQuery.range("sept spending", now))
+        val ious = listOf(Iou(1, "Raj", 30000, "OWED_TO_ME", null, now - day), Iou(2, "Riya", 20000, "I_OWE", null, now - day))
+        val a = MoneyQuery.answer("who owes me for the rajasthan trip", txns, cats, ious, now)!!
+        assertTrue(a, a.startsWith("Others owe you"))
+        assertTrue(MoneyQuery.answer("does Raj owe me?", txns, cats, ious, now)!!.startsWith("Raj owes you ₹300"))
+    }
+
     @Test fun detection() {
         assertTrue(MoneyQuery.isMoneyQuestion("kitna kharcha hua is hafte"))
         assertFalse(MoneyQuery.isMoneyQuestion("send 500 to Rahul"))

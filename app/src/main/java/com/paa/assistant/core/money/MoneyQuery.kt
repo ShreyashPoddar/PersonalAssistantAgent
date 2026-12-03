@@ -19,7 +19,11 @@ object MoneyQuery {
         !Regex("^(send|pay|transfer|bhej)\\b", RegexOption.IGNORE_CASE).containsMatchIn(s.trim()) &&
         !Regex("\\b(remind|reminder|yaad|alarm|baje|tomorrow|kal tak)\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)
 
-    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    /** Full names or the usual short forms only: a bare "\bmar\w*" took "market" as March, "sep" "separately", "dec" "decide". */
+    private val MONTHS = listOf(
+        "jan(uary)?", "feb(ruary)?", "mar(ch)?", "apr(il)?", "may", "june?", "july?", "aug(ust)?",
+        "sept?(ember)?", "oct(ober)?", "nov(ember)?", "dec(ember)?"
+    ).map { Regex("\\b$it\\b") }
 
     /** [from, to) for "today", "this week/hafte", "this month/mahine", "last month", a month name; default this month. */
     fun range(s: String, now: Long): Pair<Long, Long> {
@@ -37,7 +41,7 @@ object MoneyQuery {
                 (c.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, Calendar.MONDAY); if (timeInMillis > now) add(Calendar.WEEK_OF_YEAR, -1) }.timeInMillis to now + 1
             Regex("\\b(last month|pichle mahine)\\b").containsMatchIn(q) -> monthOf((c.clone() as Calendar).apply { add(Calendar.MONTH, -1) })
             else -> {
-                val m = MONTHS.indexOfFirst { Regex("\\b$it\\w*\\b").containsMatchIn(q) }
+                val m = MONTHS.indexOfFirst { it.containsMatchIn(q) }
                 if (m >= 0) monthOf((c.clone() as Calendar).apply {
                     if (m > get(Calendar.MONTH)) add(Calendar.YEAR, -1)
                     set(Calendar.MONTH, m); set(Calendar.DAY_OF_MONTH, 1)
@@ -58,7 +62,9 @@ object MoneyQuery {
         // Owed / did X pay me back
         if (Regex("\\b(owe|owes|owed|udhaar|udhar|pay me back|paid me|lene hai|dene hai)\\b").containsMatchIn(q)) {
             val open = ious.filter { it.settledAt == null }
-            val person = open.map { it.person }.firstOrNull { p -> p.lowercase(Locale.ROOT).split(" ").any { it.length >= 3 && it in q } }
+            // whole words only: "Raj" must not match "rajasthan trip"
+            val words = q.split(Regex("[^\\p{L}\\p{N}]+")).toSet()
+            val person = open.map { it.person }.firstOrNull { p -> p.lowercase(Locale.ROOT).split(" ").any { it.length >= 3 && it in words } }
             if (person != null) {
                 val mine = open.filter { it.person == person }
                 return if (mine.isEmpty()) "$person doesn't owe you anything open." else
