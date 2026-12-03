@@ -103,6 +103,20 @@ stop_job() {
   else post "[PAA DGX] control.stop: no running job \`$1\`."; fi
 }
 
+purge_job() {  # control.purge (owner): delete a FINISHED side job's files from this box. mslesseg jobs only:
+  # PAA artifacts are never deleted by this. Its results/checkpoints were uploaded to HF by the job itself first.
+  local id=$1 out d others=0 size
+  if [ "$(job_step "$id")" != mslesseg ]; then post "[PAA DGX] control.purge: \`$id\` is not a finished mslesseg job; nothing deleted."; return; fi
+  if ! grep -qs '^exit=' "$ROOT/jobs/$id/run.log"; then post "[PAA DGX] control.purge: \`$id\` is still running; nothing deleted."; return; fi
+  out=$(cut -d$'\x1f' -f3 "$ROOT/jobs/$id/job.line")
+  case "$out" in mslesseg*) : ;; *) post "[PAA DGX] control.purge: \`$id\` out \`$out\` is not a mslesseg dir; nothing deleted."; return ;; esac
+  size=$(du -sch "$ART/$out" "$ROOT/jobs/$id" 2>/dev/null | tail -1 | cut -f1)
+  rm -rf "${ART:?}/$out" "${ROOT:?}/jobs/$id"
+  for d in "$ROOT"/jobs/*/; do [ "$(job_step "$(basename "$d")")" = mslesseg ] && others=1; done
+  [ "$others" = 0 ] && { size="$size + venv $(du -sh "$ROOT/venv-mslesseg" 2>/dev/null | cut -f1)"; rm -rf "${ROOT:?}/venv-mslesseg"; }
+  post "[PAA DGX] purged \`$id\` (control.purge): deleted artifacts/$out, jobs/$id$([ "$others" = 0 ] && echo ', venv-mslesseg') ($size)."
+}
+
 pause_job() {  # $1 = job id: SIGUSR1 to its python processes -> save a checkpoint, exit 75 (resumed later, nothing lost)
   local d="$ROOT/jobs/$1" real pid n=0
   if grep -q "holding the card for PAA" "$d/run.log" 2>/dev/null; then   # work done, only holds: free it right away
@@ -297,6 +311,7 @@ while true; do
         LOGS)   if [ -f "$ROOT/jobs/$arg/run.log" ]; then post "[PAA DGX] log tail \`$arg\`:"$'\n```\n'"$(log_tail "$arg")"$'\n```'
                 else post "[PAA DGX] control.logs: no job \`$arg\`."; fi ;;
         STOP)   stop_job "$arg" ;;
+        PURGE)  purge_job "$arg" ;;
         BAD)    grep -qxF "bad:$arg" "$STATE" || { echo "bad:$arg" >> "$STATE"; post "[PAA DGX] ignored a queue entry: $arg"; } ;;
       esac
     done < "$ROOT/queue.actions"

@@ -64,13 +64,15 @@ def main():
                 actions.append("BAD\t" + err.replace("\t", " ").replace("\n", " "))
     c = d.get("control") or {}
     as_list = lambda v: [str(x) for x in (v if isinstance(v, list) else [v] if v else [])]
-    cur = {"status": str(c.get("status", "") or ""), "logs": as_list(c.get("logs")), "stop": as_list(c.get("stop"))}
+    cur = {"status": str(c.get("status", "") or ""), "logs": as_list(c.get("logs")), "stop": as_list(c.get("stop")),
+           "purge": as_list(c.get("purge"))}
     if os.path.exists(seenf):
         seen = json.load(open(seenf))
         if cur["status"] and cur["status"] != seen.get("status"):
             actions.append("STATUS")
         actions += ["LOGS\t" + n for n in cur["logs"] if n not in seen.get("logs", []) and NAME.match(n)]
         actions += ["STOP\t" + n for n in cur["stop"] if n not in seen.get("stop", []) and NAME.match(n)]
+        actions += ["PURGE\t" + n for n in cur["purge"] if n not in seen.get("purge", []) and NAME.match(n)]
     if c.get("hold"):
         actions.append("HOLD\t1")   # a state, not an event: every cycle while set
     json.dump(cur, open(seenf, "w"))   # first run: adopt current values without acting on them

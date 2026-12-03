@@ -77,13 +77,13 @@ class Main(unittest.TestCase):
     def test_first_run_adopts_control_without_acting(self):
         acts, _, seen = self.run_parse({"control": {"status": "s1", "stop": ["a"]}})
         self.assertEqual(acts, [])
-        self.assertEqual(seen, {"status": "s1", "logs": [], "stop": ["a"]})
+        self.assertEqual(seen, {"status": "s1", "logs": [], "stop": ["a"], "purge": []})
 
     def test_new_control_values_become_actions_once(self):
         old = {"status": "s1", "logs": ["j1"], "stop": []}
-        d = {"control": {"status": "s2", "logs": ["j1", "j2"], "stop": "j3"}}
+        d = {"control": {"status": "s2", "logs": ["j1", "j2"], "stop": "j3", "purge": ["m1"]}}
         acts, _, seen = self.run_parse(d, old)
-        self.assertEqual(acts, ["STATUS", "LOGS\tj2", "STOP\tj3"])
+        self.assertEqual(acts, ["STATUS", "LOGS\tj2", "STOP\tj3", "PURGE\tm1"])
         self.assertEqual(self.run_parse(d, seen)[0], [])
 
     def test_hold_is_a_state_every_cycle(self):
