@@ -109,3 +109,11 @@ def test_long_one_to_one_request_in_pieces_is_never_a_group_burst():
     assert cat[1] == "burst"
     plans = [p for p in (g.plan(i, 25) for i in range(20000)) if p["category"] == cat[0]]
     assert plans and not any(p["group"] for p in plans)
+
+
+def test_plan_covers_long_earlier_context_like_the_app():
+    # the app sends up to 8 earlier chat lines; real misses are short asks after 3-8 lines
+    plans = [g.plan(i, 7) for i in range(3000)]
+    chats = [p["n_earlier"] for p in plans if p["kind"] != "call"]
+    assert max(chats) == 8 and any(n == 6 for n in chats)
+    assert all(p["n_earlier"] == 0 for p in plans if p["kind"] == "call")

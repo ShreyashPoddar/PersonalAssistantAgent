@@ -214,7 +214,7 @@ def plan(idx: int, seed: int) -> dict:
     now = datetime(2026, 1, 1, 0, 0) + timedelta(days=rng.randrange(365), hours=rng.randrange(7, 24), minutes=rng.randrange(60))
     return {"idx": idx, "category": cat[0], "kind": kind, "group": group, "lang": pick(rng, LANGS),
             "time_style": rng.choice(TIME_STYLES), "n_open": open_n,
-            "n_earlier": 0 if kind == "call" else rng.choice([0, 0, 1, 2, 3, 4]),   # the app sends calls without chat lines
+            "n_earlier": 0 if kind == "call" else rng.choice([0, 0, 1, 2, 3, 4, 6, 8]),   # calls have no chat lines; the app sends up to 8
             "names": names, "year": year, "now": now.isoformat(timespec="minutes")}
 
 
