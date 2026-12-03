@@ -196,10 +196,10 @@ class HubClient(private val pairing: HubPairing) {
 
     suspend fun guest(owner: String, guest: String, text: String, history: org.json.JSONArray, status: String? = null,
                       continuing: Boolean = false, privateNotes: String = "", groupNotes: String = "",
-                      group: String? = null, chatRecent: List<String> = emptyList(), savedAs: String = ""): Result<GuestReply> = runCatching {
+                      group: String? = null, chatRecent: List<String> = emptyList(), savedAs: String = "", named: Boolean = false): Result<GuestReply> = runCatching {
         val o = call("/guest", JSONObject().put("owner", owner).put("guest", guest).put("text", text).put("history", history)
             .put("status", status ?: "").put("continuing", continuing).put("private_notes", privateNotes)
-            .put("group_notes", groupNotes).put("group", group ?: "").put("chat_recent", org.json.JSONArray(chatRecent)).put("saved_as", savedAs), readTimeoutMs = 45_000)
+            .put("group_notes", groupNotes).put("group", group ?: "").put("chat_recent", org.json.JSONArray(chatRecent)).put("saved_as", savedAs).put("named", named), readTimeoutMs = 45_000)
         GuestReply(o.optString("reply"), o.optString("for_owner").takeIf { it.isNotBlank() && it != "null" }, o.optBoolean("wants_call"),
             o.optBoolean("for_pa", true), o.optBoolean("to_owner", false),
             o.optBoolean("urgent", false), o.optString("urgent_wants", "either"))

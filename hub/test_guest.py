@@ -34,3 +34,23 @@ class NamedPaTest(unittest.TestCase):
         lines = ["You: PA se puchna tum kaun ho", "Didi: PA, tum kaun ho mere liye?"]
         last_pa = max((i for i, l in enumerate(lines) if "🤖" in l), default=-1)
         self.assertEqual(last_pa, -1)
+
+
+def test_named_pa_never_steps_back(monkeypatch):
+    # the phone strips "PA," before sending; with named=True PA must still answer after the owner wrote
+    import guest
+    called = {}
+    class R:
+        def __init__(self, b): self.b = b
+        def read(self): return self.b
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+    def fake(req, timeout=0):
+        called["yes"] = True
+        import json
+        return R(json.dumps({"choices": [{"message": {"content": json.dumps({"to_owner": False, "for_pa": True, "reply": "SRM is a university.",
+            "for_owner": None, "wants_call": False, "urgent": False, "urgent_wants": "either"})}}]}).encode())
+    monkeypatch.setattr(guest.urllib.request, "urlopen", fake)
+    out = guest.reply("http://x", "Shreyash", "Garvit", "what is SRM", [], group="GOA",
+                      chat_recent=["🤖 PA: Hi everyone", "You: wo kuch nhi hai"], named=True)
+    assert called and out["for_pa"] and out["reply"]

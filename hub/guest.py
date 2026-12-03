@@ -80,7 +80,7 @@ LAST_OWNER = ""   # the owner's first name, as the phone last sent it (the lapto
 
 def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] | None = None, timeout: float = 40,
           status: str | None = None, continuing: bool = False, private_notes: str = "", group_notes: str = "",
-          group: str = "", chat_recent: list[str] | None = None, saved_as: str = "") -> dict:
+          group: str = "", chat_recent: list[str] | None = None, saved_as: str = "", named: bool = False) -> dict:
     global LAST_OWNER
     if owner and owner != "the owner":
         LAST_OWNER = owner
@@ -114,7 +114,8 @@ def reply(llm_url: str, owner: str, guest: str, text: str, history: list[dict] |
         # the owner wrote after PA's last message: he has taken over, so this message is for him
         last_pa = max((i for i, l in enumerate(lines) if "🤖" in l), default=-1)
         last_owner = max((i for i, l in enumerate(lines) if l.startswith("You:") and "🤖" not in l), default=-1)
-        if last_pa >= 0 and last_owner > last_pa and not PA_NAMED.search(text):
+        # PA named in it ([named]: the phone strips "PA," before sending) = for PA, whoever wrote last
+        if last_pa >= 0 and last_owner > last_pa and not named and not PA_NAMED.search(text):
             return {"reply": "", "for_owner": None, "wants_call": False, "for_pa": False, "to_owner": True}
         sys_text += ("\n\nThe last messages of this WhatsApp chat, oldest first (lines marked \"(owner)\" are "
                      f"{owner or 'the owner'} himself; lines with 🤖 are yours):\n" +
