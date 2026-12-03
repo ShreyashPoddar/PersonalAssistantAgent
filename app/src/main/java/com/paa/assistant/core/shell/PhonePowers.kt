@@ -74,6 +74,18 @@ object PhonePowers {
     @Volatile private var adb: Adb? = null
     private fun adb(ctx: Context): Adb = adb ?: synchronized(this) { adb ?: Adb(ctx.applicationContext).also { adb = it } }
 
+    /**
+     * Hold the Wi‑Fi radio up and let multicast (mDNS) packets through while discovering Wireless debugging. Many ROMs
+     * drop multicast in power-save (especially right after a reboot) unless an app holds a MulticastLock — that was why
+     * the one-tap bring-up could fail after a restart even with Wi‑Fi connected.
+     */
+    private inline fun <T> withMdns(ctx: Context, block: () -> T): T {
+        val wifi = ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as android.net.wifi.WifiManager
+        val mc = runCatching { wifi.createMulticastLock("paa-adb-mdns").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        val wl = runCatching { wifi.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "paa-adb-wifi").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        try { return block() } finally { runCatching { mc?.release() }; runCatching { wl?.release() } }
+    }
+
     /** Debug/self-check: can PAA make (or load) its adb key and certificate? */
     fun keyCheck(ctx: Context): String = runCatching { adb(ctx); "key ok" }.getOrElse { "key error: ${it.javaClass.simpleName}: ${it.message}" }
 
@@ -89,9 +101,11 @@ object PhonePowers {
     /** Wireless debugging's "Pair device with pairing code" port, found on the phone itself (mDNS). */
     suspend fun findPairingPort(ctx: Context, timeoutMs: Long = 60_000): Int? = withContext(Dispatchers.IO) {
         val port = AtomicInteger(-1); val got = CountDownLatch(1)
-        val mdns = AdbMdns(ctx, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, p -> if (p > 0) { port.set(p); got.countDown() } }
-        mdns.start()
-        try { got.await(timeoutMs, TimeUnit.MILLISECONDS) } finally { mdns.stop() }
+        withMdns(ctx) {
+            val mdns = AdbMdns(ctx, AdbMdns.SERVICE_TYPE_TLS_PAIRING) { _, p -> if (p > 0) { port.set(p); got.countDown() } }
+            mdns.start()
+            try { got.await(timeoutMs, TimeUnit.MILLISECONDS) } finally { mdns.stop() }
+        }
         port.get().takeIf { it > 0 }
     }
 
@@ -143,28 +157,39 @@ object PhonePowers {
 
     private suspend fun bringUpLocked(ctx: Context): String = withContext(Dispatchers.IO) {
         if (!isPaired(ctx)) return@withContext "Set up phone powers once in PAA first (pairing)."
+        if (helperAlive(ctx)) { runCatching { enableAccessibility(ctx) }; return@withContext "PAA powers on ✓" }
         val cr = ctx.contentResolver
         if (canWriteSecure(ctx)) {
             runCatching { Settings.Global.putInt(cr, "adb_enabled", 1) }
+            // A reboot leaves adb_wifi_enabled=1 but the wireless-adb service (and its mDNS advert) not actually running;
+            // cycle it off→on so it restarts and re-advertises the connect port we discover below.
+            if (runCatching { Settings.Global.getInt(cr, "adb_wifi_enabled") }.getOrDefault(0) == 1) {
+                runCatching { Settings.Global.putInt(cr, "adb_wifi_enabled", 0) }; Thread.sleep(800)
+            }
             runCatching { Settings.Global.putInt(cr, "adb_wifi_enabled", 1) }
+            Thread.sleep(1_200)   // give adbd a moment to start advertising before discovery
         }
         var lastError: Throwable? = null
-        repeat(6) {
-            try {
-                connect(ctx)
-                // Lets the tile turn Wireless debugging and PAA's accessibility on by itself after a restart
-                if (!canWriteSecure(ctx)) shell(ctx, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
-                if (!helperAlive(ctx)) startHelper(ctx)
-                enableAccessibility(ctx)
-                return@withContext if (helperAlive(ctx)) "PAA powers on ✓" else "Connected, but the helper didn't start."
-            } catch (e: Throwable) {
-                android.util.Log.e("PAA_Powers", "bringUp attempt failed", e)
-                lastError = e
-                runCatching { adb?.disconnect() }
-                Thread.sleep(2_500)
+        withMdns(ctx) {
+            repeat(6) {
+                try {
+                    connect(ctx)
+                    // Lets the tile turn Wireless debugging and PAA's accessibility on by itself after a restart
+                    if (!canWriteSecure(ctx)) shell(ctx, "pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
+                    if (!helperAlive(ctx)) startHelper(ctx)
+                    enableAccessibility(ctx)
+                    return@withContext if (helperAlive(ctx)) "PAA powers on ✓" else "Connected, but the helper didn't start."
+                } catch (e: Throwable) {
+                    android.util.Log.e("PAA_Powers", "bringUp attempt failed", e)
+                    lastError = e
+                    runCatching { adb?.disconnect() }
+                    Thread.sleep(2_500)
+                }
             }
         }
-        "Couldn't turn PAA powers on (${lastError?.javaClass?.simpleName}). Connect to any Wi‑Fi and tap again."
+        val why = if (!canWriteSecure(ctx)) "Open Wireless debugging once (Developer options), then tap again."
+                  else "Couldn't reach Wireless debugging (${lastError?.javaClass?.simpleName}). Make sure you're on Wi‑Fi and tap again."
+        why
     }
 
     private fun startHelper(ctx: Context) {
