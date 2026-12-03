@@ -34,11 +34,13 @@ SCHEMA = {
         "contact": {"type": ["string", "null"]},
         "body": {"type": ["string", "null"]},
     },
-    "required": ["intent", "title", "when", "scope", "app", "restaurant", "items", "contact", "body"],
+    # only intent is required: the model leaves out fields that don't apply (all-null JSON was ~70 output tokens,
+    # most of /command's time); _full() fills the defaults back in.
+    "required": ["intent"],
 }
 
 SYSTEM = """You are the command understanding of the owner's phone assistant (PAA). The owner speaks English, Hinglish or Hindi.
-Return ONE action as JSON. Fill fields that don't apply with null ([] for items, "none" for app).
+Return ONE action as JSON. Leave out fields that don't apply.
 
 intents:
 - task_add: remember / remind / add a to-do ("kal 5 baje doctor appointment yaad dilana", "add buy milk to my tasks"). title = short English task; when = date/time if said.
@@ -120,7 +122,7 @@ def _full(d: dict) -> dict:
 def messages(text: str, now: str) -> list:
     msgs = [{"role": "system", "content": SYSTEM}]
     for q, a in EXAMPLES:
-        msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(_full(a), ensure_ascii=False)}]
+        msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": json.dumps(a, ensure_ascii=False, separators=(",", ":"))}]
     return msgs + [{"role": "user", "content": f"Now: {now}\nCommand: {text}"}]
 
 

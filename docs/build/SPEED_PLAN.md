@@ -72,3 +72,6 @@ llama-server `-np 2 -ctk q8_0 -ctv q8_0` (was 4 slots sharing 8192 → constant 
 Step 4 skipped: the self-chat command check and answer already run in parallel (`3e8723c`).
 Open: step 5 (draft model, ~1 GB download — owner's OK first); `/command` (~2-3 s for ~30 output tokens: its
 few-shot prompt is evicted from the 2 slots by other prompts — try a smaller prompt or a pinned slot).
+2026-12-03 21:50: measured with llama-server `timings`: the /command prompt IS cached (prompt_n 1 even after
+guest replies); the time was decoding ~73 tokens of all-fields JSON (mostly nulls). Now only `intent` is required
+and the examples are compact without nulls: 43 tokens, command set 99/100 both ways, 3.77 -> 2.34 s each.

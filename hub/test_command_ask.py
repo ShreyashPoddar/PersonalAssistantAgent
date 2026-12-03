@@ -25,7 +25,23 @@ class CleanTest(unittest.TestCase):
             out = command.clean(r)
             self.assertEqual(out["intent"], "other")
             self.assertEqual(out["items"], [])
-            self.assertEqual(set(out), set(command.SCHEMA["required"]))
+            self.assertEqual(set(out), set(command.SCHEMA["properties"]))
+
+    def test_short_output_filled_back(self):
+        # the model may leave out fields that don't apply (only intent is required); clean() fills the defaults
+        self.assertEqual(command.SCHEMA["required"], ["intent"])
+        out = command.clean({"intent": "call", "contact": "papa"})
+        self.assertEqual(set(out), set(command.SCHEMA["properties"]))
+        self.assertEqual((out["contact"], out["app"], out["items"], out["when"]), ("papa", "none", [], None))
+
+    def test_examples_are_short(self):
+        # few-shot answers show only the fields that apply, compact, so the model copies the short form
+        answers = [m for m in command.messages("x", "now") if m["role"] == "assistant"]
+        self.assertEqual(len(answers), len(command.EXAMPLES))
+        for m in answers:
+            self.assertNotIn(": ", m["content"])
+            self.assertNotIn('"body":null', m["content"])
+            self.assertIn('"intent":', m["content"])
 
     def test_unknown_app_and_bad_when(self):
         out = command.clean(raw("task_add", title="  pay rent  ", app="amazon", when="tomorrow 5pm"))
