@@ -79,7 +79,14 @@ def venv(out: Path) -> str:
     py = v / "bin" / "python"
     if not (v / ".ok").exists():
         log("building", v)
-        subprocess.run([sys.executable, "-m", "venv", "--system-site-packages", str(v)], check=True)
+        import sysconfig
+        shutil.rmtree(v, ignore_errors=True)
+        subprocess.run([sys.executable, "-m", "venv", str(v)], check=True)
+        # a venv made from inside a venv only sees the base Python: link the PAA venv's packages (its CUDA torch) via
+        # a .pth file; they come after the new venv's own site-packages, and pip counts them as installed
+        site = subprocess.run([str(py), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        Path(site, "paa_venv.pth").write_text(sysconfig.get_paths()["purelib"] + "\n")
         subprocess.run([str(py), "-m", "pip", "install", "-q", "SimpleITK>=2.3", "statsmodels>=0.14", "scikit-learn>=1.3",
                         "matplotlib>=3.7", "scipy>=1.10", "pandas>=2.0"], check=True)
         subprocess.run([str(py), "-c", "import torch, SimpleITK, statsmodels; print('torch', torch.__version__, torch.cuda.is_available())"], check=True)
