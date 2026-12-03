@@ -117,3 +117,24 @@ def test_plan_covers_long_earlier_context_like_the_app():
     chats = [p["n_earlier"] for p in plans if p["kind"] != "call"]
     assert max(chats) == 8 and any(n == 6 for n in chats)
     assert all(p["n_earlier"] == 0 for p in plans if p["kind"] == "call")
+
+
+def test_safe_chat_isolates_bad_conversation_and_keeps_batches():
+    calls = []
+
+    def call(cs):
+        calls.append(len(cs))
+        if any(c[0]["content"] == "bad" for c in cs):
+            raise TypeError("TextEncodeInput must be Union[...]")
+        return [c[0]["content"].upper() for c in cs]
+
+    convs = [[{"role": "user", "content": x}] for x in ["a", "b", "c", "bad", "e", "f", "g", "h"]]
+    assert g.safe_chat(call, convs) == ["A", "B", "C", None, "E", "F", "G", "H"]
+    assert len(calls) < 8                # good halves ran batched, not one by one
+    assert g.safe_chat(call, []) == []
+
+
+def test_safe_chat_forces_str_contents():
+    seen = []
+    g.safe_chat(lambda cs: seen.extend(cs) or [1], [[{"role": "user", "content": 5}]])
+    assert seen[0][0]["content"] == "5"

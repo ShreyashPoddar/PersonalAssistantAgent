@@ -335,6 +335,27 @@ def hold_gpu():
     return torch.empty(keep, dtype=torch.uint8, device="cuda") if keep > 0 else None
 
 
+def safe_chat(call, convs, _top=True):
+    """call(convs) -> outputs, but a bad conversation can't take the job down or slow it to a crawl: contents are
+    forced to str, and a failing batch is split in halves (the good halves still run batched) until the bad ones are
+    alone; those come back as None. data-v7 crashed on a vLLM tokenizer TypeError; data-v24 then sat for an hour
+    retrying a 1024 chunk one conversation at a time."""
+    if _top:
+        convs = [[{"role": m["role"], "content": str(m["content"])} for m in c] for c in convs]
+    if not convs:
+        return []
+    try:
+        return list(call(convs))
+    except (TypeError, ValueError) as e:
+        if len(convs) == 1:
+            print(f"dropped one conversation ({type(e).__name__}): {repr(convs[0])[:300]}", flush=True)
+            return [None]
+        if _top:
+            print(f"batch failed ({type(e).__name__}: {e}); splitting to find the bad conversation", flush=True)
+        mid = len(convs) // 2
+        return safe_chat(call, convs[:mid], False) + safe_chat(call, convs[mid:], False)
+
+
 def main():
     # shared GPU budget: the DGX poller may ask for the card back -> stop now; a re-run continues from the
     # finished chunks in labeled.jsonl (only the chunk in progress is redone)
@@ -379,21 +400,7 @@ def main():
         greedy = SamplingParams(temperature=0, max_tokens=500)
         sampled = SamplingParams(temperature=0.7, top_p=0.95, max_tokens=500, n=2, seed=a.seed)
         def chat(convs, sp):
-            """llm.chat that can't take the whole job down: contents forced to str; a failing batch is retried one
-            conversation at a time and the bad ones come back as None (data-v7 crashed on a vLLM tokenizer TypeError)."""
-            convs = [[{"role": m["role"], "content": str(m["content"])} for m in c] for c in convs]
-            try:
-                return llm.chat(convs, sp, use_tqdm=False, **kw)
-            except (TypeError, ValueError) as e:
-                print(f"batch failed ({type(e).__name__}: {e}); retrying one by one", flush=True)
-                outs = []
-                for c in convs:
-                    try:
-                        outs.append(llm.chat([c], sp, use_tqdm=False, **kw)[0])
-                    except (TypeError, ValueError) as e1:
-                        print(f"dropped one conversation ({type(e1).__name__}): {repr(c)[:300]}", flush=True)
-                        outs.append(None)
-                return outs
+            return safe_chat(lambda cs: llm.chat(cs, sp, use_tqdm=False, **kw), convs)
 
         for c0 in range(0, len(todo), a.chunk):
             plans = [plan(i, a.seed) for i in todo[c0:c0 + a.chunk]]
