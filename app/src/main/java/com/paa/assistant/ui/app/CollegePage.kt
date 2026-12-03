@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.paa.assistant.core.srm.LectureSilencer
 import com.paa.assistant.core.srm.Srm
 import com.paa.assistant.core.srm.SrmLoginActivity
 import com.paa.assistant.ui.theme.Paa
@@ -239,6 +240,30 @@ fun CollegePage(onBack: (() -> Unit)? = null) {
                     spBusy = true
                     scope.launch { com.paa.assistant.core.srm.StudentPortal.sync(ctx.applicationContext); spBusy = false; tick++ }
                 }, Modifier.height(48.dp))
+            }
+
+            // ── Lecture auto-silent ──
+            SectionLabel("During class")
+            val dndOn = remember(tick) { LectureSilencer.isEnabled(ctx) }
+            val dndAccess = remember(tick) { LectureSilencer.hasPolicyAccess(ctx) }
+            PaaRow(onClick = { LectureSilencer.setEnabled(ctx, !dndOn); tick++ }) {
+                Column(Modifier.weight(1f)) {
+                    Text("Silence my phone in lectures", style = Paa.T15)
+                    Text("PA turns on Do-Not-Disturb through your class hours and off the moment class ends. Alarms and repeat callers still ring.", style = Paa.T13)
+                }
+                PaaSwitch(dndOn) { LectureSilencer.setEnabled(ctx, it); tick++ }
+            }
+            if (dndOn && !dndAccess) {
+                Text("One thing left: allow PA to change Do-Not-Disturb.", style = Paa.T13.copy(color = Paa.Accent), modifier = Modifier.padding(top = 8.dp))
+                SecondaryButton("Grant Do-Not-Disturb access", {
+                    ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }, Modifier.padding(top = 8.dp).height(48.dp))
+            } else if (dndOn) {
+                val blocks = remember(tick) { LectureSilencer.blocksToday(ctx) }
+                val hm = SimpleDateFormat("h:mm a", Locale.ENGLISH)
+                Text(if (blocks.isEmpty()) "No classes today — your phone rings normally."
+                     else "Today's quiet times: " + blocks.joinToString(", ") { hm.format(Date(it.first)) + "–" + hm.format(Date(it.second)) },
+                    style = Paa.T13, modifier = Modifier.padding(top = 8.dp))
             }
 
             Text("Ask PA: “next class?”, “marks in Signals”, “kitni classes skip kar sakta hu?”", style = Paa.T13, modifier = Modifier.padding(top = 16.dp))

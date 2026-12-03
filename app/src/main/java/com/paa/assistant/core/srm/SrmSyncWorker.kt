@@ -9,9 +9,11 @@ class SrmSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
     override suspend fun doWork(): Result {
         if (StudentPortal.hasCookie()) runCatching { StudentPortal.sync(applicationContext) }   // only while the portal session lasts
         if (!Srm.signedIn() && Srm.data(applicationContext) == null) return Result.success()
-        return when (Srm.sync(applicationContext)) {
+        val r = when (Srm.sync(applicationContext)) {
             is Srm.Result.Failed -> if (runAttemptCount < 2) Result.retry() else Result.success()
             else -> Result.success()
         }
+        runCatching { LectureSilencer.reschedule(applicationContext) }   // re-arm today's lecture-DND boundaries from the fresh timetable
+        return r
     }
 }

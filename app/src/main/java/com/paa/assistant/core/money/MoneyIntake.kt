@@ -8,6 +8,7 @@ import com.paa.assistant.data.db.MoneyDao
 import com.paa.assistant.data.models.TransactionEntity
 import com.paa.assistant.services.DetectionLog
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.text.SimpleDateFormat
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -19,7 +20,8 @@ import javax.inject.Singleton
 @Singleton
 class MoneyIntake @Inject constructor(
     @ApplicationContext private val ctx: Context,
-    private val dao: MoneyDao
+    private val dao: MoneyDao,
+    private val taskRepo: com.paa.assistant.data.repository.TaskRepository
 ) {
     /** @return true when a new transaction was stored. */
     suspend fun add(text: String, sender: String, at: Long, source: String): Boolean {
@@ -28,8 +30,67 @@ class MoneyIntake @Inject constructor(
         val stored = dao.insert(TransactionEntity.of(txn, Categorizer.categorize(txn, rules))) != -1L
         if (!stored) return false
         DetectionLog.add("money", source.lowercase(), "💰 1 transaction saved")
+        if (alertsOn()) alertTxn(txn)
         Ledger.match(txn, dao.openIous().map { it.toIou() })?.let { suggestSettle(it.person, it.direction) }
         return true
+    }
+
+    /** Whether the live "₹X spent/received" heads-up fires on each new transaction (owner can mute it). */
+    fun alertsOn(): Boolean = ctx.getSharedPreferences("paa_money", Context.MODE_PRIVATE).getBoolean("live_alerts", true)
+    fun setAlerts(on: Boolean) = ctx.getSharedPreferences("paa_money", Context.MODE_PRIVATE).edit().putBoolean("live_alerts", on).apply()
+
+    /**
+     * A bank bill/EMI/credit-card SMS → a finance reminder a day before and on the due date. These are the "you owe"
+     * messages add() skips; nothing is stored as a transaction. Deduped so the same bill's repeated SMS make one task.
+     * @return true when a new reminder was created.
+     */
+    suspend fun noteBill(text: String, sender: String, at: Long): Boolean {
+        val bill = BankSmsParser.bill(text, sender, at) ?: return false
+        val p = ctx.getSharedPreferences("paa_bills", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - p.getLong(bill.key, 0) < 40L * 86_400_000L) return false   // already set for this bill
+        val amt = bill.amountPaise?.let { " " + rupees(it) } ?: ""
+        val due = SimpleDateFormat("EEE d MMM", java.util.Locale.ENGLISH).format(java.util.Date(bill.dueAt))
+        taskRepo.createTask(
+            com.paa.assistant.data.models.TaskEntity(
+                title = "Pay ${bill.bank} ${bill.kind}$amt",
+                description = "Due $due · from a bank SMS",
+                category = "finance", priority = 2,
+                dueTimestamp = bill.dueAt,
+                reminderMinutesBefore = 24 * 60,     // a day-before nudge, plus the due-day alarm
+                sourceApp = "bank-sms"
+            )
+        )
+        p.edit().putLong(bill.key, System.currentTimeMillis()).apply()
+        DetectionLog.add("money", "sms", "🔔 bill reminder set")
+        return true
+    }
+
+    private fun rupees(paise: Long): String {
+        val r = paise / 100.0
+        return "₹" + (if (r % 1.0 == 0.0) "%,d".format(r.toLong()) else "%,.2f".format(r))
+    }
+
+    private fun alertTxn(txn: Txn) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("paa_money_spend", "Spend alerts", NotificationManager.IMPORTANCE_LOW).apply {
+            description = "A quiet heads-up as each bank debit or credit arrives"; setShowBadge(false)
+        })
+        val debit = txn.direction == "DEBIT"
+        val who = txn.counterparty?.takeIf { it.isNotBlank() }
+        val title = rupees(txn.amountPaise) + if (debit) " spent" else " received"
+        val line = listOfNotNull(
+            who?.let { if (debit) "to $it" else "from $it" },
+            txn.bank.takeIf { it != "OTHER" && it != "UPI" },
+            txn.balancePaise?.let { "bal " + rupees(it) }
+        ).joinToString(" · ").ifBlank { txn.channel }
+        val open = android.app.PendingIntent.getActivity(
+            ctx, 7502, android.content.Intent(ctx, com.paa.assistant.ui.main.MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK), android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        nm.notify(7_600_000 + (txn.id.hashCode() and 0xFFFF), NotificationCompat.Builder(ctx, "paa_money_spend")
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa).setColor(0xFFFF6A1F.toInt())
+            .setContentTitle(title).setContentText(line)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
     }
 
     /** A bank statement's text (P2-T6) → rows not already known from SMS/notifications are stored.

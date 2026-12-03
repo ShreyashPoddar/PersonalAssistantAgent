@@ -40,6 +40,8 @@ class RescheduleAlarmsWorker @AssistedInject constructor(
             Log.d("RescheduleWorker", "Recreating hardware geofences on boot...")
             repository.recreateAllGeofences()
 
+            runCatching { com.paa.assistant.core.srm.LectureSilencer.reschedule(context) }  // re-arm lecture auto-silent after reboot
+
             Result.success()
         } catch (e: Exception) {
             Log.e("RescheduleWorker", "Failed to reschedule alarms/geofences", e)

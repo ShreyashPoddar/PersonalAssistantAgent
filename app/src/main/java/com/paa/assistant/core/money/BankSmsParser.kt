@@ -86,4 +86,74 @@ object BankSmsParser {
     }
 
     private fun sha(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+
+    // ── bill / EMI / credit-card-payment reminders (these are the messages parse() deliberately skips) ──
+
+    /** A payment the owner still has to make, with when it's due. [key] is stable across the repeated reminder SMS. */
+    data class Bill(val amountPaise: Long?, val dueAt: Long, val kind: String, val bank: String, val key: String)
+
+    private val IS_BILL = Regex(
+        "\\b(min(?:imum)? (?:amount )?due|total (?:amount )?due|amount due|payment due|bill (?:is |of |generated|due)|" +
+            "statement (?:is )?generated|e\\.?m\\.?i\\.?|emi of|is due|due on|due by|auto ?debit|auto ?pay)\\b",
+        RegexOption.IGNORE_CASE
+    )
+    private val NOT_BILL = Regex("\\b(otp|collect request|request(?:ed)? (?:money|payment)|has requested|offer|cashback|pre-approved|loan offer|win)\\b", RegexOption.IGNORE_CASE)
+    private val DUE_AMOUNT = Regex(
+        "(?:total (?:amount )?due|min(?:imum)? (?:amount )?due|amount due|emi of|bill of|payment of)\\D{0,20}?(?:INR|Rs\\.?|₹)\\s?([\\d,]+(?:\\.\\d{1,2})?)",
+        RegexOption.IGNORE_CASE
+    )
+    private val DATE_TOKENS = listOf(
+        Regex("\\b(\\d{1,2}[-/]\\d{1,2}[-/]\\d{2,4})\\b"),
+        Regex("\\b(\\d{1,2}[- ][A-Za-z]{3,9}(?:[- ]\\d{2,4})?)\\b"),
+        Regex("\\b([A-Za-z]{3,9}[- ]\\d{1,2}(?:,?[- ]\\d{2,4})?)\\b")
+    )
+    private val DATE_FORMATS = listOf(
+        "dd-MM-yyyy", "dd/MM/yyyy", "dd-MM-yy", "dd/MM/yy", "dd-MMM-yyyy", "dd-MMM-yy", "dd-MMM",
+        "dd MMM yyyy", "dd MMM yy", "dd MMM", "MMM-dd-yyyy", "MMM dd yyyy", "MMM dd, yyyy", "MMM dd"
+    )
+
+    /**
+     * A bank bill/EMI/credit-card-due SMS → when it's due, so PA can set a reminder. Returns null for everything that
+     * isn't a dated "you owe this" message. [now] anchors year-less dates (e.g. "due on 05 Dec").
+     */
+    fun bill(text: String, sender: String, at: Long, now: Long = at): Bill? {
+        val t = text.replace(Regex("\\s+"), " ").trim()
+        if (!IS_BILL.containsMatchIn(t) || NOT_BILL.containsMatchIn(t)) return null
+        val due = parseDueDate(t, now) ?: return null
+        val amount = (DUE_AMOUNT.find(t)?.groupValues?.get(1) ?: AMOUNT.find(t)?.groupValues?.get(1))?.let(::paise)
+        val low = t.lowercase(Locale.ROOT)
+        val kind = when {
+            Regex("\\be\\.?m\\.?i\\.?\\b").containsMatchIn(low) -> "EMI"
+            "card" in low || "statement" in low || "bill" in low -> "card bill"
+            else -> "bill payment"
+        }
+        val bank = bankOf(sender) ?: "your bank"
+        val dueDay = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(due))
+        return Bill(amount, due, kind, bank, "$bank|$kind|$dueDay")
+    }
+
+    /** First future-looking date in the message, as epoch ms at 10:00 local. */
+    private fun parseDueDate(t: String, now: Long): Long? {
+        for (rx in DATE_TOKENS) for (m in rx.findAll(t)) {
+            val raw = m.groupValues[1].trim().replace(Regex("\\s+"), " ")
+            for (f in DATE_FORMATS) {
+                val fmt = java.text.SimpleDateFormat(f, Locale.ENGLISH).apply { isLenient = false }
+                val d = runCatching { fmt.parse(raw) }.getOrNull() ?: continue
+                val cal = java.util.Calendar.getInstance().apply {
+                    time = d
+                    set(java.util.Calendar.HOUR_OF_DAY, 10); set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+                }
+                if (!f.contains("y")) {   // year-less: pick the nearest sensible year
+                    cal.set(java.util.Calendar.YEAR, java.util.Calendar.getInstance().apply { timeInMillis = now }.get(java.util.Calendar.YEAR))
+                    if (cal.timeInMillis < now - 15L * 86_400_000L) cal.add(java.util.Calendar.YEAR, 1)
+                } else if (f.endsWith("yy") && !f.endsWith("yyyy")) {
+                    // SimpleDateFormat already expands 2-digit years around the current century
+                }
+                val ms = cal.timeInMillis
+                if (ms in (now - 15L * 86_400_000L)..(now + 200L * 86_400_000L)) return ms
+            }
+        }
+        return null
+    }
 }

@@ -207,6 +207,7 @@
             </intent-filter>
         </service>
 
+        <receiver android:name=".core.srm.LectureDndReceiver" android:exported="false" />
         <receiver
             android:name=".core.money.BankSmsReceiver"
             android:exported="true"

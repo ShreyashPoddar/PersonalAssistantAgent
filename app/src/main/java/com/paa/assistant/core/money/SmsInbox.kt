@@ -52,7 +52,9 @@ class BankSmsReceiver : BroadcastReceiver() {
         val at = parts.first().timestampMillis
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { intake.add(body, sender, at, "SMS") } finally { pending.finish() }
+            try {
+                if (!intake.add(body, sender, at, "SMS")) intake.noteBill(body, sender, at)   // a completed debit/credit, else maybe a bill due
+            } finally { pending.finish() }
         }
     }
 }

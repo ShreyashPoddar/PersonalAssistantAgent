@@ -70,4 +70,36 @@ class BankSmsParserTest {
         assertEquals("SBI", BankSmsParser.bankOf("VK-SBIUPI-S"))
         assertNull(BankSmsParser.bankOf("VM-AMAZON"))
     }
+
+    // ── bill / EMI reminders (parse() skips these; bill() turns them into a dated reminder) ──
+    private fun b(t: String, s: String = "JD-HDFCBK") = BankSmsParser.bill(t, s, at)   // at ≈ 13 Nov 2025
+
+    @Test fun creditCardBillDue() {
+        val x = b("Your HDFC credit card payment of INR 12,340 is due on 25-11-2025. Minimum amount due INR 617")!!
+        assertEquals(1234000L, x.amountPaise)     // the total, not the minimum
+        assertEquals("card bill", x.kind); assertEquals("HDFC", x.bank)
+    }
+
+    @Test fun emiDue() {
+        val x = b("EMI of Rs.4,500 for your loan a/c XX77 is due on 05-12-2025.", "AD-ICICIB")!!
+        assertEquals(450000L, x.amountPaise); assertEquals("EMI", x.kind); assertEquals("ICICI", x.bank)
+    }
+
+    @Test fun yearlessDueDate() {
+        val x = b("Credit card bill of Rs.2,000 due on 25 Nov")!!
+        assertEquals(200000L, x.amountPaise); assertEquals("card bill", x.kind)
+    }
+
+    @Test fun sameBillSameKey() {
+        val k1 = b("Your HDFC credit card payment of INR 12,340 is due on 25-11-2025. Min amount due INR 617")!!.key
+        val k2 = b("Reminder: HDFC card total amount due INR 12,340, due by 25-11-2025")!!.key
+        assertEquals(k1, k2)   // repeated reminders for one bill dedupe to one task
+    }
+
+    @Test fun notBills() {
+        assertNull(b("INR 245.00 debited from A/c XX1234 for UPI/SWIGGY. UPI Ref 312345678901", "AX-AXISBK"))
+        assertNull(b("Your statement is generated. Minimum amount due INR 500"))   // no due date → no nag
+        assertNull(b("riya.k99@okaxis has requested money INR 300.00 due today"))   // a collect request, not a bill
+        assertNull(b("Get up to Rs.50,000 pre-approved personal loan offer! Apply now"))
+    }
 }
