@@ -10,6 +10,7 @@ import com.paa.assistant.data.repository.TaskRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
 
 /**
  * The owner's WhatsApp "Message yourself" chat is PAA's inbox (read from WhatsApp on the laptop, hub --wa): a command
@@ -25,6 +26,7 @@ class SelfChatInbox @Inject constructor(
     private val processor: ChatMessageProcessor,
 ) {
     private val recent = HashMap<String, Long>()
+    private val spec = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
 
     /** [needMention]: the owner's "Message yourself" chat — PA answers there only when he mentions PA (owner's rule). */
     suspend fun handle(text: String, needMention: Boolean = false, respond: (String) -> Unit = ::notify) {
@@ -54,9 +56,22 @@ class SelfChatInbox @Inject constructor(
             DetectionLog.add("system", "Message yourself", "answered in ${(System.currentTimeMillis() - t0) / 100 / 10.0} s")
             respondIn(r)
         }
-        val a = CommandBrain.ask(ctx, t)
+        // Not a forwarded message: start PA's chat answer now, alongside the command check (the laptop runs both at
+        // once), and use it only if this isn't a command — the owner waits for the slower one, not both in a row
+        val s = com.paa.assistant.core.hub.HubSettings(ctx)
+        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }
+        val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
+        val mem = com.paa.assistant.core.messaging.ChatMemory
+        val chatAnswer = if (looksForwarded(t) || hub == null) null else spec.async {
+            val about = runCatching { com.paa.assistant.core.brain.OwnerContext.build(ctx, repository) }.getOrDefault("")
+            // the owner's own context window: notes from earlier chats (≤ 4 days) + the last messages
+            val hist = mem.history(ctx, "self", hub, "owner", owner)
+            hub.ownerChat(owner, t, about, hist).getOrNull()
+        }
+        val a = try { CommandBrain.ask(ctx, t) } catch (e: Throwable) { chatAnswer?.cancel(); throw e }
+        if (a != null && a.intent !in setOf("other", "web_question")) chatAnswer?.cancel()
         if (a == null) com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->   // laptop unreachable: phone rule
-            respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
+            chatAnswer?.cancel(); respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
         }
         if (a != null && a.intent in setOf("ring_me", "remember", "forget", "recall", "ai_calls_allow")) {
             com.paa.assistant.core.router.BrainExtras.handle(ctx, a, repository) {
@@ -77,23 +92,17 @@ class SelfChatInbox @Inject constructor(
                 "I can't do that from WhatsApp — say it to PAA on the phone (it needs your confirmation there)."
             else -> null
         }
-        if (reply != null) { respond(reply); return }
+        if (reply != null) { chatAnswer?.cancel(); respond(reply); return }
         // Not a command and not a forwarded message: just talk — the laptop's AI answers as PA, knowing the owner
         if (!looksForwarded(t)) {
-            val s = com.paa.assistant.core.hub.HubSettings(ctx)
-            val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) }
-            val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
-            val about = runCatching { com.paa.assistant.core.brain.OwnerContext.build(ctx, repository) }.getOrDefault("")
-            // the owner's own context window: notes from earlier chats (≤ 4 days) + the last messages
-            val mem = com.paa.assistant.core.messaging.ChatMemory
-            val hist = mem.history(ctx, "self", hub, "owner", owner)
-            val said = hub?.ownerChat(owner, t, about, hist)?.getOrNull()
+            val said = (if (chatAnswer?.isCancelled == false) runCatching { chatAnswer.await() }.getOrNull() else null)
                 ?: "I'm here, but I can't reach your laptop's AI right now to answer that."
             respond(said)   // answer first; remembering it never delays the reply
             mem.add(ctx, "self", "owner", t, hub, "owner", owner)
             if (hub != null) mem.add(ctx, "self", "pa", said, hub, "owner", owner)
             return
         }
+        chatAnswer?.cancel()
         // A forwarded message (or the brain is unreachable): find tasks in it as if it were sent to the owner
         // (read with the chat's burst a few seconds later; tasks it finds show up as usual)
         processor.process(ChatMessage(text = t, app = ChatApp.WHATSAPP, outgoing = false,
