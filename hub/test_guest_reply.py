@@ -85,6 +85,26 @@ class ReplyPromptTest(unittest.TestCase):
         _, body = _run("x" * 5000)
         self.assertEqual(len(body["messages"][-1]["content"]), 1000)
 
+    def test_rules_prefix_same_for_every_guest(self):
+        # the model server caches the shared rules; who/availability must come after them
+        _, a = _run(guest="Ravi", status="in class")
+        _, b = _run(guest="Neha", status="free")
+        rules = guest.SYSTEM.format(owner="Asha")
+        for body in (a, b):
+            self.assertTrue(_system(body).startswith(rules))
+        self.assertIn("chatting with Ravi", _system(a)); self.assertIn("in class", _system(a))
+        self.assertIn("chatting with Neha", _system(b)); self.assertNotIn("chatting with Ravi", _system(b))
+
+    def test_minimal_model_answer_gets_defaults(self):
+        out, _ = _run(answer={"to_owner": False, "for_pa": True, "reply": "Sure, I'll tell her."})
+        self.assertEqual(out["reply"], "Sure, I'll tell her.")
+        self.assertIsNone(out["for_owner"]); self.assertFalse(out["wants_call"]); self.assertFalse(out["urgent"])
+        self.assertEqual(out["urgent_wants"], "either")
+
+    def test_schema_requires_only_decisions_and_reply(self):
+        self.assertEqual(guest.SCHEMA["required"], ["to_owner", "for_pa", "reply"])
+        self.assertEqual(list(guest.SCHEMA["properties"])[:3], ["to_owner", "for_pa", "reply"])
+
 
 class CleanTest(unittest.TestCase):
     def test_to_owner_wins(self):
