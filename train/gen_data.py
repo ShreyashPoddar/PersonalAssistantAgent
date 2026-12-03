@@ -107,6 +107,10 @@ CATEGORIES = [
     ("in a trip / flat / class group someone says the owner already paid for everyone ('<owner> ne cab ka pay kiya "
      "hai', 'bill <owner> ne bhara') and then tells the others to send the owner their share ('sab 150 bhej do usko', "
      "'apna apna share de dena') - not the owner's task (the owner only receives money)", "burst", 3),
+    # v24: v22 made 3 false tasks from ONE short group line in 'others pay owner' (one per payer, it seems)
+    ("one group message that lists several people's shares owed to the owner ('rohan 250 diya 180 kabir 300, "
+     "<owner> ko bhej do', 'cab: 120 each to <owner>, isha aryan dev'): not the owner's task, and never one task per "
+     "name or amount", "received", 3),
     ("a question to the owner that only asks for information or opinion ('kahan busy ho?', 'pehle kuch karna padta hai "
      "kya?', 'game ke liye aa raha?') - not a task", "received burst", 3),
 ]
