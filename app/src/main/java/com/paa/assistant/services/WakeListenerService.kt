@@ -153,7 +153,7 @@ class WakeListenerService : Service() {
             PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa_infinity).setColor(0xFFFF6A1F.toInt())
             .setContentTitle("Listening for \"Oyee PA\"")
             .setContentText("Offline — nothing is recorded or sent")
             .setOngoing(true)
@@ -314,7 +314,7 @@ class WakeListenerService : Service() {
         val open = PendingIntent.getActivity(this, 7314, Intent(this, com.paa.assistant.ui.main.MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
         nm.notify(7314, NotificationCompat.Builder(this, "paa_wake_off")
-            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
+            .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa_infinity).setColor(0xFFFF6A1F.toInt())
             .setContentTitle("Voice lock didn't let you in")
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true).build())
@@ -492,7 +492,7 @@ class WakeListenerService : Service() {
             nm.notify(
                 NOTIFICATION_ID + 1,
                 NotificationCompat.Builder(this, CHANNEL_WAKE)
-                    .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
+                    .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa_infinity).setColor(0xFFFF6A1F.toInt())
                     .setContentTitle("Yes? Tap to speak")
                     .setPriority(NotificationCompat.PRIORITY_HIGH)
                     .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -619,7 +619,7 @@ class WakeListenerService : Service() {
                 Intent(context, com.paa.assistant.ui.main.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE)
             nm.notify(OFF_ID, NotificationCompat.Builder(context, "paa_wake_off")
-                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_mic).setColor(0xFFFF6A1F.toInt())
+                .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_paa_infinity).setColor(0xFFFF6A1F.toInt())
                 .setContentTitle("\"Oyee PA\" isn't listening")
                 .setContentText("$why Tap to turn it back on.")
                 .setContentIntent(open).setAutoCancel(true).build())

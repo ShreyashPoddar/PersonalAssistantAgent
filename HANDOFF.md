@@ -11,6 +11,34 @@ Updated 2026-10-18 ~17:00 IST · repo https://github.com/ShreyashPoddar/Personal
 - Read first: `docs/PAA_SYSTEM_PLAN.md` (master plan) → `docs/build/README.md` → `docs/build/STATUS.md` → `P0`…`P5`;
   `docs/MODEL_PLAN.md`; `docs/build/PARALLELISM.md`.
 
+## 2026-12-03 interactive session — READ FIRST (lecture auto-silent, live bank-SMS alerts, powers reboot fix)
+- Commits on `main`: `5604233` (lecture DND + SMS), `979b886` (powers reboot). Compile + app unit tests green; installed to phone (iQOO I2301, Android 15) via in-place `installDebug` on 2026-12-03 ~16:40 IST (no data wiped). Live runtime verify skipped — the Tailscale adb link drops between commands (install itself reported `Installed on 1 device`).
+
+### Done
+- **#1 Lecture auto-silent** — during the owner's class hours flip DND to priority-only (alarms + repeat callers still ring), back to normal at class end; back-to-back classes and ≤10-min breaks merge into one quiet block. Off by default; needs the one-time DND policy-access grant. Re-armed by the hourly timetable sync, on boot, and daily at 04:30. Never overrides an owner-set DND, never during a call.
+  - `app/src/main/java/com/paa/assistant/core/srm/LectureSilencer.kt` (object + `LectureDndReceiver`; pure `mergeSpans()` for tests, `blocksToday()`, `reschedule()`, `silence()`/`unsilence()`, `classEndAfter()`).
+  - Toggle UI: `ui/app/CollegePage.kt` "During class" section (PaaSwitch + "Grant Do-Not-Disturb access" button → `ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS`).
+  - Wired: manifest `<receiver .core.srm.LectureDndReceiver>`; `core/srm/SrmSyncWorker.kt` and `workers/RescheduleAlarmsWorker.kt` call `LectureSilencer.reschedule(ctx)`.
+  - Test: `app/src/test/java/com/paa/assistant/core/srm/LectureSilencerTest.kt` (6, span-merge).
+- **#4 Bank-SMS live alerts** — quiet "₹X spent/received" heads-up per new txn (owner mute pref `paa_money/live_alerts`, default on); bill/EMI/credit-card-due SMS → finance reminder a day before + on the due date, deduped by `paa_bills`.
+  - `core/money/BankSmsParser.kt`: new `bill()` + `Bill`; `IS_BILL`/`NOT_BILL`/`DUE_AMOUNT`/`DATE_TOKENS`/`DATE_FORMATS`, `parseDueDate()`.
+  - `core/money/MoneyIntake.kt`: now injects `TaskRepository`; `alertTxn()`, `noteBill()`, `alertsOn()/setAlerts()`, `rupees()`.
+  - `core/money/SmsInbox.kt`: `BankSmsReceiver` calls `intake.noteBill(...)` when `intake.add(...)` returns false.
+  - Test: `BankSmsParserTest.kt` bill cases. **Key fix:** `bill(text, sender, at, now = at)` — anchor due-date window to the SMS's own timestamp, not wall-clock (a historical `at` with real `now` put due dates out of window).
+- **#2 follow-ups + #3 location reminders** — already built & wired before this session (FollowUpWorker registered 2h in `PAAApplication`; `core/location/SavedPlaces` + `GeofenceManager` + `GeofenceBroadcastReceiver` + `LocalCommandExecutor.createLocationTask` end-to-end). No change needed.
+- **Powers reboot fix** — `core/shell/PhonePowers.kt`: `withMdns()` holds a Wi-Fi MulticastLock + high-perf WifiLock around discovery/connect (`bringUpLocked` loop + `findPairingPort`); cycle `adb_wifi_enabled` off→on to actually restart the wireless-adb service (needs WRITE_SECURE_SETTINGS, which persists); short-circuit when `helperAlive`; clearer failure text. Manifest: + `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`.
+
+### Open issues / decisions
+- **Done (16:57 IST):** wake notifications in `services/WakeListenerService.kt` (Listening / Yes? / voice-lock / isn't-listening) now use new monochrome `res/drawable/ic_stat_paa_infinity.xml` (lemniscate + dot) instead of `ic_stat_mic`; installed in place. Other services (pill, reminders, call probe) still use the mic glyph.
+- **Icon/colours question (answered):** new logo IS in the installed build — launcher adaptive icon (`res/drawable/ic_launcher_foreground.xml`) is the new lemniscate (orange `#FF6A1F` / cream `#F3EBDD` on emerald `#041A12`), notif color already `0xFFFF6A1F`. "Still old" = (a) OEM launcher icon cache → refreshes on reboot, do NOT uninstall (wipes app data); (b) ROM recolours the monochrome notif badge (not app-controllable).
+- Reinstall-over-Tailscale procedure saved to memory `phone-adb-reinstall.md` (re-pair each reboot: pairing-dialog port+code, then separate connect port; `installDebug`, never uninstall).
+
+### User preferences (this session)
+- Keep building to completion; in-place `installDebug` only, never uninstall/reset the real phone.
+
+### Next step
+- Await owner's test feedback on lecture auto-silent / powers tile / SMS alerts / new status-bar glyph (say if pill + reminders should switch too).
+
 ## Latest (2026-11-19, read first)
 - Real-use review (18 Oct–18 Nov): 56 real tasks = 22 right, 12 wrong title, 22 junk; misses = requests in pieces.
   Design: `docs/build/TASK_PIPELINE_V2.md`. Step 1 shipped + on phone (`493c60b`, `ef787d7`): SenderKinds (business
