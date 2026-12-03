@@ -59,6 +59,18 @@ running_ids() {
   done
 }
 
+nap() {  # sleep INTERVAL, but wake as soon as one of our GPU jobs ends: its card then goes straight to the next PAA job
+  # (or a reserve) instead of sitting idle for up to 3 min, which is how both PAA cards were lost to others on 2026-12-03
+  local end=$(( $(date +%s) + INTERVAL )) id gpu_ids=""
+  for id in $(running_ids); do
+    grep -q 'CUDA_VISIBLE_DEVICES=[0-9]' "$ROOT/jobs/$id/run.sh" && gpu_ids="$gpu_ids $id"
+  done
+  while [ "$(date +%s)" -lt "$end" ]; do
+    sleep "${PAA_NAP_STEP:-10}"
+    for id in $gpu_ids; do grep -qs '^exit=' "$ROOT/jobs/$id/run.log" && return 0; done
+  done
+}
+
 budget_line() {
   python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); r=s.get("rule",{}); print("%s: cap %s cards for both projects, keep %s idle, min %s · both projects use %s (PAA %s) · idle %s · PAA may take %s more · rules from %s" % (s["mode"], r.get("cap"), r.get("keep_free"), r.get("floor"), s["ours"], s["paa"], s["idle"], s["allow"], s["rules_from"]))' \
     "$ROOT/sched.json" 2>/dev/null || echo "unknown"
@@ -338,5 +350,5 @@ while true; do
   check_token
   if [ $(( $(date +%s) - last_hb )) -ge "$HEARTBEAT" ]; then budget; status_snapshot; last_hb=$(date +%s); fi
   git -C "$TOOLS" rev-parse HEAD > "$ROOT/tools.good" 2>/dev/null   # this commit completed a loop
-  sleep "$INTERVAL"
+  nap
 done
