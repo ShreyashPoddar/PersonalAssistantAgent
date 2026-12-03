@@ -54,6 +54,9 @@ object OwnerContext {
             (if (srm.isNotBlank()) "\nCollege (SRM Academia; today is ${com.paa.assistant.core.srm.Srm.isoOf(now)})\n$srm" else "")
     }
 
+    /** A calendar event or task title that means an exam (others are then told only "he has an exam"). */
+    internal fun isExam(title: String): Boolean = EXAM.containsMatchIn(title)
+
     /** What other people may be told: a category only (never what, where or with whom). */
     data class Status(val kind: String, val phrase: String)
 
@@ -63,7 +66,7 @@ object OwnerContext {
         if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return Status("call", "he's on a call right now")
         val events = calendar(ctx, now - 6 * 3_600_000L, now + 60_000L).filter { it.begin <= now && it.end > now && !it.allDay }
         val tasks = runCatching { repo.upcomingForContext(now - 30 * 60_000L, now + 90 * 60_000L) }.getOrDefault(emptyList())
-        if (events.any { EXAM.containsMatchIn(it.title) } || tasks.any { EXAM.containsMatchIn(it.first) })
+        if (events.any { isExam(it.title) } || tasks.any { isExam(it.first) })
             return Status("exam", "he has an exam, so he's busy")
         if (events.isNotEmpty()) return Status("busy", "he's busy right now")
         val d = com.paa.assistant.core.srm.Srm.isoOf(now)
