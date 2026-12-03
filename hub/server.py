@@ -172,7 +172,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
             self.end_headers()
             self.wfile.write(data)
             t0 = getattr(self, "_t0", None)
-            if t0 is not None and "PYTEST_CURRENT_TEST" not in os.environ:   # how long each request took (path + ms only, never content)
+            if t0 is not None and not os.environ.get("PAA_NO_TIMING"):   # how long each request took (path + ms only, never content)
                 try:
                     with open(os.path.join(os.path.expanduser("~"), ".paa-hub", "timing.log"), "a", encoding="utf-8") as f:
                         f.write(f"{time.strftime('%H:%M:%S')} {self.path} {code} {int((time.monotonic() - t0) * 1000)}ms" + chr(10))
