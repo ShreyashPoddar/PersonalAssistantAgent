@@ -162,6 +162,13 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+            t0 = getattr(self, "_t0", None)
+            if t0 is not None:   # how long each request took (path + ms only, never content)
+                try:
+                    with open(os.path.join(os.path.expanduser("~"), ".paa-hub", "timing.log"), "a", encoding="utf-8") as f:
+                        f.write(f"{time.strftime('%H:%M:%S')} {self.path} {code} {int((time.monotonic() - t0) * 1000)}ms" + chr(10))
+                except OSError:
+                    pass
 
         def do_GET(self):
             if not authorized(self.headers.get("Authorization"), token):
@@ -193,6 +200,7 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
             self._send(404, {"error": "not found"})
 
         def do_POST(self):
+            self._t0 = time.monotonic()
             if not authorized(self.headers.get("Authorization"), token):
                 return self._send(401, {"error": "unauthorized"})
             if self.path == "/pair":

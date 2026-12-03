@@ -89,9 +89,10 @@ class SelfChatInbox @Inject constructor(
             val hist = mem.history(ctx, "self", hub, "owner", owner)
             val said = hub?.ownerChat(owner, t, about, hist)?.getOrNull()
                 ?: "I'm here, but I can't reach your laptop's AI right now to answer that."
+            respond(said)   // answer first; remembering it never delays the reply
             mem.add(ctx, "self", "owner", t, hub, "owner", owner)
             if (hub != null) mem.add(ctx, "self", "pa", said, hub, "owner", owner)
-            respond(said); return
+            return
         }
         // A forwarded message (or the brain is unreachable): find tasks in it as if it were sent to the owner
         // (read with the chat's burst a few seconds later; tasks it finds show up as usual)

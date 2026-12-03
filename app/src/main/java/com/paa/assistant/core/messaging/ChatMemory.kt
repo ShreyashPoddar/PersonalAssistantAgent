@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import com.paa.assistant.core.hub.HubClient
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -107,25 +108,65 @@ object ChatMemory {
     }
 
     // ── what the chat code calls ──
-    /** The window to send with a reply request: notes (oldest first) + recent messages. Shrinks an ended talk first. */
-    suspend fun history(ctx: Context, id: String, hub: HubClient?, kind: String, name: String): JSONArray = lock(id).withLock {
-        val m = load(ctx, id)
-        val now = System.currentTimeMillis()
-        prune(m, now)
-        if (hub != null && ended(m, now)) compactAll(m, hub, kind, name)
-        save(ctx, id, m)
-        render(m)
+    // Owner's ask (2026-12-03, "PAA is slow"): a reply never waits for the laptop to summarise. Shrinking runs
+    // afterwards in the background; until it's done the window just carries the plain messages (it's capped anyway).
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    /** The ended talk (messages up to [cut]) becomes one note; its last few messages stay as they are. */
+    private suspend fun compactUpTo(m: Mem, hub: HubClient, kind: String, name: String, cut: Long) {
+        val idx = m.turns.indexOfLast { it.at <= cut }
+        if (idx < m.folded) return
+        val o = m.turns.subList(m.folded, idx + 1).toList()
+        val s = hub.compact(kind, name, emptyList(), turnsJson(o)).getOrNull()?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        m.notes.add(Note(s.take(600), o.last().at))
+        val drop = (idx + 1 - KEEP_LAST).coerceAtLeast(0)
+        repeat(drop) { m.turns.removeAt(0) }
+        m.folded = idx + 1 - drop
+        mergeNotes(m, hub, kind, name)
     }
 
-    suspend fun add(ctx: Context, id: String, who: String, text: String, hub: HubClient?, kind: String, name: String) = lock(id).withLock {
-        val m = load(ctx, id)
-        val now = System.currentTimeMillis()
-        prune(m, now)
-        if (hub != null && ended(m, now)) compactAll(m, hub, kind, name)   // a new conversation starts
-        m.turns.add(Turn(who, text.take(500), now))
-        if (hub != null && overflowing(m)) compactOverflow(m, hub, kind, name)
-        prune(m, now)
-        save(ctx, id, m)
+    private fun shrinkLater(ctx: Context, id: String, hub: HubClient, kind: String, name: String, endedAt: Long?) {
+        bg.launch {
+            runCatching {
+                lock(id).withLock {
+                    val m = load(ctx, id)
+                    prune(m, System.currentTimeMillis())
+                    if (endedAt != null) compactUpTo(m, hub, kind, name, endedAt)
+                    if (overflowing(m)) compactOverflow(m, hub, kind, name)
+                    save(ctx, id, m)
+                }
+            }
+        }
+    }
+
+    /** The window to send with a reply request: notes (oldest first) + recent messages. Never waits on the laptop. */
+    suspend fun history(ctx: Context, id: String, hub: HubClient?, kind: String, name: String): JSONArray {
+        val l = lock(id)
+        if (!l.tryLock()) return load(ctx, id).also { prune(it, System.currentTimeMillis()) }.let(::render)   // being shrunk: read as is
+        try {
+            val m = load(ctx, id)
+            val now = System.currentTimeMillis()
+            prune(m, now)
+            save(ctx, id, m)
+            if (hub != null && ended(m, now)) shrinkLater(ctx, id, hub, kind, name, m.turns.last().at)
+            return render(m)
+        } finally { l.unlock() }
+    }
+
+    suspend fun add(ctx: Context, id: String, who: String, text: String, hub: HubClient?, kind: String, name: String) {
+        var endedAt: Long? = null
+        var over = false
+        lock(id).withLock {
+            val m = load(ctx, id)
+            val now = System.currentTimeMillis()
+            prune(m, now)
+            if (ended(m, now)) endedAt = m.turns.last().at   // a new conversation starts: the old one is shrunk after
+            m.turns.add(Turn(who, text.take(500), now))
+            over = overflowing(m)
+            prune(m, now)
+            save(ctx, id, m)
+        }
+        if (hub != null && (endedAt != null || over)) shrinkLater(ctx, id, hub, kind, name, endedAt)
     }
 
     /** The conversation is over (the owner wrote, or it went quiet): shrink it now. */
