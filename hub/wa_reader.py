@@ -17,6 +17,7 @@ PS1 = Path(__file__).with_name("wa_desktop.ps1")
 TIME = re.compile(r"\s(\d{1,2}:\d{2}\s?(?:am|pm|AM|PM)?|Yesterday|Today|\d{1,2}/\d{1,2}/\d{2,4}|"
                   r"Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?=\s|$)")
 UI_NOISE = re.compile(r"\s*(Muted chat|Pinned chat|\d+ unread messages?|unread messages?|Draft)\s*")
+OWN = re.compile(r"^You\s*:\s*")
 SENDER = re.compile(r"^(~?[^:]{1,40}?)\s:\s+(.*)$", re.S)
 # Shown in place of the preview for a few seconds; the old preview comes back after. Never a message, never stored.
 TRANSIENT = re.compile(r"^(?:.{0,40}\s)?(?:is\s)?(?:typing|recording audio|recording video)(?:…|\.\.\.)?$", re.I)
@@ -40,8 +41,9 @@ def parse_row(row: str):
     if not chat or not rest:
         return None
     outgoing, sender = False, None
-    if rest.startswith("You"):
-        outgoing, rest = True, re.sub(r"^You\s*:?\s*", "", rest)
+    own = OWN.match(rest)   # only "You : ...": "Youtube link", "You coming?" are the other person's words
+    if own:
+        outgoing, rest = True, rest[own.end():]
     else:
         s = SENDER.match(rest)
         if s:

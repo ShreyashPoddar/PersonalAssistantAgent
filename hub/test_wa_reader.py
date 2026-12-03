@@ -29,6 +29,21 @@ class ParseTest(unittest.TestCase):
     def test_no_time_is_skipped(self):
         self.assertIsNone(parse_row("Archived"))
 
+    def test_incoming_text_starting_with_you_is_not_own(self):
+        for row, text in [("Dev 9:41 pm Youtube link bhej", "Youtube link bhej"),
+                          ("Riya 1:00 pm You coming tonight?", "You coming tonight?")]:
+            p = parse_row(row)
+            self.assertEqual((False, text), (p["outgoing"], p["text"]))
+
+    def test_own_message_without_space_before_colon(self):
+        p = parse_row("Mummy 1:00 pm You: haan")
+        self.assertEqual((True, "haan"), (p["outgoing"], p["text"]))
+
+    def test_you_deleted_placeholder_is_not_an_event(self):
+        r = Reader(Inbox(), snapshot=iter([["Dev 1:00 pm ok"], ["Dev 1:01 pm You deleted this message"]]).__next__)
+        r.step()
+        self.assertEqual(0, r.step())
+
 
 class ReaderTest(unittest.TestCase):
     def test_seed_then_changes_only(self):
