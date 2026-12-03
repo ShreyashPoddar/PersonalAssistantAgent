@@ -84,6 +84,11 @@ CATEGORIES = [
      "- one task built from the need plus the last ask", "burst", 4),
     ("a request in pieces where the first line only names a thing ('wo ppt', 'assignment 3', 'hostel form') and the "
      "next short line is the ask with no object ('bhej de', 'kar dena aaj', 'sign karwa lena') - one task joining both", "burst", 4),
+    # v25: the real-set 'request in pieces' misses are one-sender 1:1 bursts of up to 9 lines, some 80-110 chars; the
+    # model answered [] (no task). Bursts above were 2-5 short lines only.
+    ("a LONG request in pieces in a 1:1 chat: 6-9 lines all from the same sender (override the 2-5 line rule), mixing "
+     "backstory, complaints and long 80-120 character lines with the need and the ask spread across them; the ask "
+     "may sit in the middle and a later line only adds a nudge or a deadline - one task joining need and ask", "burst", 4),
     ("the owner thinks aloud or asks a question about their own work ('case study aaj submit karu ya kal?', 'kya karna "
      "hai isme') - not a task", "sent burst", 2),
     ("someone sends a file, photo, link or receipt, or says they already sent something, with no ask - not a task", "received burst", 2),
@@ -198,7 +203,8 @@ def plan(idx: int, seed: int) -> dict:
     rng = random.Random(seed * 1_000_003 + idx)
     cat = rng.choices(CATEGORIES, weights=[c[2] for c in CATEGORIES])[0]
     kind = rng.choice(cat[1].split())
-    group = kind != "call" and kind != "sent" and rng.random() < (0.6 if "group" in cat[0] else 0.3)
+    group = (kind != "call" and kind != "sent" and "1:1 chat" not in cat[0]
+             and rng.random() < (0.6 if "group" in cat[0] else 0.3))
     if rng.random() < 0.3:
         names, year = OWNER_DEFAULT
     else:

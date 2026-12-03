@@ -102,3 +102,10 @@ def test_finish_writes_by_category_stats(tmp_path):
     g.finish(tmp_path)
     st = json.loads((tmp_path / "stats.json").read_text())
     assert st["by_category"] == {"c1": [1, 2]} and st["kept"] == 1
+
+
+def test_long_one_to_one_request_in_pieces_is_never_a_group_burst():
+    cat = next(c for c in g.CATEGORIES if c[0].startswith("a LONG request in pieces in a 1:1 chat"))
+    assert cat[1] == "burst"
+    plans = [p for p in (g.plan(i, 25) for i in range(20000)) if p["category"] == cat[0]]
+    assert plans and not any(p["group"] for p in plans)
