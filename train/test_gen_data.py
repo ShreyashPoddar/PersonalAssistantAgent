@@ -83,3 +83,22 @@ def test_agree_accepts_dict_and_null_done_or_update_entries():
     b = {"tasks": [], "done": [None, {"n": 1}], "update": [None, {"n": 2}]}
     assert g.agree(a, b)
     assert not g.agree(a, dict(b, done=[None]))
+
+
+def test_keep_by_category_counts_kept_and_attempted_and_skips_uncategorised():
+    rows = [{"category": "a request in pieces", "keep": True}, {"category": "a request in pieces", "keep": False},
+            {"category": "x" * 60, "keep": False}, {"idx": 3, "keep": False, "why": "bad scenario"}]
+    out = g.keep_by_category(rows)
+    assert out["a request in pieces"] == [1, 2]
+    assert out["x" * 40] == [0, 1]
+    assert len(out) == 2
+
+
+def test_finish_writes_by_category_stats(tmp_path):
+    import json
+    rows = [{"idx": 0, "id": "syn-0", "category": "c1", "keep": True, "target": {"tasks": [1]}},
+            {"idx": 1, "id": "syn-1", "category": "c1", "keep": False, "why": "teacher disagrees"}]
+    (tmp_path / "labeled.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    g.finish(tmp_path)
+    st = json.loads((tmp_path / "stats.json").read_text())
+    assert st["by_category"] == {"c1": [1, 2]} and st["kept"] == 1

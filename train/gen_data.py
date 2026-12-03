@@ -471,8 +471,26 @@ def finish(out: Path) -> None:
             why[r.get("why", "?")] = why.get(r.get("why", "?"), 0) + 1
     stats = {"attempted": len(rows), "kept": len(kept), "with_tasks": sum(bool(r["target"]["tasks"]) for r in kept),
              "rejected": why, **{k: len(v) for k, v in splits.items()}}
+    stats["by_category"] = keep_by_category(rows)
     (out / "stats.json").write_text(json.dumps(stats, indent=1))
+    # lowest keep rates first, on its own short line (the queue post cuts the long stats line)
+    low = sorted(stats["by_category"].items(), key=lambda kv: kv[1][0] / max(kv[1][1], 1))[:8]
+    print("keep by category (lowest)", json.dumps(dict(low), ensure_ascii=False), flush=True)
     print("stats", json.dumps(stats), flush=True)
+
+
+def keep_by_category(rows: list) -> dict:
+    """{category start (40 chars): [kept, attempted]} over rows that reached the teacher (rows without a category,
+    e.g. bad scenarios, are skipped)."""
+    out = {}
+    for r in rows:
+        cat = r.get("category")
+        if not isinstance(cat, str):
+            continue
+        k = out.setdefault(cat[:40], [0, 0])
+        k[1] += 1
+        k[0] += bool(r.get("keep"))
+    return out
 
 
 if __name__ == "__main__":
