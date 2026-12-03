@@ -65,10 +65,8 @@ class MoneyIntake @Inject constructor(
         return true
     }
 
-    private fun rupees(paise: Long): String {
-        val r = paise / 100.0
-        return "₹" + (if (r % 1.0 == 0.0) "%,d".format(r.toLong()) else "%,.2f".format(r))
-    }
+    // Same Indian grouping (₹1,23,456) and Latin digits on every device locale as the payment sheet.
+    private fun rupees(paise: Long): String = PaymentHandoff.rupees(paise)
 
     private fun alertTxn(txn: Txn) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

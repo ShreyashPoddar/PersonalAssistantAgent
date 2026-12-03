@@ -31,6 +31,19 @@ class PaymentHandoffTest {
     }
 
     @Test
+    fun rupeesIgnoreDeviceLocale() {
+        val old = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)  // '.' grouping, ',' decimals
+            assertEquals("₹12,34,567.50", PaymentHandoff.rupees(123456750))
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("hi-IN-u-nu-deva"))  // Devanagari digits
+            assertEquals("₹1,000.25", PaymentHandoff.rupees(100025))
+        } finally {
+            java.util.Locale.setDefault(old)
+        }
+    }
+
+    @Test
     fun sheetShowsSummaryAmountAndPinNote() {
         val s = PaymentHandoff.sheetText(order)
         assertTrue(s.contains("Swiggy: 1 biryani, 1 coke"))

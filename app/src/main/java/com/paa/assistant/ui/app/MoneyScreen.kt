@@ -25,13 +25,14 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paa.assistant.ui.main.MoneyViewModel
+import com.paa.assistant.core.money.PaymentHandoff
 import com.paa.assistant.ui.theme.Paa
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private fun rupees(p: Long) = "₹" + String.format(Locale.ENGLISH, "%,d", p / 100)
+private fun rupees(p: Long) = PaymentHandoff.rupees(p / 100 * 100)  // whole rupees, Indian grouping
 private val monthName = SimpleDateFormat("MMMM", Locale.ENGLISH)
 private val dm = SimpleDateFormat("d MMM", Locale.ENGLISH)
 private val hma = SimpleDateFormat("h:mm a", Locale.ENGLISH)
