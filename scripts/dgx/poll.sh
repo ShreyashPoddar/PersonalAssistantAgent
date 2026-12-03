@@ -155,11 +155,23 @@ self_update() {  # fast-forward the tools checkout to merged main when scripts/d
   post "[PAA DGX] ⚠ tools update to \`${new:0:7}\` failed (checkout can't fast-forward); still on \`${old:0:7}\`."
 }
 
+job_step() { cut -d$'\x1f' -f1 "$ROOT/jobs/$1/job.line" 2>/dev/null; }
+
+hold_pause() {  # control.hold (owner): pause every running PAA job losslessly; only mslesseg jobs keep running
+  local id
+  for id in $(running_ids); do
+    case "$(job_step "$id")" in mslesseg|reserve) continue ;; esac   # reserves keep holding PAA's cards for it
+    pause_job "$id"
+  done
+  [ -f "$ROOT/hold.on" ] || { touch "$ROOT/hold.on"; post "[PAA DGX] **hold** on (control.hold): PAA jobs pause with a checkpoint and wait; only \`mslesseg\` jobs launch. Lift with \`python tools/gpu.py unhold\`."; }
+}
+
 gpu_wanting() {  # PAA GPU jobs ready to start now: paused ones + queued GPU jobs whose input is done
   local n id step ref out after gpus resume args
-  n=$(grep -c . "$PAUSED" 2>/dev/null || true); n=${n:-0}
+  if [ "$HOLD" = 1 ]; then n=0; else n=$(grep -c . "$PAUSED" 2>/dev/null || true); n=${n:-0}; fi
   while IFS=$'\x1f' read -r id step ref out after gpus resume args; do
     [ -n "$id" ] || continue
+    [ "$HOLD" = 1 ] && [ "$step" != mslesseg ] && continue
     grep -qxF "$id" "$STATE" && continue
     [ "$step" = export ] || [ "$gpus" = 0 ] && continue
     [ -z "$after" ] || [ -f "$ART/$after/.done" ] || continue
@@ -213,6 +225,7 @@ keep_reserve() {  # owner 2026-11-28: always hold PAA's 2 cards; a reserve job o
 
 resume_paused() {  # relaunch budget-paused jobs first, oldest first, while the budget allows
   local id base n new step ref out after gpus resume args
+  [ "$HOLD" = 1 ] && return   # held: paused PAA jobs wait until the hold is lifted
   while [ "$ALLOW" -gt 0 ] && [ -s "$PAUSED" ]; do
     id=$(head -1 "$PAUSED")
     [ -f "$ROOT/jobs/$id/job.line" ] || { sed -i '1d' "$PAUSED"; continue; }
@@ -267,6 +280,7 @@ if [ $(( $(date +%s) - $(cat "$ROOT/last_start_post" 2>/dev/null || echo 0) )) -
   post "[PAA DGX] poller started (tools \`$TOOLS_SHA\`, polling \`$QREF/queue.yaml\` every ${INTERVAL}s)."
 fi
 last_hb=$(date +%s)
+HOLD=0
 
 while true; do
   date +%s > "$ROOT/poller.alive"   # the watchdog restarts a poller that stops looping (hung) for 30 min
@@ -274,6 +288,9 @@ while true; do
   if [ -n "$q" ] && printf '%s' "$q" | grep -q '^jobs:'; then
     printf '%s' "$q" > "$ROOT/queue.current.yaml"
     python "$HERE/parse_queue.py" "$ROOT/queue.current.yaml" "$SEEN" "$ROOT/queue.parsed" > "$ROOT/queue.actions" 2> "$ROOT/queue.parse_errors" || true
+    HOLD=0; grep -q '^HOLD' "$ROOT/queue.actions" && HOLD=1
+    if [ "$HOLD" = 1 ]; then hold_pause
+    elif [ -f "$ROOT/hold.on" ]; then rm -f "$ROOT/hold.on"; post "[PAA DGX] hold lifted: paused PAA jobs resume as the budget allows."; fi
     while IFS=$'\t' read -r act arg; do
       case "$act" in
         STATUS) budget; status_snapshot ;;
@@ -292,6 +309,7 @@ while true; do
     gpu_jobs=$(running_ids | while read -r i; do grep -q 'CUDA_VISIBLE_DEVICES=[0-9]' "$ROOT/jobs/$i/run.sh" && echo "$i"; done | grep -c . || true)
     while IFS=$'\x1f' read -r id step ref out after gpus resume args; do
       [ -n "$id" ] || continue
+      [ "$HOLD" = 1 ] && [ "$step" != mslesseg ] && continue   # held: only the side job launches
       grep -qxF "$id" "$STATE" && continue
       if ! on_main "$ref"; then
         echo "$id" >> "$STATE"; touch "$ROOT/state_dirty"
@@ -323,7 +341,7 @@ while true; do
            post "[PAA DGX] could not launch \`$id\`:"$'\n```\n'"$OUT_TXT"$'\n```' ;;
       esac
     done < "$ROOT/queue.parsed"
-    keep_reserve
+    keep_reserve   # held too: reserves keep PAA's 2 cards until the mslesseg job wants them (gpu_wanting is hold-aware)
   else
     echo "$(date +%T) queue fetch failed (token/branch?)"
   fi

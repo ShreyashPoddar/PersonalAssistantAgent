@@ -117,12 +117,16 @@ def resolve_after(text, after):
 def control(text, key, value):
     import yaml
     c = (yaml.safe_load(text) or {}).get("control") or {}
-    c = {"status": c.get("status", 0), "logs": list(c.get("logs") or []), "stop": list(c.get("stop") or [])}
+    c = {"status": c.get("status", 0), "logs": list(c.get("logs") or []), "stop": list(c.get("stop") or []),
+         "hold": bool(c.get("hold"))}
     if key == "status":
         c["status"] = int(c["status"] or 0) + 1
+    elif key == "hold":
+        c["hold"] = bool(value)
     elif value not in c[key]:
         c[key].append(value)
-    line = f"control: {{status: {c['status']}, logs: [{', '.join(c['logs'])}], stop: [{', '.join(c['stop'])}]}}"
+    line = f"control: {{status: {c['status']}, logs: [{', '.join(c['logs'])}], stop: [{', '.join(c['stop'])}]"
+    line += ", hold: true}" if c["hold"] else "}"
     return re.sub(r"(?m)^control:.*$", line, text)
 
 
@@ -147,6 +151,8 @@ def main():
     p.add_argument("--id", required=True); p.add_argument("--after"); p.add_argument("--args"); p.add_argument("--out")
     p.add_argument("--gpus", type=int); p.add_argument("--resume", action="store_true"); p.add_argument("--ref")
     sub.add_parser("status")
+    sub.add_parser("hold", help="pause every PAA job losslessly (checkpoint + exit 75); only mslesseg jobs run")
+    sub.add_parser("unhold", help="lift the hold: paused PAA jobs resume automatically")
     p = sub.add_parser("logs"); p.add_argument("id")
     p = sub.add_parser("stop"); p.add_argument("id")
     p = sub.add_parser("watch"); p.add_argument("-n", type=int, default=10)
@@ -182,6 +188,8 @@ def main():
         write_queue(add_jobs(text, [line]), sha, f"queue {a.id}")
     elif a.cmd == "status":
         write_queue(control(text, "status", None), sha, "control: status")
+    elif a.cmd in ("hold", "unhold"):
+        write_queue(control(text, "hold", a.cmd == "hold"), sha, f"control: {a.cmd}")
     else:
         write_queue(control(text, a.cmd, a.id), sha, f"control: {a.cmd} {a.id}")
     print("the DGX reads it within ~3 min; replies appear on the control issue (python tools/gpu.py watch)")
