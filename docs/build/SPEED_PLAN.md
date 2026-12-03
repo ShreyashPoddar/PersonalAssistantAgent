@@ -57,3 +57,18 @@ Goal: a "PA, …" message gets its reply in **≤ 2 s** for short answers (today
 1 → 3 → 2 → 4 (all code, ~1 session, no model retraining) → 5 (needs the draft model download, ~0.8 GB, ask
 first) → re-measure. 1–4 don't change what PA says, only how fast; the guest tests (`test_guest.py`) and the
 student-model eval must stay green.
+
+## Results (2026-12-03 evening, hub/bench_reply.py, live laptop)
+
+| | before | after steps 1-3 + server settings |
+|---|---|---|
+| guest reply p50 / p95 | 2.84 s / 3.06 s | **1.64 s / 1.83 s** |
+| 3 guest replies at once p50 / p95 | 9.4 s / 13.1 s | **4.3 s / 8.1 s** |
+| owner_pa p50 | 1.34 s | 1.52 s |
+| command p50 | 2.0 s | 2.2 s |
+
+Done: step 1 (guest prompt: fixed rules first), step 2 (optional JSON fields), step 3 (hub priority gate),
+llama-server `-np 2 -ctk q8_0 -ctv q8_0` (was 4 slots sharing 8192 → constant 1.2-1.6 GB cache swaps).
+Step 4 skipped: the self-chat command check and answer already run in parallel (`3e8723c`).
+Open: step 5 (draft model, ~1 GB download — owner's OK first); `/command` (~2-3 s for ~30 output tokens: its
+few-shot prompt is evicted from the 2 slots by other prompts — try a smaller prompt or a pinned slot).

@@ -14,7 +14,8 @@ if (-not $Lora -and -not $NoLora) {
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($newest) { $Lora = $newest.FullName }
 }
-$serverArgs = @("-m", $Model, "--host", "127.0.0.1", "--port", "8081", "-ngl", "99", "-c", "8192", "--no-webui",
+# -np 2 + 8-bit KV cache: fastest when several PA replies come at once (hub/bench_server.ps1, 2026-12-03)
+$serverArgs = @("-m", $Model, "--host", "127.0.0.1", "--port", "8081", "-ngl", "99", "-c", "8192", "-np", "2", "-ctk", "q8_0", "-ctv", "q8_0", "--no-webui",
           "--jinja", "--reasoning-budget", "0")
 # JSON via the environment: Start-Process re-splits arguments with spaces/quotes (the server then exits at once)
 $env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'
