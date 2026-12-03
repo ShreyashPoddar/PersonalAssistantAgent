@@ -45,16 +45,13 @@ class FollowUpWorker @AssistedInject constructor(
         return Result.success()
     }
 
-    /** "WhatsApp (Rahul)" / "WhatsApp (Praveen in GOA)" / "WhatsApp (your message to Rahul)" → chat name. */
-    private fun chatOf(sourceApp: String): String? = Regex("\\((?:your message to |.* in )?(.+)\\)$").find(sourceApp)?.groupValues?.get(1)
-
-    private fun notify(taskId: Long, title: String, chat: String?) {
+    private fun notify(taskId: Long, title: String, chat: Chat?) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Follow-ups on overdue chat tasks", NotificationManager.IMPORTANCE_DEFAULT))
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(com.paa.assistant.R.drawable.ic_stat_alarm).setColor(0xFFFF6A1F.toInt())
             .setContentTitle("Still open: $title")
-            .setContentText(chat?.let { "From your chat with $it — want to reply?" } ?: "This is overdue.")
+            .setContentText(chat?.let { if (it.group) "From the group ${it.name} — want to reply?" else "From your chat with ${it.name} — want to reply?" } ?: "This is overdue.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .addAction(0, "Done", PendingIntent.getBroadcast(
@@ -63,8 +60,9 @@ class FollowUpWorker @AssistedInject constructor(
                     .putExtra(ReminderScheduler.EXTRA_TASK_ID, taskId).putExtra(ReminderScheduler.EXTRA_TITLE, title),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             ))
-        // Personal chats: open the conversation directly (needs Contacts permission to find the number)
-        chat?.let { ContactResolver.find(context, it).singleOrNull() }?.let { contact ->
+        // Personal chats only: open the conversation directly (needs Contacts permission to find the number). A group's
+        // name is never looked up as a person, or "Open chat" could start a DM with the wrong contact.
+        chat?.takeIf { !it.group }?.let { ContactResolver.find(context, it.name).singleOrNull() }?.let { contact ->
             builder.addAction(0, "Open chat", PendingIntent.getActivity(
                 context, (taskId % 100_000).toInt() + 400_000,
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/${contact.phoneE164.removePrefix("+")}"))
@@ -75,5 +73,18 @@ class FollowUpWorker @AssistedInject constructor(
         nm.notify((taskId % 100_000).toInt() + 800_000, builder.build())
     }
 
-    companion object { private const val CHANNEL = "paa_followups" }
+    data class Chat(val name: String, val group: Boolean)
+
+    companion object {
+        private const val CHANNEL = "paa_followups"
+
+        /** "WhatsApp (Rahul)" → Rahul; "WhatsApp (Praveen in GOA)" → group GOA; "WhatsApp (your message to Rahul)" → Rahul. */
+        fun chatOf(sourceApp: String): Chat? {
+            val inner = Regex("\\((.+)\\)$").find(sourceApp.trim())?.groupValues?.get(1)?.trim() ?: return null
+            if (inner.startsWith("your message to ")) return inner.removePrefix("your message to ").trim().takeIf { it.isNotEmpty() }?.let { Chat(it, false) }
+            if (inner == "a group" || inner == "your message" || inner == "your message to") return null
+            val at = inner.indexOf(" in ")   // first " in ": group names ("Friends in Chennai") contain it more often than senders
+            return if (at > 0) Chat(inner.substring(at + 4).trim(), true) else Chat(inner, false)
+        }
+    }
 }
