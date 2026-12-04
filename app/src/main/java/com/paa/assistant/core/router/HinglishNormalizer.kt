@@ -47,6 +47,11 @@ object HinglishNormalizer {
         Regex("${hi}(?:thodi|thoda)\\s+(?:der|time)\\s*(?:mein|me|main|baad)?$end") to "shortly"
     )
 
+    private val fracDuration = Regex(
+        "$hi(aadha|aadhe|adha|adhe|dedh|dhai|dhaai|arhai|sadhe|saadhe|saade|sava|savva|sawa|paune)\\s+(?:(\\d{1,2})\\s+)?" +
+            "(?:ghante|ghanta|ghanto|hour|hours)\\s+(?:mein|me|main|baad)$end"
+    )
+
     // ── Days ────────────────────────────────────────────────────────────────
     private val days = listOf(
         "aaj raat" to "tonight", "aaj shaam" to "this evening", "aaj subah" to "this morning",
@@ -79,6 +84,23 @@ object HinglishNormalizer {
     /** Only translates Hinglish times and days ("kal 5 baje" → "tomorrow at 5"); keeps everything else. */
     fun translateTimes(input: String): String {
         var s = input
+        // Fractional durations first ("dedh ghante mein" = in 90 minutes), else the clock fractions below
+        // turn "dedh ghante mein" into "1:30 ghante mein" and then "1:in 30 hours"
+        s = fracDuration.replace(s) { m ->
+            val w = m.groupValues[1]
+            val n = m.groupValues[2].toIntOrNull()
+            val mins = when {
+                n != null && !(w.startsWith("sa") || w == "paune") -> null   // "dedh 2 ghante": unclear, leave it
+                w.startsWith("aadh") || w.startsWith("adh") -> 30
+                w == "dedh" -> 90
+                w.startsWith("dh") || w == "arhai" -> 150
+                n == null -> null                                            // "sadhe ghante" without a number
+                w.startsWith("sa") && w.endsWith("e") -> n * 60 + 30          // sadhe / saadhe / saade
+                w.startsWith("sa") -> n * 60 + 15                              // sava / savva / sawa
+                else -> if (n <= 1) 45 else n * 60 - 15                        // paune
+            }
+            if (mins == null) m.value else "in $mins minutes"
+        }
         for ((re, f) in fractions) s = re.replace(s, f)
         s = podBeforeBaje.replace(s) { m -> "at ${m.groupValues[2]} ${partOfDay.getValue(m.groupValues[1])}" }
         s = bajeBeforePod.replace(s) { m -> "at ${m.groupValues[1]} ${partOfDay.getValue(m.groupValues[2])}" }

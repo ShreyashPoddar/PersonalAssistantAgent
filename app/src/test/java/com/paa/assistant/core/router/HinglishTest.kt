@@ -40,6 +40,37 @@ class HinglishTest {
         assert(mins in 19.0..21.0)
     }
 
+    @Test fun `fractional durations become minutes`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("in 90 minutes", t("dedh ghante mein"))
+        assertEquals("in 150 minutes", t("dhai ghante baad"))
+        assertEquals("in 30 minutes", t("aadhe ghante mein"))
+        assertEquals("in 330 minutes", t("sadhe 5 ghante mein"))
+        assertEquals("in 75 minutes", t("sava 1 ghanta baad"))
+        assertEquals("in 105 minutes", t("paune 2 ghante mein"))
+        // clock fractions are unchanged
+        assertEquals("at 5:30", t("sadhe 5 baje"))
+        assertEquals("at 1:30", t("dedh baje"))
+        // no number where one is needed: left alone, no crash
+        assertEquals("sadhe ghante mein", t("sadhe ghante mein"))
+    }
+
+    @Test fun `dedh ghante mein reminder`() {
+        val r = parser.parse("dedh ghante mein mummy ko call karna yaad dila dena")
+        assertEquals("Call mummy", r.taskTitle)
+        val mins = (r.timestamp!! - System.currentTimeMillis()) / 60_000.0
+        assert(mins in 89.0..91.0) { "was $mins" }
+    }
+
+    @Test fun `plain durations and days`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("in 2 hours", t("2 ghante mein"))
+        assertEquals("in 10 minutes", t("10 min baad"))
+        assertEquals("tomorrow at 9 pm", t("kal raat 9 baje"))
+        assertEquals("day after tomorrow", t("parso"))
+        assertEquals("kalpana", t("kalpana"))   // 'kal' inside a word stays
+    }
+
     @Test fun `ho gaya marks done`() {
         val r = parser.parse("assignment ho gaya")
         assertEquals(LocalIntent.COMPLETE_TASK, r.intent)
