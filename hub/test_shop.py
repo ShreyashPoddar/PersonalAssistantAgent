@@ -23,6 +23,11 @@ class PickTest(unittest.TestCase):
         self.assertEqual((5000.0, "g"), shop.qty("1 pc (5 kg)"))
         self.assertEqual((400.0, "g"), shop.qty("2 x 200 g"))
         self.assertEqual((1000.0, "ml"), shop.qty("1 L"))
+        # multi-packs with longer unit spellings keep the multiplier
+        self.assertEqual((1000.0, "g"), shop.qty("2 x 500 gms"))
+        self.assertEqual((2000.0, "ml"), shop.qty("2 x 1 litre"))
+        self.assertEqual((3000.0, "g"), shop.qty("3 x 1 kgs"))
+        self.assertEqual((2000.0, "ml"), shop.qty("2 liters"))
 
     def test_cheapest_per_gram(self):
         best, n = shop.pick(self.OFFERS, shop.Wants("red chilli powder"))

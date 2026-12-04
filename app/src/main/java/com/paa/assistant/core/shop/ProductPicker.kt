@@ -26,8 +26,10 @@ data class Qty(val amount: Double, val unit: QtyUnit) {
     }
 
     companion object {
-        private val ONE = Regex("(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|ltrs|litre|litres|liter|liters|pc|pcs|piece|pieces)\\b")
-        private val TIMES = Regex("(\\d+)\\s*[x×]\\s*(\\d+(?:\\.\\d+)?)\\s*(kg|g|gm|ml|l|ltr)\\b")
+        private const val UNITS = "kilograms|kilogram|kilos|kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|ltrs|litre|litres|liter|liters|pc|pcs|piece|pieces"
+        private val ONE = Regex("(\\d+(?:\\.\\d+)?)\\s*($UNITS)\\b")
+        // "2 x 500 gms" / "2 x 1 litre": every unit spelling ONE knows, or the multiplier is lost
+        private val TIMES = Regex("(\\d+)\\s*[x×]\\s*(\\d+(?:\\.\\d+)?)\\s*($UNITS)\\b")
         private val PACK_OF = Regex("pack of (\\d+)")
 
         /** "1 pack (100 g)", "2 x 200 g", "1 pc (5 kg)", "500ml", "91.7 g or 100 g" (first one) → base units. */

@@ -31,11 +31,13 @@ FOOD = {"swiggy", "zomato"}
 GROCERY = [a for a in APPS if a not in FOOD]   # "all apps" compares grocery shops only
 
 # ── quantities and the pick ──────────────────────────────────────────────────────────────────────────────────────
-_ONE = re.compile(r"(\d+(?:\.\d+)?)\s*(kilograms|kilogram|kilos|kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|litre|litres|liter|pc|pcs|piece|pieces)\b")
-_TIMES = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(kg|g|gm|ml|l|ltr)\b")
+_UNIT_RE = "kilograms|kilogram|kilos|kg|kgs|kilo|g|gm|gms|gram|grams|gr|ml|l|ltr|ltrs|litre|litres|liter|liters|pc|pcs|piece|pieces"
+_ONE = re.compile(r"(\d+(?:\.\d+)?)\s*(" + _UNIT_RE + r")\b")
+# "2 x 500 gms" / "2 x 1 litre": every unit spelling _ONE knows, or the multiplier is lost
+_TIMES = re.compile(r"(\d+)\s*[x×]\s*(\d+(?:\.\d+)?)\s*(" + _UNIT_RE + r")\b")
 _UNITS = {"kilograms": (1000, "g"), "kilogram": (1000, "g"), "kilos": (1000, "g"), "kg": (1000, "g"), "kgs": (1000, "g"), "kilo": (1000, "g"), "g": (1, "g"), "gm": (1, "g"), "gms": (1, "g"),
           "gram": (1, "g"), "grams": (1, "g"), "gr": (1, "g"), "ml": (1, "ml"), "l": (1000, "ml"), "ltr": (1000, "ml"),
-          "litre": (1000, "ml"), "litres": (1000, "ml"), "liter": (1000, "ml"), "pc": (1, "pc"), "pcs": (1, "pc"),
+          "ltrs": (1000, "ml"), "litre": (1000, "ml"), "litres": (1000, "ml"), "liter": (1000, "ml"), "liters": (1000, "ml"), "pc": (1, "pc"), "pcs": (1, "pc"),
           "piece": (1, "pc"), "pieces": (1, "pc")}
 
 

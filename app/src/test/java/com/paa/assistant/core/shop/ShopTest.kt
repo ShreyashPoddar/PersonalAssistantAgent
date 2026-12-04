@@ -95,6 +95,9 @@ class ProductPickerTest {
         assertEquals(Qty(100.0, QtyUnit.G), Qty.parse("1 pack (100 g)"))
         assertEquals(Qty(5000.0, QtyUnit.G), Qty.parse("1 pc (5 kg)"))
         assertEquals(Qty(400.0, QtyUnit.G), Qty.parse("2 x 200 g"))
+        assertEquals(Qty(1000.0, QtyUnit.G), Qty.parse("2 x 500 gms"))
+        assertEquals(Qty(2000.0, QtyUnit.ML), Qty.parse("2 x 1 litre"))
+        assertEquals(Qty(3000.0, QtyUnit.G), Qty.parse("3 x 1 kgs"))
         assertEquals(Qty(91.7, QtyUnit.G), Qty.parse("1 pack (91.7 g or 100 g)"))
         assertEquals(Qty(500.0, QtyUnit.ML), Qty.parse("500ml"))
     }
