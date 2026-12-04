@@ -22,8 +22,10 @@ SENDER = re.compile(r"^(~?[^:]{1,40}?)\s:\s+(.*)$", re.S)
 # Shown in place of the preview for a few seconds; the old preview comes back after. Never a message, never stored.
 TRANSIENT = re.compile(r"^(?:.{0,40}\s)?(?:is\s)?(?:typing|recording audio|recording video)(?:…|\.\.\.)?$", re.I)
 # Placeholders that replace a real preview: remembered (so the next real one is compared to them), never an event.
-PLACEHOLDER = re.compile(r"^(This message was deleted|You deleted this message|Waiting for this message.*|"
-                         r"Missed (voice|video) call|Voice call|Video call)$", re.I)
+# An icon in front (📞, 🚫) and group/admin variants are the same placeholders.
+PLACEHOLDER = re.compile(r"^(?:[^\w\s]+\s*)?(This message was deleted(?: by (?:an )?admin.*)?|You deleted this message|"
+                         r"Waiting for this message.*|(?:Missed |Incoming |Outgoing |Ongoing )?(?:group )?"
+                         r"(?:voice|video) call)$", re.I)
 TOP_ROWS = 3        # a chat first seen after seeding only counts if it is near the top (new messages move it up)
 HISTORY = 4         # previews remembered per chat: one that comes back (after typing…, an edit) is not new again
 

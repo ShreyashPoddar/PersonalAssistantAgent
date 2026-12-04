@@ -131,6 +131,14 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual([0, 0, 0, 1], counts)
         self.assertEqual(["kal milte hain"], texts)
 
+    def test_group_admin_and_icon_placeholders_are_not_events(self):
+        counts, texts = self.run_snaps([["Team 1:00 pm ~Ana : hi"], ["Team 1:01 pm Missed group video call"],
+                                        ["Team 1:02 pm ~Ana : This message was deleted by admin Dev"],
+                                        ["Team 1:03 pm 📞 Missed voice call"], ["Team 1:04 pm ~Ana : 🚫 This message was deleted"],
+                                        ["Team 1:05 pm ~Ana : call me back"]])
+        self.assertEqual([0, 0, 0, 0, 0, 1], counts)
+        self.assertEqual(["call me back"], texts)
+
     def test_today_anchor_and_group_without_muted(self):
         p = parse_row("Study Group Today ~Priya :  notes upload ho gaye")
         self.assertEqual(("Study Group", "Priya", "notes upload ho gaye", True),
