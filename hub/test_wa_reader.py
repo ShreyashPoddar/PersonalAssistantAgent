@@ -13,6 +13,14 @@ class ParseTest(unittest.TestCase):
         self.assertEqual(("Riya Sharma", None, "kal tak notes bhej dena", False, False),
                          (p["chat"], p["sender"], p["text"], p["outgoing"], p["group"]))
 
+    def test_dotted_and_narrow_space_am_pm(self):
+        # locales that write "10:15 a.m." / "10:15 PM": the marker belongs to the time, not the message
+        for row in ("Riya Sharma 10:15 a.m. notes bhej dena", "Riya Sharma 10:15 P.M. notes bhej dena",
+                    "Riya Sharma 10:15 pm notes bhej dena", "Riya Sharma 22:15 notes bhej dena"):
+            p = parse_row(row)
+            self.assertEqual(("Riya Sharma", "notes bhej dena"), (p["chat"], p["text"]), row)
+        self.assertEqual("am I late?", parse_row("Riya Sharma 10:15 pm am I late?")["text"])
+
     def test_group_sender_and_muted(self):
         p = parse_row("CSE Batch 28 1:03 am Muted chat ~Arjun :  @Sam register kar lena")
         self.assertEqual(("CSE Batch 28", "Arjun", "@Sam register kar lena", True),

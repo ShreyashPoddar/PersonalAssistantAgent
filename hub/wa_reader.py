@@ -14,7 +14,7 @@ from collections import deque
 from pathlib import Path
 
 PS1 = Path(__file__).with_name("wa_desktop.ps1")
-TIME = re.compile(r"\s(\d{1,2}:\d{2}\s?(?:am|pm|AM|PM)?|Yesterday|Today|\d{1,2}([/.-])\d{1,2}\2\d{2,4}|"
+TIME = re.compile(r"\s(\d{1,2}:\d{2}(?:\s?[aApP]\.?[mM]\.?)?|Yesterday|Today|\d{1,2}([/.-])\d{1,2}\2\d{2,4}|"
                   r"Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?=\s|$)")
 UI_NOISE = re.compile(r"\s*(Muted chat|Pinned chat|\d+ unread messages?|unread messages?|Draft)\s*")
 OWN = re.compile(r"^You\s*:\s*")
