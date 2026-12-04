@@ -72,7 +72,9 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly
         private val ASK_END = Regex("\\s+(?:kitne ka hai|kitna hai|ka rate|ka price|kahan sasta hai|sabse sasta kahan hai|cost|costs|price|prices)$")
         private val CHEAPEST = Regex("^(?:the\\s+)?cheapest\\s+")
         private val HALF = Regex("\\bhalf (?:a )?(kg|kilo|kilogram|litre|liter|l)\\b")
-        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*(kilograms|kilogram|kilos|kilo|kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
+        // every unit word a size can use; a leading number followed by one is a size, never a count ("2 kilo atta")
+        private const val UNITS = "kilograms|kilogram|kilos|kilo|kgs|kg|grams|gram|gms|gm|g|ml|litres|litre|liters|liter|ltrs|ltr|l|pieces|piece|pcs|pc"
+        private val SIZE = Regex("\\b(\\d+(?:\\.\\d+)?)\\s*($UNITS)\\b(?:\\s+(?:packing|packets?|pack|pouch|bottle))?(?:\\s+only)?")
         private val BRAND = listOf(
             Regex("\\b([a-z][a-z0-9&']{1,20})\\s+brand(?:\\s+only)?\\b"),   // "aashirvaad brand atta"
             Regex("\\b(?:brand|of brand|from brand)\\s+([a-z][a-z0-9&' ]{1,25}?)(?=\\s*(?:only|,|$|\\d))"),
@@ -125,7 +127,7 @@ data class ShopRequest(val app: ShopApp, val items: List<Wants>, val compareOnly
             var s = segment.trim()
             // a leading count that isn't a pack size: "2 butter naan", "3 x milk 500ml" (not "5 kg atta")
             var count = 1
-            Regex("^(\\d{1,2})\\s*(?:x\\s+|\\*\\s*)?(?!(?:kg|kgs|g|gm|gms|gram|grams|ml|l|ltr|litre|litres|liter|pc|pcs|pieces)\\b)(?=[a-z])").find(s)?.let { m ->
+            Regex("^(\\d{1,2})\\s*(?:x\\s+|\\*\\s*)?(?!(?:$UNITS)\\b)(?=[a-z])").find(s)?.let { m ->
                 count = m.groupValues[1].toInt().coerceIn(1, 20)
                 s = s.substring(m.range.last + 1).trim()
             }

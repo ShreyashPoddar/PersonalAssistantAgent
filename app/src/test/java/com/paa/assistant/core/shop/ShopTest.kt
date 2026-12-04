@@ -64,6 +64,28 @@ class ShopRequestTest {
         assertEquals("chicken biryani", both.wants.query)
         assertNull(ShopRequest.parse("get biryani"))
     }
+
+    @Test fun leadingNumberWithAUnitIsASizeNotACount() {
+        val k = ShopRequest.parse("get 2 kilo atta on zepto")!!
+        assertEquals(Triple("atta", Qty(2000.0, QtyUnit.G), 1), Triple(k.wants.query, k.wants.size, k.wants.count))
+        val l = ShopRequest.parse("order 2 liters amul milk on blinkit")!!
+        assertEquals(Triple("amul milk", Qty(2000.0, QtyUnit.ML), 1), Triple(l.wants.query, l.wants.size, l.wants.count))
+        assertEquals(Qty(6.0, QtyUnit.PC), ShopRequest.parse("get 6 piece eggs on zepto")!!.wants.size)
+        // a real count stays a count
+        val c = ShopRequest.parse("get 3 x amul milk 500ml on zepto")!!
+        assertEquals(Triple("amul milk", Qty(500.0, QtyUnit.ML), 3), Triple(c.wants.query, c.wants.size, c.wants.count))
+        assertEquals(Qty(1000.0, QtyUnit.ML), Qty.parse("1 liters"))
+    }
+
+    @Test fun savedListRoundTrip() {
+        val r = ShopRequest.parse("get aashirvaad brand atta 5 kg and 2 amul butter on blinkit")!!
+        val back = ShopRequest.fromJson(r.toJson())!!
+        assertEquals(r.app.key, back.app.key)
+        assertEquals(r.items, back.items)
+        assertNull(ShopRequest.fromJson("""{"app":"amazon","items":[{"query":"milk"}]}"""))
+        assertNull(ShopRequest.fromJson("""{"app":"zepto","items":[]}"""))
+        assertNull(ShopRequest.fromJson("not json"))
+    }
 }
 
 class ProductPickerTest {
