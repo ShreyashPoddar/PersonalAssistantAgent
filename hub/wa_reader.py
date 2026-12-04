@@ -29,6 +29,15 @@ TRANSIENT = re.compile(r"^(?:.{0,40}\s)?(?:is\s)?(?:typing|recording audio|recor
 PLACEHOLDER = re.compile(r"^(?:[^\w\s]+\s*)?(This message was deleted(?: by (?:an )?admin.*)?|You deleted this message|"
                          r"Waiting for this message.*|(?:Missed |Incoming |Outgoing |Ongoing )?(?:group )?"
                          r"(?:voice|video) call)$", re.I)
+# WhatsApp's own notices shown as the preview (joins, group changes, encryption/security lines): not anyone's message.
+# Only phrasings no person would type as a whole message; "She added me" / "He left" stay messages.
+SYSTEM = re.compile(r"^(?:[^\w\s]+\s*)?(?:~?\s?.{1,40}\s(?:joined using this group's invite link|added you|removed you|"
+                    r"changed (?:the group name|the subject|the group description|this group's (?:icon|settings)|"
+                    r"the group icon|their phone number).*|created group\s.*|turned (?:on|off) disappearing messages.*|"
+                    r"pinned a message)|You joined using this group's invite link|You were added|You're now an admin|"
+                    r"Your security code with .{1,40} changed.*|Messages and calls are end-to-end encrypted.*|"
+                    r"Disappearing messages were turned (?:on|off).*|This (?:chat|business) is with a business account.*)$",
+                    re.I)
 TOP_ROWS = 3        # a chat first seen after seeding only counts if it is near the top (new messages move it up)
 HISTORY = 4         # previews remembered per chat: one that comes back (after typing…, an edit) is not new again
 
@@ -158,6 +167,7 @@ class Reader:
             seen.append(p["text"])
             # the owner's own "Message yourself" chat is PAA's inbox: their messages there are for PAA
             if (self.seeded and (not p["outgoing"] or p["self"]) and not PLACEHOLDER.match(p["text"])
+                    and not SYSTEM.match(p["text"])
                     and (not fresh_chat or i < TOP_ROWS)):   # a chat scrolled into view is old, not new
                 self.inbox.add(p)
                 new += 1
