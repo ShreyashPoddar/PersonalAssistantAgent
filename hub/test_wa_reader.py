@@ -34,6 +34,13 @@ class ParseTest(unittest.TestCase):
         p = parse_row("Team Sunday Cricket 12/11/2026 You : done")
         self.assertEqual(("Team Sunday Cricket", True), (p["chat"], p["outgoing"]))
 
+    def test_dash_and_dot_dates(self):   # Windows short-date formats other than d/m/y (e.g. en-IN dd-mm-yyyy)
+        p = parse_row("Riya 04-11-2026 see you there")
+        self.assertEqual(("Riya", "see you there"), (p["chat"], p["text"]))
+        p = parse_row("Team Sunday Cricket 4.11.26 ~Kabir : ground booked")
+        self.assertEqual(("Team Sunday Cricket", "Kabir"), (p["chat"], p["sender"]))
+        self.assertIsNone(parse_row("Riya 04-11/2026"))   # mixed separators are not a date
+
     def test_day_anchor_kept_when_preview_has_a_time(self):
         p = parse_row("Mummy Yesterday You : 5:30 pm Papa : bolna")   # the later time is inside the preview
         self.assertEqual(("Mummy", True), (p["chat"], p["outgoing"]))
