@@ -386,7 +386,7 @@ class LocalTaskParser @Inject constructor() {
             val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, days) }
             val time = extractTimeOfDay(norm, cal)
             return time ?: cal.apply {
-                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.HOUR_OF_DAY, partOfDayHour(norm))
                 set(Calendar.MINUTE, 0)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
@@ -448,7 +448,7 @@ class LocalTaskParser @Inject constructor() {
                 }
                 val time = extractTimeOfDay(norm, cal)
                 return time ?: cal.apply {
-                    set(Calendar.HOUR_OF_DAY, 9)
+                    set(Calendar.HOUR_OF_DAY, partOfDayHour(norm))
                     set(Calendar.MINUTE, 0)
                     set(Calendar.SECOND, 0)
                     set(Calendar.MILLISECOND, 0)
@@ -484,6 +484,17 @@ class LocalTaskParser @Inject constructor() {
         // Already passed today and no specific day requested → same time tomorrow
         if (cal.timeInMillis <= nowMs && !norm.contains("today")) cal.add(Calendar.DAY_OF_YEAR, 1)
         return cal.timeInMillis
+    }
+
+    /**
+     * Default hour for a named day with no clock time: "kal raat" / "tomorrow night" 8 PM, "friday evening" 6 PM,
+     * "kal dopahar" / "tomorrow afternoon" 2 PM, else 9 AM (before this, "kal raat" and "tomorrow evening" were due 9 AM).
+     */
+    private fun partOfDayHour(norm: String): Int = when {
+        Regex("\\b(night|tonight)\\b").containsMatchIn(norm) -> 20
+        Regex("\\bevening\\b").containsMatchIn(norm) -> 18
+        Regex("\\bafternoon\\b").containsMatchIn(norm) -> 14
+        else -> 9
     }
 
     /** A time of day. [ambiguous] = no am/pm and nothing in the text says morning or evening. */

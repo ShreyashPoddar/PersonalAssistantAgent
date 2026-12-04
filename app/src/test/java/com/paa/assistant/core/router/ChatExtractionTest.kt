@@ -40,6 +40,18 @@ class ChatExtractionTest {
         assertEquals(7, c.get(Calendar.HOUR_OF_DAY)); assertEquals(30, c.get(Calendar.MINUTE))
     }
 
+    @Test fun `named day with a part of day but no clock`() {
+        fun hour(p: String) = Calendar.getInstance().apply { timeInMillis = parser.resolveWhen(p)!! }.get(Calendar.HOUR_OF_DAY)
+        assertEquals(20, hour("kal raat"))
+        assertEquals(20, hour("tomorrow night"))
+        assertEquals(18, hour("kal shaam tak"))
+        assertEquals(14, hour("tomorrow afternoon"))
+        assertEquals(9, hour("kal subah"))
+        assertEquals(9, hour("kal"))
+        assertEquals(18, hour("friday evening"))
+        assertEquals(22, hour("kal raat 10 baje"))
+    }
+
     @Test fun `24 hour 1530`() {
         val c = Calendar.getInstance().apply { timeInMillis = parser.resolveWhen("at 1530")!! }
         assertEquals(15, c.get(Calendar.HOUR_OF_DAY))
