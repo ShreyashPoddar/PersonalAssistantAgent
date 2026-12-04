@@ -171,6 +171,18 @@ class AskTest(unittest.TestCase):
         self.assertEqual(p["language"], "hinglish")
         self.assertEqual(ask.clean_plan({"days": 0}, "q")["days"], 30)
 
+    def test_clean_plan_bad_shapes(self):
+        # a bare string field is one item, not a list of letters; a non-object plan falls back to defaults
+        p = ask.clean_plan({"keywords": "rent", "people": "Amit", "sources": "sms", "days": 7}, "rent kab")
+        self.assertEqual(p["keywords"], ["rent", "amit"])
+        self.assertEqual(p["people"], ["amit"])
+        self.assertEqual(p["sources"], ["sms"])
+        for bad in ([], ["rent"], "rent", None, 5):
+            q = ask.clean_plan(bad, "when is rent due")
+            self.assertEqual(q["keywords"], [])
+            self.assertEqual(q["days"], 30)
+        self.assertEqual(ask.clean_plan({"keywords": [{"a": 1}, "fees", None]}, "q")["keywords"], ["fees"])
+
     def test_format_snippets_me_first_and_budget(self):
         snips = [{"src": "chats", "when": "d1", "title": "t", "text": "x" * 1000},
                  {"src": "me", "when": "", "title": "profile", "text": "y" * 5000}]

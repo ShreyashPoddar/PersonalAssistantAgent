@@ -64,18 +64,28 @@ def _chat(llm_url: str, messages: list, schema: dict | None, max_tokens: int, ti
         return json.loads(r.read())["choices"][0]["message"]["content"]
 
 
+def _str_list(v) -> list:
+    """A model field that should be a list of strings: a bare string becomes one item (never a list of letters)."""
+    if isinstance(v, str):
+        return [v]
+    return [x for x in v if isinstance(x, (str, int, float))] if isinstance(v, list) else []
+
+
 def clean_plan(raw: dict, question: str) -> dict:
+    if not isinstance(raw, dict):
+        raw = {}
+    people = _str_list(raw.get("people"))
     kws = []
-    for k in list(raw.get("keywords") or []) + list(raw.get("people") or []):
+    for k in _str_list(raw.get("keywords")) + people:
         k = str(k).strip().lower()[:40]
         if k and k not in kws and len(k) >= 2:
             kws.append(k)
-    src = [s for s in (raw.get("sources") or []) if s in SOURCES] or ["chats", "sms", "tasks", "money", "memory"]
+    src = [s for s in _str_list(raw.get("sources")) if s in SOURCES] or ["chats", "sms", "tasks", "money", "memory"]
     try:
         days = max(1, min(400, int(raw.get("days") or 30)))
     except (TypeError, ValueError):
         days = 30
-    return {"keywords": kws[:20], "people": [str(p).strip().lower()[:40] for p in (raw.get("people") or [])][:4],
+    return {"keywords": kws[:20], "people": [str(p).strip().lower()[:40] for p in people][:4],
             "sources": src, "days": days, "language": language(question)}
 
 
