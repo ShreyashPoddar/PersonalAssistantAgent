@@ -26,6 +26,20 @@ class ParseTest(unittest.TestCase):
         p = parse_row("Dev 9:41 pm 2 unread messages ppt bhej")
         self.assertEqual("ppt bhej", p["text"])
 
+    def test_day_word_in_chat_name(self):
+        p = parse_row("Sunday Football Gang 10:15 pm You : main aa raha")
+        self.assertEqual(("Sunday Football Gang", True, "main aa raha"), (p["chat"], p["outgoing"], p["text"]))
+        p = parse_row("Team Sunday Cricket 7:02 am Muted chat ~Kabir : ground booked")
+        self.assertEqual(("Team Sunday Cricket", "Kabir", "ground booked"), (p["chat"], p["sender"], p["text"]))
+        p = parse_row("Team Sunday Cricket 12/11/2026 You : done")
+        self.assertEqual(("Team Sunday Cricket", True), (p["chat"], p["outgoing"]))
+
+    def test_day_anchor_kept_when_preview_has_a_time(self):
+        p = parse_row("Mummy Yesterday You : 5:30 pm Papa : bolna")   # the later time is inside the preview
+        self.assertEqual(("Mummy", True), (p["chat"], p["outgoing"]))
+        p = parse_row("Riya Monday meet at 5:30 pm ok?")
+        self.assertEqual(("Riya", "meet at 5:30 pm ok?"), (p["chat"], p["text"]))
+
     def test_no_time_is_skipped(self):
         self.assertIsNone(parse_row("Archived"))
 

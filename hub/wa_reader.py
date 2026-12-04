@@ -36,6 +36,15 @@ def parse_row(row: str):
     m = TIME.search(row)
     if not m:
         return None
+    if not m.group(1)[0].isdigit():
+        # a day word inside the chat name ("Sunday Football 10:15 pm Rahul : hi"): a later clock/date anchor that is
+        # followed by "You :" / "<sender> :" (with no " :" before it) is the real time column
+        for m2 in TIME.finditer(row, m.end()):
+            after = UI_NOISE.sub(" ", row[m2.end():]).strip()
+            if (m2.group(1)[0].isdigit() and " :" not in row[m.end():m2.start()]
+                    and (OWN.match(after) or SENDER.match(after))):
+                m = m2
+                break
     chat = row[:m.start()].strip()
     rest = UI_NOISE.sub(" ", row[m.end():]).strip().lstrip("|").strip()
     if not chat or not rest:
