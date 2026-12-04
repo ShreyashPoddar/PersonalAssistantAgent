@@ -389,8 +389,17 @@ class LocalTaskParser @Inject constructor() {
             Regex("\\bnext week\\b").containsMatchIn(norm) -> 7
             else -> 0
         }
-        if (addDays > 0) {
-            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, addDays) }
+        // Months: "in 2 months", "in a month", "next month" (Hinglish "2 mahine baad", "agle mahine")
+        val monthMatch = Regex("\\bin (\\d{1,2}|a|one) (month|months)\\b").find(norm)
+        val addMonths = when {
+            monthMatch != null -> monthMatch.groupValues[1].toIntOrNull() ?: 1
+            Regex("\\bnext month\\b").containsMatchIn(norm) -> 1
+            else -> 0
+        }
+        if (addDays > 0 || addMonths > 0) {
+            val cal = Calendar.getInstance().apply {
+                if (addMonths > 0) add(Calendar.MONTH, addMonths) else add(Calendar.DAY_OF_YEAR, addDays)
+            }
             val time = extractTimeOfDay(norm, cal)
             return time ?: cal.apply {
                 set(Calendar.HOUR_OF_DAY, partOfDayHour(norm))
@@ -608,7 +617,7 @@ class LocalTaskParser @Inject constructor() {
         return if (now < sixPm - 2 * 3_600_000L) sixPm else minOf(now + 2 * 3_600_000L, elevenPm).takeIf { it > now }
     }
 
-    private val relDaysRegex = Regex("\\b(?:in (?:\\d{1,3}|a|one) (?:days?|weeks?)|next week)\\b")
+    private val relDaysRegex = Regex("\\b(?:in (?:\\d{1,3}|a|one) (?:days?|weeks?|months?)|next (?:week|month))\\b")
 
     /** Removes time/day expressions from free text (used to clean task titles). */
     fun stripTimeWords(text: String): String = text

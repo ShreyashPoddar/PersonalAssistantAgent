@@ -48,7 +48,10 @@ object HinglishNormalizer {
         Regex("(\\d{1,3})\\s*(?:din|dino|days?)\\s+(?:mein|me|main|baad)$end") to "in $1 days",
         Regex("(\\d{1,2})\\s*(?:hafte|hafta|hafton|weeks?)\\s+(?:mein|me|main|baad)$end") to "in $1 weeks",
         Regex("${hi}(?:ek\\s+)?(?:hafte|hafta)\\s+(?:mein|me|main|baad)$end") to "in 1 weeks",
-        Regex("${hi}(?:agle|agla|agli)\\s+(?:hafte|hafta|week)$end") to "next week"
+        Regex("${hi}(?:agle|agla|agli)\\s+(?:hafte|hafta|week)$end") to "next week",
+        Regex("(\\d{1,2})\\s*(?:mahine|mahina|mahino|months?)\\s+(?:mein|me|main|baad)$end") to "in $1 months",
+        Regex("${hi}(?:ek\\s+)?(?:mahine|mahina)\\s+(?:mein|me|main|baad)$end") to "in 1 months",
+        Regex("${hi}(?:agle|agla|agli)\\s+(?:mahine|mahina|month)$end") to "next month"
     )
     private val nextDay = Regex("${hi}(?:agle|agla|agli)\\s+(?=(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$end)")
 
@@ -62,7 +65,7 @@ object HinglishNormalizer {
     )
     private val numberWordDuration = Regex(
         "$hi(${numberWords.keys.joinToString("|")})\\s+(?=(?:minute|minutes|min|mins|minat|ghante|ghanta|ghanto|" +
-            "hour|hours|din|dino|days?|hafte|hafta|hafton|weeks?)\\s+(?:mein|me|main|baad)$end)"
+            "hour|hours|din|dino|days?|hafte|hafta|hafton|weeks?|mahine|mahina|mahino|months?)\\s+(?:mein|me|main|baad)$end)"
     )
 
     private val fracDuration = Regex(

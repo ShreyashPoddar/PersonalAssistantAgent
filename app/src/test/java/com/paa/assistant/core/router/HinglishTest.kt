@@ -117,6 +117,26 @@ class HinglishTest {
         return Math.round((d.timeInMillis - today.timeInMillis) / 86_400_000.0).toInt()
     }
 
+    @Test fun `months ahead`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("in 2 months", t("2 mahine baad"))
+        assertEquals("in 1 months", t("ek mahine mein"))
+        assertEquals("in 3 months", t("teen mahine mein"))
+        assertEquals("next month", t("agle mahine"))
+
+        val r = parser.parse("agle mahine passport renew karna yaad dilana")
+        val title = r.taskTitle!!.lowercase()
+        assert("passport" in title && "month" !in title && "mahine" !in title) { title }
+        val want = Calendar.getInstance().apply { add(Calendar.MONTH, 1) }
+        assertEquals(want.get(Calendar.MONTH), cal(r.timestamp).get(Calendar.MONTH))
+
+        val m = parser.parse("remind me to renew insurance in 2 months")
+        assertEquals("Renew insurance", m.taskTitle)
+        val want2 = Calendar.getInstance().apply { add(Calendar.MONTH, 2) }
+        assertEquals(want2.get(Calendar.MONTH), cal(m.timestamp).get(Calendar.MONTH))
+        assertEquals(9, cal(m.timestamp).get(Calendar.HOUR_OF_DAY))
+    }
+
     @Test fun `days and weeks ahead`() {
         val t = HinglishNormalizer::translateTimes
         assertEquals("in 3 days", t("3 din mein"))
