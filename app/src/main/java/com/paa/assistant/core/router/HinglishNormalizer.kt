@@ -52,6 +52,19 @@ object HinglishNormalizer {
     )
     private val nextDay = Regex("${hi}(?:agle|agla|agli)\\s+(?=(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$end)")
 
+    // Hindi number words before a duration ("do ghante mein", "teen din baad", "sadhe teen ghante"): only when a
+    // unit follows, so "kar do" / "bhej do" (do = give) never become a number
+    private val numberWords = mapOf(
+        "ek" to 1, "do" to 2, "teen" to 3, "char" to 4, "chaar" to 4, "paanch" to 5, "panch" to 5, "chhe" to 6,
+        "chhah" to 6, "saat" to 7, "aath" to 8, "nau" to 9, "das" to 10, "barah" to 12, "baarah" to 12,
+        "pandrah" to 15, "pandra" to 15, "bees" to 20, "tees" to 30, "chalis" to 40, "chaalis" to 40,
+        "pachas" to 50, "pachaas" to 50
+    )
+    private val numberWordDuration = Regex(
+        "$hi(${numberWords.keys.joinToString("|")})\\s+(?=(?:minute|minutes|min|mins|minat|ghante|ghanta|ghanto|" +
+            "hour|hours|din|dino|days?|hafte|hafta|hafton|weeks?)\\s+(?:mein|me|main|baad)$end)"
+    )
+
     private val fracDuration = Regex(
         "$hi(aadha|aadhe|adha|adhe|dedh|dhai|dhaai|arhai|sadhe|saadhe|saade|sava|savva|sawa|paune)\\s+(?:(\\d{1,2})\\s+)?" +
             "(?:ghante|ghanta|ghanto|hour|hours)\\s+(?:mein|me|main|baad)$end"
@@ -89,6 +102,7 @@ object HinglishNormalizer {
     /** Only translates Hinglish times and days ("kal 5 baje" → "tomorrow at 5"); keeps everything else. */
     fun translateTimes(input: String): String {
         var s = input
+        s = numberWordDuration.replace(s) { m -> "${numberWords.getValue(m.groupValues[1])} " }
         // Fractional durations first ("dedh ghante mein" = in 90 minutes), else the clock fractions below
         // turn "dedh ghante mein" into "1:30 ghante mein" and then "1:in 30 hours"
         s = fracDuration.replace(s) { m ->

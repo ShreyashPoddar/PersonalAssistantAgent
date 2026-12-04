@@ -55,6 +55,19 @@ class HinglishTest {
         assertEquals("sadhe ghante mein", t("sadhe ghante mein"))
     }
 
+    @Test fun `number words before durations`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("in 2 hours", t("do ghante mein"))
+        assertEquals("in 3 days", t("teen din baad"))
+        assertEquals("in 15 minutes", t("pandrah minute mein"))
+        assertEquals("in 1 hours", t("ek ghante mein"))
+        assertEquals("in 2 weeks", t("do hafte baad"))
+        assertEquals("in 210 minutes", t("sadhe teen ghante mein"))
+        // 'do' as 'give' stays
+        assertEquals("notes bhej do", t("notes bhej do"))
+        assertEquals("kar do in 5 minutes", t("kar do 5 minute mein"))
+    }
+
     @Test fun `dedh ghante mein reminder`() {
         val r = parser.parse("dedh ghante mein mummy ko call karna yaad dila dena")
         assertEquals("Call mummy", r.taskTitle)
