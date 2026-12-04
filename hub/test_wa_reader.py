@@ -139,6 +139,13 @@ class ReaderTest(unittest.TestCase):
         self.assertEqual([0, 0, 0, 0, 0, 1], counts)
         self.assertEqual(["call me back"], texts)
 
+    def test_label_words_inside_the_message_stay(self):
+        self.assertEqual("send the Draft by 5", parse_row("Riya 9:41 pm send the Draft by 5")["text"])
+        self.assertEqual("I have 50 unread messages lol",
+                         parse_row("Riya 9:41 pm 2 unread messages I have 50 unread messages lol")["text"])
+        p = parse_row("CSE Batch 9:41 pm Muted chat ~Arjun : Pinned chat rules padh lo Pinned chat")
+        self.assertEqual(("Arjun", "Pinned chat rules padh lo"), (p["sender"], p["text"]))
+
     def test_today_anchor_and_group_without_muted(self):
         p = parse_row("Study Group Today ~Priya :  notes upload ho gaye")
         self.assertEqual(("Study Group", "Priya", "notes upload ho gaye", True),

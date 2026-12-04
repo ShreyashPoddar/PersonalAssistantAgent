@@ -16,7 +16,10 @@ from pathlib import Path
 PS1 = Path(__file__).with_name("wa_desktop.ps1")
 TIME = re.compile(r"\s(\d{1,2}:\d{2}(?:\s?[aApP]\.?[mM]\.?)?|Yesterday|Today|\d{1,2}([/.-])\d{1,2}\2\d{2,4}|"
                   r"Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)(?=\s|$)")
-UI_NOISE = re.compile(r"\s*(Muted chat|Pinned chat|\d+ unread messages?|unread messages?|Draft)\s*")
+# Row labels WhatsApp puts around the preview; only a run of them at the start/end is a label, the same words
+# inside a message ("send the Draft", "50 unread messages lol") are the message
+_LABEL = r"(?:Muted chat|Pinned chat|\d+ unread messages?|unread messages?|Draft)"
+UI_NOISE = re.compile(rf"^(?:\s*{_LABEL}(?=\s|$))+|(?:(?<=\s){_LABEL}\s*)+$")
 OWN = re.compile(r"^You\s*:\s*")
 SENDER = re.compile(r"^(~?[^:]{1,40}?)\s:\s+(.*)$", re.S)
 # Shown in place of the preview for a few seconds; the old preview comes back after. Never a message, never stored.
@@ -42,13 +45,13 @@ def parse_row(row: str):
         # a day word inside the chat name ("Sunday Football 10:15 pm Rahul : hi"): a later clock/date anchor that is
         # followed by "You :" / "<sender> :" (with no " :" before it) is the real time column
         for m2 in TIME.finditer(row, m.end()):
-            after = UI_NOISE.sub(" ", row[m2.end():]).strip()
+            after = UI_NOISE.sub(" ", row[m2.end():].strip()).strip()
             if (m2.group(1)[0].isdigit() and " :" not in row[m.end():m2.start()]
                     and (OWN.match(after) or SENDER.match(after))):
                 m = m2
                 break
     chat = row[:m.start()].strip()
-    rest = UI_NOISE.sub(" ", row[m.end():]).strip().lstrip("|").strip()
+    rest = UI_NOISE.sub(" ", row[m.end():].strip()).strip().lstrip("|").strip()
     if not chat or not rest:
         return None
     outgoing, sender = False, None
