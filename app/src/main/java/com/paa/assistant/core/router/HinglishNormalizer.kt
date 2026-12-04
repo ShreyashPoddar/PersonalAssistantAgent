@@ -44,8 +44,13 @@ object HinglishNormalizer {
     private val relative = listOf(
         Regex("(\\d+)\\s*(?:minute|minutes|min|mins|minat)\\s+(?:mein|me|main|baad)$end") to "in $1 minutes",
         Regex("(\\d+)\\s*(?:ghante|ghanta|ghanto|hour|hours)\\s+(?:mein|me|main|baad)$end") to "in $1 hours",
-        Regex("${hi}(?:thodi|thoda)\\s+(?:der|time)\\s*(?:mein|me|main|baad)?$end") to "shortly"
+        Regex("${hi}(?:thodi|thoda)\\s+(?:der|time)\\s*(?:mein|me|main|baad)?$end") to "shortly",
+        Regex("(\\d{1,3})\\s*(?:din|dino|days?)\\s+(?:mein|me|main|baad)$end") to "in $1 days",
+        Regex("(\\d{1,2})\\s*(?:hafte|hafta|hafton|weeks?)\\s+(?:mein|me|main|baad)$end") to "in $1 weeks",
+        Regex("${hi}(?:ek\\s+)?(?:hafte|hafta)\\s+(?:mein|me|main|baad)$end") to "in 1 weeks",
+        Regex("${hi}(?:agle|agla|agli)\\s+(?:hafte|hafta|week)$end") to "next week"
     )
+    private val nextDay = Regex("${hi}(?:agle|agla|agli)\\s+(?=(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$end)")
 
     private val fracDuration = Regex(
         "$hi(aadha|aadhe|adha|adhe|dedh|dhai|dhaai|arhai|sadhe|saadhe|saade|sava|savva|sawa|paune)\\s+(?:(\\d{1,2})\\s+)?" +
@@ -107,6 +112,7 @@ object HinglishNormalizer {
         s = plainBaje.replace(s) { m -> "at ${m.groupValues[1]}" }
         for ((re, e) in relative) s = re.replace(s, e)
         for ((re, e) in days) s = re.replace(s, e)
+        s = nextDay.replace(s, "next ")
         return s.replace(Regex("${hi}tak$end"), "")
     }
 

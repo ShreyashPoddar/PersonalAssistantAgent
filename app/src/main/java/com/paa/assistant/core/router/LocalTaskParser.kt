@@ -379,6 +379,27 @@ class LocalTaskParser @Inject constructor() {
             return System.currentTimeMillis() + hrs * 3_600_000L
         }
 
+        // 1b. Relative days/weeks: "in 3 days", "in a week", "next week" (Hinglish "3 din mein", "agle hafte")
+        val dayMatch = Regex("\\bin (\\d{1,3}|a|one) (day|days|week|weeks)\\b").find(norm)
+        val addDays = when {
+            dayMatch != null -> {
+                val n = dayMatch.groupValues[1].toIntOrNull() ?: 1
+                if (dayMatch.groupValues[2].startsWith("week")) n * 7 else n
+            }
+            Regex("\\bnext week\\b").containsMatchIn(norm) -> 7
+            else -> 0
+        }
+        if (addDays > 0) {
+            val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, addDays) }
+            val time = extractTimeOfDay(norm, cal)
+            return time ?: cal.apply {
+                set(Calendar.HOUR_OF_DAY, partOfDayHour(norm))
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }
+
         // 2. Named relative days
         if (norm.contains("tomorrow")) {
             // "day after tomorrow" (Hinglish "parso") contains "tomorrow" too
@@ -587,12 +608,15 @@ class LocalTaskParser @Inject constructor() {
         return if (now < sixPm - 2 * 3_600_000L) sixPm else minOf(now + 2 * 3_600_000L, elevenPm).takeIf { it > now }
     }
 
+    private val relDaysRegex = Regex("\\b(?:in (?:\\d{1,3}|a|one) (?:days?|weeks?)|next week)\\b")
+
     /** Removes time/day expressions from free text (used to clean task titles). */
     fun stripTimeWords(text: String): String = text
         .replace(compactTimeRegex, " ")
         .replace(timeRegex, " ")
         .replace(Regex("\\b(tomorrow|tonight|today|this morning|this afternoon|this evening|day after tomorrow|eod|end of day)\\b"), " ")
         .replace(Regex("\\bin (\\d+)\\s*(?:minute|minutes|min|mins|hour|hours|hr|hrs)\\b"), " ")
+        .replace(relDaysRegex, " ")
         .replace(shortlyRegex, " ")
         .replace(Regex("\\s+"), " ").trim()
 
@@ -618,6 +642,7 @@ class LocalTaskParser @Inject constructor() {
             // Drop unparseable time-like leftovers such as "44 pm" instead of keeping them in the title
             .replace(Regex("\\b\\d+(?::\\d+)?\\s*(am|pm)\\b"), "")
             .replace(Regex("\\bin (\\d+)\\s*(?:minute|minutes|min|mins|hour|hours|hr|hrs)\\b"), "")
+            .replace(relDaysRegex, "")
             .replace(Regex("\\b(tomorrow|tonight|today|this morning|today morning|this afternoon|this evening|today evening)\\b"), "")
             .replace(Regex("\\b(?:next |on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"), "")
             .replace(Regex("\\s+"), " ")

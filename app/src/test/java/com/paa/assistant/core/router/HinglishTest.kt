@@ -97,4 +97,33 @@ class HinglishTest {
         val r = parser.parse("remind me to call mom tomorrow at 5 pm")
         assertEquals("Call mom", r.taskTitle)
     }
+
+    private fun daysFromNow(ts: Long?): Int {
+        val today = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0) }
+        val d = cal(ts).apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0) }
+        return Math.round((d.timeInMillis - today.timeInMillis) / 86_400_000.0).toInt()
+    }
+
+    @Test fun `days and weeks ahead`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("in 3 days", t("3 din mein"))
+        assertEquals("in 2 weeks", t("2 hafte baad"))
+        assertEquals("next week", t("agle hafte"))
+        assertEquals("next friday", t("agle shukravar"))
+
+        val r = parser.parse("3 din mein fees bharna yaad dilana")
+        val title = r.taskTitle!!.lowercase()
+        assert("fees" in title && "days" !in title && "din" !in title) { title }
+        assertEquals(3, daysFromNow(r.timestamp))
+        assertEquals(9, cal(r.timestamp).get(Calendar.HOUR_OF_DAY))
+
+        val w = parser.parse("remind me to pay rent next week")
+        assertEquals("Pay rent", w.taskTitle)
+        assertEquals(7, daysFromNow(w.timestamp))
+
+        val e = parser.parse("remind me to call dad in 2 days at 6 pm")
+        assertEquals("Call dad", e.taskTitle)
+        assertEquals(2, daysFromNow(e.timestamp))
+        assertEquals(18, cal(e.timestamp).get(Calendar.HOUR_OF_DAY))
+    }
 }
