@@ -35,7 +35,9 @@ SYSTEM = re.compile(r"^(?:[^\w\s]+\s*)?(?:~?\s?.{1,40}\s(?:joined using this gro
                     r"changed (?:the group name|the subject|the group description|this group's (?:icon|settings)|"
                     r"the group icon|their phone number).*|created group\s.*|turned (?:on|off) disappearing messages.*|"
                     r"pinned a message|reacted\s[^\w\s]{1,12}\sto\b.*)|You joined using this group's invite link|You were added|You're now an admin|"
-                    r"Your security code with .{1,40} changed.*|Messages and calls are end-to-end encrypted.*|"
+                    r"Your security code with .{1,40} changed.*|You (?:blocked|unblocked) this (?:contact|business).*|"
+                    r"(?:Messages|Calls)(?: and calls)?(?: to this group| you send to this (?:chat|group))?(?: and calls)?(?: are| is)?"
+                    r"(?: now)? (?:secured with )?end-to-end encrypt.*|"
                     r"Disappearing messages were turned (?:on|off).*|This (?:chat|business) is with a business account.*)$",
                     re.I)
 TOP_ROWS = 3        # a chat first seen after seeding only counts if it is near the top (new messages move it up)

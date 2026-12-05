@@ -145,7 +145,10 @@ class ReaderTest(unittest.TestCase):
                    "Messages and calls are end-to-end encrypted. No one outside of this chat can read them.",
                    "Ana turned on disappearing messages. New messages will disappear after 7 days.",
                    "🔒 Messages and calls are end-to-end encrypted.", "You were added", "Dev pinned a message",
-                   "Ana reacted 😂 to \"kal lab hai\"", "You reacted 👍 to: \"ok\"", "~ Dev reacted ❤️ to a photo"]
+                   "Ana reacted 😂 to \"kal lab hai\"", "You reacted 👍 to: \"ok\"", "~ Dev reacted ❤️ to a photo",
+                   "You blocked this contact. Tap to unblock.", "You unblocked this contact.",
+                   "Messages to this group are now secured with end-to-end encryption. Tap for more info.",
+                   "🔒 Messages you send to this chat and calls are now secured with end-to-end encryption."]
         snaps = [["Team 1:00 pm ~Ana : hi"]] + [[f"Team 1:{i + 1:02d} pm {n}"] for i, n in enumerate(notices)]
         counts, texts = self.run_snaps(snaps + [["Team 2:00 pm ~Ana : lab kal hai"]])
         self.assertEqual([0] * (len(notices) + 1) + [1], counts)
