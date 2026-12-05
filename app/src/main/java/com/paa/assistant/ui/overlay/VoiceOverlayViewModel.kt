@@ -472,7 +472,7 @@ class VoiceOverlayViewModel @Inject constructor(
             when (route) {
                 is ExecutionRoute.LocalExecution -> {
                     Log.i(tag, "Local execution: ${route.result.intent}")
-                    val response = executeLocally(route.result)
+                    val response = com.paa.assistant.core.router.OfflineRules.refusal(route.result) ?: executeLocally(route.result)
                     deliverResponse(response)
                 }
                 is ExecutionRoute.CloudEscalation -> {
@@ -519,7 +519,7 @@ class VoiceOverlayViewModel @Inject constructor(
                     }
                     if (geminiResponse == null || geminiResponse.failed) {
                         val local = localExecutor.interpretWithGemma(input)
-                        deliverResponse(local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline.")
+                        deliverResponse(local?.let { com.paa.assistant.core.router.OfflineRules.refusal(it) ?: executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline.")
                         return@launch
                     }
 

@@ -483,7 +483,8 @@ class MainViewModel @Inject constructor(
             try {
                 when (val route = router.route(trimmed)) {
                     is ExecutionRoute.LocalExecution -> {
-                        val response = executeLocally(route.result)
+                        // rules never move/finish/delete an existing task (RELIABILITY_PLAN §5)
+                        val response = com.paa.assistant.core.router.OfflineRules.refusal(route.result) ?: executeLocally(route.result)
                         _aiResponse.value = response
                     }
                     is ExecutionRoute.CloudEscalation -> {
@@ -518,7 +519,7 @@ class MainViewModel @Inject constructor(
                         }
                         if (geminiResponse == null || geminiResponse.failed) {
                             val local = localExecutor.interpretWithGemma(trimmed)
-                            _aiResponse.value = local?.let { executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline."
+                            _aiResponse.value = local?.let { com.paa.assistant.core.router.OfflineRules.refusal(it) ?: executeLocally(it) } ?: geminiResponse?.spokenText ?: "I can't reach your laptop (check Tailscale is on) and couldn't understand that offline."
                             return@launch
                         }
                         val toolReply = geminiResponse.toolCall?.let { executeGeminiToolCall(it) }
