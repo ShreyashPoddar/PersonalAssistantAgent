@@ -128,6 +128,9 @@ class DebugInjectReceiver : BroadcastReceiver() {
                         .put("tasks", rows("SELECT id,title,status,priority,dueTimestamp,tags,sourceApp,sourceMessage,aiReason,createdAt,updatedAt FROM tasks WHERE createdAt > $since ORDER BY createdAt"))
                         .put("chat", rows("SELECT chatKey,line,createdAt,pending,isGroup FROM chat_history ORDER BY createdAt"))
                         .put("log", org.json.JSONArray(DetectionLog.json()))
+                        .put("txns", rows("SELECT * FROM transactions WHERE at > $since ORDER BY at"))
+                        .put("ledger", rows("SELECT * FROM ledger"))
+                        .put("facts", rows("SELECT * FROM memory_facts"))
                     java.io.File(context.filesDir, "dumpall_debug.json").writeText(out.toString())
                 } finally { pending.finish() }
             }
