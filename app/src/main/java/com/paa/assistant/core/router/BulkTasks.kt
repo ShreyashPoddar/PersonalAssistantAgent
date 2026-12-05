@@ -29,6 +29,12 @@ data class BulkTasks(val delete: Boolean, val chatOnly: Boolean) {
             return BulkTasks(delete = delete, chatOnly = CHAT.containsMatchIn(s))
         }
 
-        fun isYes(input: String) = YES.containsMatchIn(input.lowercase().trim())
+        // "ok wait, no", "haan nahi", "yes but don't" must not confirm a delete-all or an order
+        private val NO = Regex("\\b(no|nope|nah|not|don'?t|dont|nahi|nahin|nhi|mat|cancel|stop|wait|ruk|ruko|leave it|rehne do)\\b")
+
+        fun isYes(input: String): Boolean {
+            val s = input.lowercase().trim()
+            return YES.containsMatchIn(s) && !NO.containsMatchIn(s)
+        }
     }
 }

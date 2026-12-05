@@ -26,6 +26,10 @@ class BulkTasksTest {
         assertTrue(BulkTasks.isYes("Yes"))
         assertTrue(BulkTasks.isYes("haan kar do"))
         assertFalse(BulkTasks.isYes("no"))
+        listOf("ok wait no", "haan nahi", "yes but don't", "ok cancel it", "ha mat karo", "okay stop").forEach {
+            assertFalse(it, BulkTasks.isYes(it))
+        }
+        assertTrue(BulkTasks.isYes("okay do it"))
         assertNull(BulkTasks(delete = true, chatOnly = false).question(0))
         assertEquals("Deleted 3 pending tasks.", BulkTasks(delete = true, chatOnly = false).done(3))
     }
