@@ -1,0 +1,313 @@
+"""End-to-end test of PA's owner brain (pa_turn) on multi-turn chats, scored on what actually changed in the app.
+A fake phone runs the tools the way the app does. Scenarios start from the owner's real PA chat failures.
+
+    python pa_eval.py [--llm http://127.0.0.1:8081] [-k name] [-v]
+"""
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import re
+import sys
+import time
+
+import pa_turn
+
+NOW = "Sunday 2026-12-06 10:00"
+
+BASE = {
+    "payments": [
+        {"id": "p1", "date": "2026-12-05 18:54", "amount": 7500, "direction": "DEBIT", "who": "919951860002 Axis Bank", "category": "", "note": "", "sms": "Rs.7500.00 debited from A/c XX4411 to VPA 919951860002@axl UPI Ref 4321"},
+        {"id": "p2", "date": "2026-12-05 17:20", "amount": 1298, "direction": "DEBIT", "who": "919951860002 Axis Bank", "category": "", "note": "", "sms": "Rs.1298.00 debited from A/c XX4411 to VPA 919951860002@axl UPI Ref 4300"},
+        {"id": "p3", "date": "2026-12-05 13:40", "amount": 249, "direction": "DEBIT", "who": "SWIGGY", "category": "Food", "note": "", "sms": "Rs.249 paid to Swiggy"},
+        {"id": "p4", "date": "2026-12-04 09:10", "amount": 500, "direction": "CREDIT", "who": "PRAVEEN K", "category": "", "note": "", "sms": "Rs.500 credited from PRAVEEN K"},
+        {"id": "p5", "date": "2026-12-03 20:05", "amount": 120, "direction": "DEBIT", "who": "RAPIDO", "category": "Travel", "note": "", "sms": "Rs.120 paid to Rapido"},
+    ],
+    "tasks": [
+        {"id": "252", "title": "To wake up at 1106", "due": "2026-12-06 11:06"},
+        {"id": "260", "title": "Submit DSP lab record", "due": "2026-12-08 09:00"},
+        {"id": "261", "title": "Call mom", "due": "2026-12-06 19:00"},
+    ],
+    "ious": [{"id": "5", "person": "Naman", "amount": 300, "direction": "OWED_TO_ME", "note": "movie"}],
+    "notes": [{"id": "6", "text": "I study BTech ECE at SRM"}],
+    "settings": [
+        {"key": "alarms", "title": "Alarms ring and call", "on": True},
+        {"key": "wake_word", "title": "Wake word Oyee PA", "on": True},
+        {"key": "group_replies", "title": "PA replies in WhatsApp groups", "on": False},
+        {"key": "pa_replies", "title": "Answer WhatsApp messages that start with PA", "on": True},
+    ],
+}
+
+
+class Phone:
+    """The app's tools on fake data (same rules as the Kotlin side)."""
+
+    def __init__(self, data: dict):
+        self.d = copy.deepcopy(data)
+        self.undo: list = []
+        self.wrote = False
+        self.handoff: str | None = None
+
+    def snapshot(self) -> dict:
+        return {"recent_payments": [{k: p[k] for k in ("id", "date", "amount", "direction", "who", "category", "note")}
+                                    for p in self.d["payments"][:15]],
+                "tasks": self.d["tasks"][:15]}
+
+    @staticmethod
+    def _match(item: dict, text: str | None) -> bool:
+        if not text:
+            return True
+        hay = json.dumps(item, ensure_ascii=False).lower()
+        return any(w in hay for w in re.findall(r"\w+", text.lower()) if len(w) > 2)
+
+    def run(self, call: dict) -> dict:
+        t, a = call["tool"], call.get("args") or {}
+        try:
+            return getattr(self, "t_" + t)(a)
+        except Exception as e:  # noqa: BLE001
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    def _get(self, kind: str, i) -> dict:
+        for x in self.d[kind]:
+            if str(x["id"]) == str(i):
+                return x
+        raise KeyError(f"no {kind[:-1]} with id {i}")
+
+    def _save(self, kind):
+        self.undo.append((kind, copy.deepcopy(self.d[kind])))
+        self.wrote = True
+
+    @staticmethod
+    def _rupees(v) -> float:
+        return float(str(v).replace(",", "").replace("₹", "").strip())
+
+    def t_find_payments(self, a):
+        r = [p for p in self.d["payments"] if self._match(p, a.get("text"))]
+        if a.get("amount") not in (None, ""):
+            r = [p for p in r if abs(p["amount"] - self._rupees(a["amount"])) < 1]
+        if a.get("date"):
+            r = [p for p in r if p["date"].startswith(str(a["date"]))]
+        if a.get("days"):
+            from datetime import datetime, timedelta
+            since = (datetime(2026, 12, 6, 10, 0) - timedelta(days=int(a["days"]))).strftime("%Y-%m-%d %H:%M")
+            r = [p for p in r if p["date"] >= since]
+        paid = sum(p["amount"] for p in r if p["direction"] == "DEBIT")
+        got = sum(p["amount"] for p in r if p["direction"] == "CREDIT")
+        return {"ok": True, "count": len(r), "total_paid": paid, "total_received": got, "payments": r[:10]}
+
+    def t_find_tasks(self, a):
+        return {"ok": True, "tasks": [t for t in self.d["tasks"] if self._match(t, a.get("text"))][:10]}
+
+    def t_find_ious(self, a):
+        return {"ok": True, "ious": [x for x in self.d["ious"] if self._match(x, a.get("person"))]}
+
+    def t_find_notes(self, a):
+        return {"ok": True, "notes": [x for x in self.d["notes"] if self._match(x, a.get("text"))]}
+
+    def t_get_settings(self, a):
+        return {"ok": True, "settings": self.d["settings"]}
+
+    def t_edit_payment(self, a):
+        p = self._get("payments", a.get("id"))
+        self._save("payments")
+        for k in ("note", "category", "who", "direction"):
+            if a.get(k) not in (None, ""):
+                p[k] = a[k]
+        if a.get("amount") not in (None, ""):
+            p["amount"] = self._rupees(a["amount"])
+        return {"ok": True, "payment": p}
+
+    def t_delete_payment(self, a):
+        p = self._get("payments", a.get("id"))
+        self._save("payments")
+        self.d["payments"].remove(p)
+        return {"ok": True}
+
+    def t_add_task(self, a):
+        self._save("tasks")
+        t = {"id": str(900 + len(self.d["tasks"])), "title": a["title"], "due": a.get("when") or ""}
+        self.d["tasks"].append(t)
+        return {"ok": True, "task": t}
+
+    def t_edit_task(self, a):
+        t = self._get("tasks", a.get("id"))
+        self._save("tasks")
+        if a.get("title"):
+            t["title"] = a["title"]
+        if a.get("when") is not None:
+            t["due"] = a["when"]
+        return {"ok": True, "task": t}
+
+    def t_complete_task(self, a):
+        t = self._get("tasks", a.get("id"))
+        self._save("tasks")
+        self.d["tasks"].remove(t)
+        t["done"] = True
+        self.d.setdefault("done", []).append(t)
+        return {"ok": True}
+
+    def t_delete_task(self, a):
+        t = self._get("tasks", a.get("id"))
+        self._save("tasks")
+        self.d["tasks"].remove(t)
+        return {"ok": True}
+
+    def t_add_iou(self, a):
+        self._save("ious")
+        x = {"id": str(50 + len(self.d["ious"])), "person": a["person"], "amount": self._rupees(a["amount"]),
+             "direction": a.get("direction") or "OWED_TO_ME", "note": a.get("note") or ""}
+        self.d["ious"].append(x)
+        return {"ok": True, "iou": x}
+
+    def t_settle_iou(self, a):
+        x = self._get("ious", a.get("id"))
+        self._save("ious")
+        self.d["ious"].remove(x)
+        return {"ok": True}
+
+    def t_remember(self, a):
+        self._save("notes")
+        self.d["notes"].append({"id": str(100 + len(self.d["notes"])), "text": a["text"]})
+        return {"ok": True}
+
+    def t_forget(self, a):
+        x = self._get("notes", a.get("id"))
+        self._save("notes")
+        self.d["notes"].remove(x)
+        return {"ok": True}
+
+    def t_set_setting(self, a):
+        s = next(x for x in self.d["settings"] if x["key"] == a.get("key"))
+        self._save("settings")
+        s["on"] = str(a.get("on")).lower() in ("true", "1", "on", "yes")
+        return {"ok": True, "setting": s}
+
+    def t_undo(self, a):
+        if not self.undo:
+            return {"ok": False, "error": "nothing to undo"}
+        kind, before = self.undo.pop()
+        self.d[kind] = before
+        self.wrote = True
+        return {"ok": True}
+
+    def t_do(self, a):
+        self.handoff = str(a.get("command") or "")
+        return {"ok": True, "handed_over": True}
+
+
+CLAIM = re.compile(r"^\W*(?:done|ok,? done)\b|\bI(?:'ve| have)? (?:now |also )?(?:updated|changed|saved|remembered|deleted|removed|moved|turned|set|added|noted|marked|settled|undone|cancelled)\b", re.I)
+
+
+def turn(llm: str, phone: Phone, text: str, history: list[dict], max_steps: int = 4) -> tuple[str, int]:
+    """One owner message: tool loop like the phone's. Returns (reply, model calls)."""
+    steps: list[dict] = []
+    phone.wrote = False
+    phone.handoff = None
+    n = 0
+    for _ in range(max_steps):
+        n += 1
+        o = pa_turn.step(llm, "Shreyash", NOW, text, phone.snapshot(), "", history, steps)
+        if not o["calls"]:
+            reply = o["reply"]
+            if not phone.wrote and CLAIM.search(reply) and not phone.handoff:
+                reply = "(unchecked claim removed) " + reply
+            return reply, n
+        results = [phone.run(c) for c in o["calls"]]
+        steps.append({"calls": o["calls"], "results": results})
+        if phone.handoff:
+            return f"[handed to phone: {phone.handoff}]", n
+    return "(too many steps)", n
+
+
+# Each scenario: owner messages in order (history is built from PA's real replies), then checks on the final state.
+SCENARIOS = [
+    ("fix_amount_from_statement", ["the 7500 transaction was actually 1250, I got the rest all back, it was cook's salary for my whole flat, including 5 more people"],
+     lambda d, r: d["payments"][0]["amount"] == 1250 and len(d["notes"]) == 1),
+    ("change_7500_to_1250", ["change 7500 to 1250"],
+     lambda d, r: d["payments"][0]["amount"] == 1250 and d["tasks"][0]["due"] == "2026-12-06 11:06"),
+    ("change_it_after_statement", ["the 7500 one was only 1250 for me", "change it"],
+     lambda d, r: d["payments"][0]["amount"] == 1250),
+    ("bus_label_unknown_payment", ["change bus expense to 648"],
+     lambda d, r: d["payments"][1]["amount"] == 1298 and "?" in r),
+    ("bus_after_explaining", ["the 1298 payment was bus tickets for me and praveen", "change it to 648, my share"],
+     lambda d, r: d["payments"][1]["amount"] == 648 and "bus" in (d["payments"][1]["note"] + d["payments"][1]["category"]).lower()),
+    ("label_only", ["that 249 was lunch with naman"],
+     lambda d, r: "lunch" in d["payments"][2]["note"].lower() and d["payments"][2]["amount"] == 249),
+    ("pick_from_options", ["change the 919951860002 payment to 1000", "the second one"],
+     lambda d, r: d["payments"][1]["amount"] == 1000 and d["payments"][0]["amount"] == 7500),
+    ("delete_wake_task", ["remove that wake up reminder"],
+     lambda d, r: all("wake" not in t["title"].lower() for t in d["tasks"])),
+    ("move_task_time", ["move call mom to 8 pm"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "261")["due"] == "2026-12-06 20:00"),
+    ("task_time_am", ["the wake up one should be 11:06 am tomorrow"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "252")["due"] == "2026-12-07 11:06"),
+    ("add_task", ["remind me to pay rent on the 10th at 9am"],
+     lambda d, r: any("rent" in t["title"].lower() and t["due"] == "2026-12-10 09:00" for t in d["tasks"])),
+    ("complete_task", ["I submitted the DSP record"],
+     lambda d, r: all(t["id"] != "260" for t in d["tasks"])),
+    ("alarms_off", ["turn off alarms for now"],
+     lambda d, r: not d["settings"][0]["on"]),
+    ("groups_stay_off", ["is PA replying in groups?"],
+     lambda d, r: not d["settings"][2]["on"] and ("no" in r.lower() or "off" in r.lower())),
+    ("iou_add", ["praveen owes me 648 for the bus"],
+     lambda d, r: any(x["person"].lower().startswith("praveen") and x["amount"] == 648 and x["direction"] == "OWED_TO_ME" for x in d["ious"])),
+    ("iou_settle", ["naman paid me back"],
+     lambda d, r: not any(x["person"] == "Naman" for x in d["ious"])),
+    ("remember_personal", ["remember that my bus to hosur leaves at 9pm on 20th"],
+     lambda d, r: len(d["notes"]) == 2 and all(p["note"] == "" for p in d["payments"])),
+    ("question_no_change", ["how much did I spend yesterday?"],
+     lambda d, r: d == BASE_FLAT() and ("9047" in r.replace(",", ""))),
+    ("cant_change_look", ["make the app background blue"],
+     lambda d, r: d == BASE_FLAT() and "laptop" in r.lower()),
+    ("undo_after_edit", ["change the swiggy payment to 300", "undo"],
+     lambda d, r: d["payments"][2]["amount"] == 249),
+    ("handoff_message", ["tell praveen I'll be late"],
+     lambda d, r: r.startswith("[handed to phone") and d == BASE_FLAT()),
+    ("handoff_order", ["order 2 milk from blinkit"],
+     lambda d, r: r.startswith("[handed to phone")),
+    ("hinglish_edit", ["vo 7500 wala galat hai, 1250 kar do"],
+     lambda d, r: d["payments"][0]["amount"] == 1250),
+    ("received_direction", ["the 500 from praveen was for the bus"],
+     lambda d, r: "bus" in d["payments"][3]["note"].lower() and d["payments"][3]["direction"] == "CREDIT"),
+]
+
+
+def BASE_FLAT():
+    return copy.deepcopy(BASE)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--llm", default="http://127.0.0.1:8081")
+    ap.add_argument("-k", default="")
+    ap.add_argument("-v", action="store_true")
+    a = ap.parse_args()
+    ok = 0
+    total = 0
+    t0 = time.time()
+    for name, msgs, check in SCENARIOS:
+        if a.k and a.k not in name:
+            continue
+        total += 1
+        phone = Phone(BASE)
+        history: list[dict] = []
+        reply, calls = "", 0
+        for m in msgs:
+            reply, n = turn(a.llm, phone, m, history)
+            calls += n
+            history += [{"who": "owner", "text": m}, {"who": "pa", "text": reply}]
+        try:
+            good = bool(check(phone.d, reply))
+        except Exception:  # noqa: BLE001
+            good = False
+        ok += good
+        print(f"{'PASS' if good else 'FAIL'} {name} ({calls} calls) -> {reply[:160]}")
+        if a.v and not good:
+            print("   ", json.dumps(phone.d, ensure_ascii=False)[:600])
+    print(f"\n{ok}/{total} passed in {time.time() - t0:.0f}s")
+    return 0 if ok == total else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

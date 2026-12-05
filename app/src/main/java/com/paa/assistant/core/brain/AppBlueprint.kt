@@ -102,7 +102,7 @@ object AppBlueprint {
 
     private fun time(s: String?): Long? = s?.trim()?.takeIf { it.isNotEmpty() }?.let { runCatching { ymdHm.parse(it)?.time }.getOrNull() }
 
-    private val REFUSED = listOf("couldn't", "can't", "that ", "there's", "direction")
+    val REFUSED = listOf("couldn't", "can't", "that ", "there's", "direction")
 
     private val undo = ArrayList<suspend () -> Unit>()
     private var undoAt = 0L
@@ -117,7 +117,7 @@ object AppBlueprint {
                 line?.let { done += it }
             }
         }
-        if (batch.isNotEmpty()) synchronized(undo) { undo.clear(); undo.addAll(batch.asReversed()); undoAt = System.currentTimeMillis() }
+        saveUndo(batch)
         return done
     }
 
@@ -135,6 +135,11 @@ object AppBlueprint {
         return FIELDS.filter { o.has(it) && o.optString(it).isNotBlank() }.map { f ->
             JSONObject().put("op", "set").put("kind", o.optString("kind")).put("id", o.optString("id")).put("field", f).put("value", o.optString(f))
         }
+    }
+
+    /** The last batch of changes, so "undo" can put them back. */
+    fun saveUndo(batch: List<suspend () -> Unit>) {
+        if (batch.isNotEmpty()) synchronized(undo) { undo.clear(); undo.addAll(batch.asReversed()); undoAt = System.currentTimeMillis() }
     }
 
     fun isUndo(text: String) = Regex("^\\W*(undo|undo (it|that|this|the last change)|revert( it| that)?|wapas kar\\w*|pehle jaisa kar\\w*)\\W*$",
@@ -162,7 +167,7 @@ object AppBlueprint {
         return if (ok == steps.size) "Undone: put back the last change${if (ok > 1) "s ($ok)" else ""}." else "Undid $ok of ${steps.size} changes."
     }
 
-    private suspend fun one(ctx: Context, repo: TaskRepository, money: MoneyDao, o: JSONObject, batch: MutableList<suspend () -> Unit>): String? {
+    suspend fun one(ctx: Context, repo: TaskRepository, money: MoneyDao, o: JSONObject, batch: MutableList<suspend () -> Unit>): String? {
         fun s(k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }
         val op = s("op"); val kind = s("kind"); val id = s("id"); val field = s("field"); val value = s("value")
         when (kind) {

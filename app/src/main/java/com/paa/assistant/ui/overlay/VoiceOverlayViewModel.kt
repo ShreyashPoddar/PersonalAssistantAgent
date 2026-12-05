@@ -308,18 +308,24 @@ class VoiceOverlayViewModel @Inject constructor(
         if (!localOnly && !skipBrain && !com.paa.assistant.core.shop.Shopper.hasPending() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(input)) {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             viewModelScope.launch {
-                // only the owner (typed, or voice-verified) may change the app by asking
+                // only the owner (typed, voice-verified, or voice lock off) gets PA's one brain with write tools
                 val owner = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified ||
                     !com.paa.assistant.core.audio.VoicePrint.isOn(repository.context)
-                val B = com.paa.assistant.core.brain.AppBlueprint
-                val edit = owner && B.looksLikeEdit(input)
-                val act = if (edit) null else com.paa.assistant.core.router.CommandBrain.ask(repository.context, input)
-                var handled = act != null && runBrain(act, input)
-                if (!handled && owner && (edit || act != null)) {
-                    B.handle(repository.context, repository, moneyDao, input, synchronized(turns) { turns.toList() })
-                        ?.let { deliverResponse(it); handled = true }
+                val out = if (!owner) null else runCatching { com.paa.assistant.core.brain.PaAgent.turn(repository.context, repository,
+                    moneyDao, input, synchronized(turns) { turns.toList() }) }.getOrNull()
+                when (out) {
+                    is com.paa.assistant.core.brain.PaAgent.Out.Reply -> deliverResponse(out.text)
+                    is com.paa.assistant.core.brain.PaAgent.Out.Handoff -> {
+                        val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, out.command)
+                        val handled = act != null && runBrain(act, out.command)
+                        if (!handled) processCommand(out.command, localOnly, spoken, skipBrain = true)
+                    }
+                    null -> {
+                        val act = if (owner) null else com.paa.assistant.core.router.CommandBrain.ask(repository.context, input)
+                        val handled = act != null && runBrain(act, input)
+                        if (!handled) processCommand(input, localOnly, spoken, skipBrain = true)
+                    }
                 }
-                if (!handled) processCommand(input, localOnly, spoken, skipBrain = true)
             }
             return
         }

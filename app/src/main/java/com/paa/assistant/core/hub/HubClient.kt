@@ -162,6 +162,13 @@ class HubClient(private val pairing: HubPairing) {
             readTimeoutMs = 45_000).getString("reply")
     }
 
+    /** PA's owner brain, one step: chat so far + tool results so far → {calls, reply} (laptop AI only). */
+    suspend fun paTurn(owner: String, now: String, text: String, snapshot: JSONObject, about: String, history: org.json.JSONArray,
+                       steps: org.json.JSONArray): Result<JSONObject> = runCatching {
+        call("/pa/turn", JSONObject().put("owner", owner).put("now", now).put("text", text).put("snapshot", snapshot)
+            .put("about", about).put("history", history).put("steps", steps), readTimeoutMs = 60_000)
+    }
+
     /** PA edits the owner's app: blueprint + chat so far → {reply, ops} (laptop AI only). */
     suspend fun appDo(owner: String, text: String, now: String, blueprint: JSONObject, about: String, history: org.json.JSONArray): Result<JSONObject> = runCatching {
         call("/app_do", JSONObject().put("owner", owner).put("text", text).put("now", now).put("blueprint", blueprint)

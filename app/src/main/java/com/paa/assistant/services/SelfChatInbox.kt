@@ -54,13 +54,26 @@ class SelfChatInbox @Inject constructor(
         DetectionLog.add("whatsapp", "Message yourself", "📨 message for PAA")
         val t0 = System.currentTimeMillis()
         val respondIn = respond
+        val asked = t
         @Suppress("NAME_SHADOWING") val respond: (String) -> Unit = { r ->
             DetectionLog.add("system", "Message yourself", "answered in ${(System.currentTimeMillis() - t0) / 100 / 10.0} s")
             respondIn(r)
             // the app's PA chat shows "Message yourself" exchanges too (one conversation with PA)
             spec.launch {
-                com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = true, text = t)
+                com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = true, text = asked)
                 com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = false, text = r)
+            }
+        }
+        // PA's one brain first (same as the app's PA chat: tools on the phone's data, this conversation as context).
+        // Messages / calls / shopping come back as a plain command and go through the checks below.
+        if (!looksForwarded(t)) {
+            val out = runCatching { com.paa.assistant.core.brain.PaAgent.turn(ctx, repository,
+                com.paa.assistant.data.db.AppDatabase.getInstance(ctx).moneyDao(), t,
+                com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)) }.getOrNull()
+            when (out) {
+                is com.paa.assistant.core.brain.PaAgent.Out.Reply -> { respond(out.text); return }
+                is com.paa.assistant.core.brain.PaAgent.Out.Handoff -> t = out.command
+                null -> {}
             }
         }
         // Not a forwarded message: start PA's chat answer now, alongside the command check (the laptop runs both at

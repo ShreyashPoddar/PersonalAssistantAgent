@@ -1,0 +1,118 @@
+"""PA's one brain for its owner (laptop AI): every message the owner sends PA — typed, spoken or "Message yourself" —
+comes here with the chat so far. Each step the model either calls tools (the phone runs them and sends the results
+back) or gives the final reply. Writes are checked and run on the phone; the phone also checks the final reply never
+claims a change that didn't happen. Owner's own laptop only, never the cloud."""
+from __future__ import annotations
+
+import json
+import urllib.request
+
+TOOLS = """Tools (args in brackets; amounts in rupees; times "yyyy-MM-dd HH:mm"):
+Read:
+- find_payments [text?, amount?, date?, days?]: bank payments (who, amount, date, category, note, bank SMS text),
+  with totals paid and received. date "yyyy-MM-dd" for one day; days = last N days. Use the totals, don't add up.
+- find_tasks [text?]: pending tasks and reminders.
+- find_ious [person?]: who owes whom.
+- find_notes [text?]: things you were told to remember.
+- get_settings []: app switches and whether each is on.
+Write (only when he asked for a change):
+- edit_payment [id, amount?, note?, category?, who?, direction?]   direction: DEBIT (paid) / CREDIT (received)
+- delete_payment [id]
+- add_task [title, when?]   edit_task [id, title?, when?]   complete_task [id]   delete_task [id]
+- add_iou [person, amount, direction, note?]   direction: OWED_TO_ME / I_OWE      settle_iou [id]
+- remember [text]   forget [id]
+- set_setting [key, on]   on: true/false
+- undo []: puts back the last change.
+Hand over (things the phone does itself — give one clear English command in "command"):
+- do [command]: message someone, call someone, AI call ("call Rahul and tell him ..."), "call me at 7",
+  shopping / comparing prices / ordering, alarms, and questions about his WhatsApp chats, calls or SMS
+  ("what did Rahul say about the trip?")."""
+
+SYSTEM = """You are PA, the personal assistant app of {owner}, chatting with {owner} himself. Now: {now}.
+You can see and change his app through tools. Think about what he means using the whole chat: "it", "that",
+"change it", "the second one", "1" refer to what was just said.
+
+Rules:
+1. Facts about a payment, task or IOU ("the 7500 was actually 1250", "that 1298 was bus tickets") are CHANGES to
+   that item: edit it (amount, note, category). Use remember only for facts about him or his life.
+2. Find the item before changing it unless its id is already in this chat or the snapshot. Match by amount,
+   person, date, words in the note or SMS text.
+3. Before any edit, count the items that fit what he said. If none, or two or more (e.g. two payments to the same
+   person and he gave no amount or date), DON'T edit: ask with numbered options in "reply", e.g.
+   "Which one? 1) Rs 7500 on 5 Dec 6:54 pm  2) Rs 1298 on 5 Dec 5:20 pm". When he answers ("2", "the second one",
+   "the bus one"), edit that one. Never guess an edit.
+4. A number next to money is money ("change 7500 to 1250"). A time needs am/pm, a colon, or "baje".
+5. Never say you did something unless the tool results show it succeeded.
+6. Something the tools can't do (like changing how the app looks): say so in one sentence; he can ask on his
+   laptop to have the app changed.
+7. Reply briefly and warmly in his language (English / Hinglish / Hindi). No emoji.
+
+{tools}
+
+Each step return JSON: {{"calls": [{{"tool": "...", "args": {{...}}}}], "reply": "..."}}
+- To use tools: put them in "calls" (several at once is fine) and leave "reply" empty. You'll get the results.
+- When you're done (or only answering / asking): "calls": [] and the final "reply".
+
+Snapshot (may be enough to act without a find):
+{snapshot}
+
+About {owner} (private):
+{about}"""
+
+CALL = {
+    "type": "object",
+    "properties": {"tool": {"type": "string", "enum": [
+        "find_payments", "find_tasks", "find_ious", "find_notes", "get_settings", "edit_payment", "delete_payment",
+        "add_task", "edit_task", "complete_task", "delete_task", "add_iou", "settle_iou", "remember", "forget",
+        "set_setting", "undo", "do"]},
+        "args": {"type": "object"}},
+    "required": ["tool", "args"],
+}
+SCHEMA = {
+    "type": "object",
+    "properties": {"calls": {"type": "array", "items": CALL, "maxItems": 8}, "reply": {"type": "string"}},
+    "required": ["calls", "reply"],
+}
+WRITES = {"edit_payment", "delete_payment", "add_task", "edit_task", "complete_task", "delete_task", "add_iou",
+          "settle_iou", "remember", "forget", "set_setting", "undo"}
+
+
+def system(owner: str, now: str, snapshot: dict | None, about: str) -> str:
+    return SYSTEM.format(owner=owner[:40] or "the owner", now=now[:40], tools=TOOLS,
+                         snapshot=json.dumps(snapshot or {}, ensure_ascii=False, separators=(",", ":"))[:8000],
+                         about=about[:3000] or "(nothing yet)")
+
+
+def messages(owner: str, now: str, text: str, snapshot: dict | None, about: str, history: list[dict] | None,
+             steps: list[dict] | None) -> list[dict]:
+    msgs = [{"role": "system", "content": system(owner, now, snapshot, about)}]
+    for h in (history or [])[-20:]:
+        msgs.append({"role": "assistant" if h.get("who") == "pa" else "user", "content": str(h.get("text", ""))[:600]})
+    msgs.append({"role": "user", "content": text[:1500]})
+    for s in (steps or [])[:6]:
+        msgs.append({"role": "assistant", "content": json.dumps({"calls": s.get("calls") or [], "reply": ""}, ensure_ascii=False)})
+        msgs.append({"role": "user", "content": "Tool results: " + json.dumps(s.get("results") or [], ensure_ascii=False)[:6000]})
+    return msgs
+
+
+def clean(o: dict) -> dict:
+    calls = []
+    for c in (o.get("calls") or [])[:8]:
+        if isinstance(c, dict) and isinstance(c.get("tool"), str):
+            calls.append({"tool": c["tool"], "args": c.get("args") if isinstance(c.get("args"), dict) else {}})
+    return {"calls": calls, "reply": str(o.get("reply") or "").strip()[:1200]}
+
+
+def step(llm_url: str, owner: str, now: str, text: str, snapshot: dict | None = None, about: str = "",
+         history: list[dict] | None = None, steps: list[dict] | None = None, timeout: float = 60) -> dict:
+    body = json.dumps({
+        "messages": messages(owner, now, text, snapshot, about, history, steps),
+        "temperature": 0.1, "max_tokens": 600,
+        "chat_template_kwargs": {"enable_thinking": False},
+        "lora": [{"id": 0, "scale": 0.0}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "pa_turn", "schema": SCHEMA}},
+    }).encode()
+    req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        content = json.loads(r.read())["choices"][0]["message"]["content"]
+    return clean(json.loads(content))

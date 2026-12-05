@@ -43,3 +43,12 @@ class AppBlueprintTest {
             assertEquals(say, AppBlueprint.honest(say))
     }
 }
+
+class PaAgentClaimTest {
+    @Test fun claims() {
+        assertTrue(PaAgent.claimsChange("Done, I've updated that payment to 1250."))
+        assertTrue(PaAgent.claimsChange("I have removed the reminder."))
+        assertFalse(PaAgent.claimsChange("I can't change how the app looks; ask on your laptop to have the app changed."))
+        assertFalse(PaAgent.claimsChange("Which one? 1) Rs 7500  2) Rs 1298"))
+    }
+}

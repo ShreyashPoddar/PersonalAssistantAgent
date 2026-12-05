@@ -18,6 +18,22 @@ class DebugInjectReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // --el deltask <id>: delete one task the owner asked to remove (stops its ring, cancels its alarm)
         // --es sql "<UPDATE/DELETE …>": one owner-approved data fix on the encrypted DB
+        // --es patext "<question>": PA's one brain on this phone's data, reply to logcat (PAA_Debug). Read-only questions
+        // only when testing on the owner's phone: edits would really run.
+        intent.getStringExtra("patext")?.let { q ->
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val db = com.paa.assistant.data.db.AppDatabase.getInstance(context)
+                    val t0 = System.currentTimeMillis()
+                    val out = com.paa.assistant.core.brain.PaAgent.turn(context, repository, db.moneyDao(), q, emptyList())
+                    android.util.Log.i("PAA_Debug", "pa ${(System.currentTimeMillis() - t0)} ms: $out")
+                } catch (e: Exception) {
+                    android.util.Log.e("PAA_Debug", "pa failed: ${e.javaClass.simpleName}: ${e.message}")
+                } finally { pending.finish() }
+            }
+            return
+        }
         if (intent.hasExtra("deltask") || intent.hasExtra("sql")) {
             val pending = goAsync()
             CoroutineScope(Dispatchers.IO).launch {

@@ -413,22 +413,24 @@ class MainViewModel @Inject constructor(
             viewModelScope.launch { repository.memoryCommand(trimmed)?.let { _aiResponse.value = it } }
             return
         }
-        // The command brain (laptop model) reads it first. Edits ("change 7500 to 1250", "turn off alarms", "undo") and
-        // whatever the brain can't run go to PA with the app's blueprint and this chat; the phone's rules only when the
-        // laptop is away (owner 2026-12-05: rules misread "change 7500 to 1250" as a task time)
+        // PA's one brain (laptop AI, tools on this phone's data, the PA chat as context) reads everything first.
+        // Messages, calls, shopping, alarms and phone search come back as a plain command for the handlers below.
+        // The phone's rules run only when the laptop is away (owner 2026-12-05: rules misread "change 7500 to 1250").
         if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(trimmed)) {
             viewModelScope.launch {
                 _isProcessing.value = true
-                val B = com.paa.assistant.core.brain.AppBlueprint
-                val edit = B.looksLikeEdit(trimmed)
-                val act = if (edit) null else com.paa.assistant.core.router.CommandBrain.ask(repository.context, trimmed)
-                var handled = act != null && runBrain(act, trimmed)
-                if (!handled && (edit || act != null)) {
-                    B.handle(repository.context, repository, moneyDao, trimmed,
-                        com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory))?.let { _aiResponse.value = it; handled = true }
+                val out = runCatching { com.paa.assistant.core.brain.PaAgent.turn(repository.context, repository, moneyDao, trimmed,
+                    com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)) }.getOrNull()
+                when (out) {
+                    is com.paa.assistant.core.brain.PaAgent.Out.Reply -> { _isProcessing.value = false; _aiResponse.value = out.text }
+                    is com.paa.assistant.core.brain.PaAgent.Out.Handoff -> {
+                        val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, out.command)
+                        val handled = act != null && runBrain(act, out.command)
+                        _isProcessing.value = false
+                        if (!handled) processCommand(out.command, skipBrain = true)
+                    }
+                    null -> { _isProcessing.value = false; processCommand(trimmed, skipBrain = true) }
                 }
-                _isProcessing.value = false
-                if (!handled) processCommand(trimmed, skipBrain = true)
             }
             return
         }

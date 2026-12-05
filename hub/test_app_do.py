@@ -37,3 +37,12 @@ def test_reply_may_not_claim_a_change_without_ops():
         assert app_do.clean({"ops": [], "reply": say})["reply"] == say, say
     o = app_do.clean({"ops": [{"op": "set", "kind": "txn", "id": "a"}], "reply": "Done, updated."})
     assert o["reply"] == "Done, updated."
+
+
+def test_pa_turn_clean():
+    import pa_turn
+    o = pa_turn.clean({"calls": [{"tool": "find_payments", "args": {"amount": "7500"}}, {"args": {}}, {"tool": "x", "args": 3}], "reply": " "})
+    assert o == {"calls": [{"tool": "find_payments", "args": {"amount": "7500"}}, {"tool": "x", "args": {}}], "reply": ""}
+    m = pa_turn.messages("S", "now", "change it", {}, "", [{"who": "pa", "text": "hi"}],
+                         [{"calls": [{"tool": "find_tasks", "args": {}}], "results": [{"ok": True}]}])
+    assert [x["role"] for x in m] == ["system", "assistant", "user", "assistant", "user"]
