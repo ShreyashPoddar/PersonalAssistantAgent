@@ -33,4 +33,13 @@ class AppBlueprintTest {
         assertEquals("1250", e[0].getString("value"))
         assertEquals(1, AppBlueprint.expand(JSONObject("""{"op":"set","kind":"txn","id":"a","field":"note","value":"x"}""")).size)
     }
+
+    @Test fun replyWithoutEditsNeverClaimsAChange() {
+        for (say in listOf("Done!", "I've updated the bus payment to 648.", "I have moved it to 11:06", "Got it, I'll remember that.",
+                "The task has been deleted.", "Okay, done.", "Your alarm is now set for 7.", "I’ve noted it."))
+            assertEquals(say, AppBlueprint.NOT_DONE, AppBlueprint.honest(say))
+        for (say in listOf("Which payment do you mean? 1) 1298 on 5 Dec  2) 648 on 4 Dec", "You spent 2,340 on food this week.",
+                "Should I set it for 7 am?", "Nothing is due today."))
+            assertEquals(say, AppBlueprint.honest(say))
+    }
 }

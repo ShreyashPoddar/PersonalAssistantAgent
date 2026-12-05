@@ -140,6 +140,19 @@ object AppBlueprint {
     fun isUndo(text: String) = Regex("^\\W*(undo|undo (it|that|this|the last change)|revert( it| that)?|wapas kar\\w*|pehle jaisa kar\\w*)\\W*$",
         RegexOption.IGNORE_CASE).matches(text.trim())
 
+    /** "Done", "I've updated it", "I'll remember that" with no edit behind it (RELIABILITY_PLAN 2); same as hub app_do.CLAIM. */
+    private const val EDITS = "updated|changed|saved|moved|deleted|removed|added|marked|renamed|edited|fixed|corrected"
+    private val CLAIM = Regex("^\\W*(done|ok(ay)?,? done|updated|changed|saved|fixed)\\b" +
+        "|\\bi('ve| have|\\s?ve) (now |just |also )?($EDITS|set|noted|recorded|logged)\\b" +
+        "|\\bi (now |just |also )?($EDITS|noted|recorded|logged)\\b" +
+        "|\\bi('ll| will) (remember|note|keep that in mind)" +
+        "|\\b(has|have) been ($EDITS|set)\\b" +
+        "|\\bis now (set|updated|changed|marked)\\b", RegexOption.IGNORE_CASE)
+    const val NOT_DONE = "I haven't changed anything yet. Tell me which item and what it should be, and I'll do it."
+    fun claimsChange(reply: String) = CLAIM.containsMatchIn(reply.replace('’', '\''))
+    /** The model's reply when no edit ran: never a claim that something changed. */
+    fun honest(reply: String) = if (claimsChange(reply)) NOT_DONE else reply
+
     /** Undo the last batch (within a day); null when there's nothing to undo. */
     suspend fun undoLast(): String? {
         val steps = synchronized(undo) { if (System.currentTimeMillis() - undoAt > 86_400_000L) undo.clear(); undo.toList().also { undo.clear() } }
@@ -259,9 +272,9 @@ object AppBlueprint {
         val r = hub.appDo(owner, text, now, bp, about, PaThread.json(turns)).getOrNull() ?: return null
         val ops = r.optJSONArray("ops") ?: JSONArray()
         val reply = r.optString("reply").trim()
-        if (ops.length() == 0) return reply.ifEmpty { null }
+        if (ops.length() == 0) return honest(reply).ifEmpty { null }
         val (bad, good) = apply(ctx, repo, money, ops).partition { l -> REFUSED.any { l.startsWith(it) } }
-        if (good.isEmpty()) return if (bad.isEmpty()) reply.ifEmpty { "I couldn't make that change." }
+        if (good.isEmpty()) return if (bad.isEmpty()) honest(reply).ifEmpty { "I couldn't make that change." }
             else "I couldn't do that: " + bad.joinToString("; ") + "."
         return "Done: " + good.joinToString("; ") + "." + (if (bad.isNotEmpty()) " But I " + bad.joinToString("; ") + "." else "") +
             " Say \"undo\" to put it back."

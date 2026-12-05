@@ -26,3 +26,14 @@ def test_clean_odd_shapes():
 def test_clean_keeps_shorthand_fields():
     o = app_do.clean({"ops": [{"op": "set", "kind": "task", "id": "3", "due": "2026-12-06 11:06", "x": "y"}]})
     assert o["ops"] == [{"op": "set", "kind": "task", "id": "3", "due": "2026-12-06 11:06"}]
+
+
+def test_reply_may_not_claim_a_change_without_ops():
+    for say in ["Done!", "I've updated the bus payment to 648.", "I have moved it to 11:06", "Got it, I'll remember that.",
+                "The task has been deleted.", "Okay, done.", "Your alarm is now set for 7.", "I’ve noted it."]:
+        assert app_do.clean({"ops": [], "reply": say})["reply"] == app_do.NOT_DONE, say
+    for say in ["Which payment do you mean? 1) 1298 on 5 Dec  2) 648 on 4 Dec", "You spent 2,340 on food this week.",
+                "Should I set it for 7 am?", "Nothing is due today."]:
+        assert app_do.clean({"ops": [], "reply": say})["reply"] == say, say
+    o = app_do.clean({"ops": [{"op": "set", "kind": "txn", "id": "a"}], "reply": "Done, updated."})
+    assert o["reply"] == "Done, updated."

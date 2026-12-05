@@ -5,6 +5,7 @@ runs it, so the model can only change what the blueprint shows. Owner's own lapt
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 
 SYSTEM = """You are PA, the personal assistant app of {owner}. You are chatting with {owner} in his PA chat and you
@@ -100,6 +101,21 @@ def _op(x) -> dict | None:
     return out if out["op"] in OPS and out["kind"] in KINDS else None
 
 
+# "Done", "I've updated it", "I'll remember that" with no edit behind it: the owner was told a change happened
+# that never did (RELIABILITY_PLAN 2). Kept in step with AppBlueprint.claimsChange on the phone.
+CLAIM = re.compile(r"^\W*(done|ok(ay)?,? done|updated|changed|saved|fixed)\b"
+                   r"|\bi('ve| have|\s?ve) (now |just |also )?(updated|changed|saved|moved|deleted|removed|set|added|marked|renamed|edited|fixed|corrected|noted|recorded|logged)\b"
+                   r"|\bi (now |just |also )?(updated|changed|saved|moved|deleted|removed|added|marked|renamed|edited|fixed|corrected|noted|recorded|logged)\b"
+                   r"|\bi('ll| will) (remember|note|keep that in mind)"
+                   r"|\b(has|have) been (updated|changed|saved|moved|deleted|removed|set|added|marked|renamed|edited|fixed|corrected)\b"
+                   r"|\bis now (set|updated|changed|marked)\b", re.I)
+NOT_DONE = "I haven't changed anything yet. Tell me which item and what it should be, and I'll do it."
+
+
+def claims_change(reply: str) -> bool:
+    return bool(CLAIM.search(reply.replace("’", "'")))
+
+
 def clean(o) -> dict:
     """Never trusts the model's shape: a bare list is taken as the ops, a bare string as the reply."""
     if isinstance(o, list):
@@ -112,7 +128,10 @@ def clean(o) -> dict:
     if isinstance(raw, dict):
         raw = [raw]
     ops = [y for y in (_op(x) for x in (raw if isinstance(raw, list) else [])) if y][:12]
-    return {"ops": ops, "reply": str(o.get("reply") or "").strip()[:1200]}
+    reply = str(o.get("reply") or "").strip()[:1200]
+    if not ops and claims_change(reply):
+        reply = NOT_DONE
+    return {"ops": ops, "reply": reply}
 
 
 def run(llm_url: str, owner: str, text: str, now: str, blueprint: dict, about: str = "",
