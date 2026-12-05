@@ -264,11 +264,12 @@ backups() {  # one upload at a time: finished outputs first, then state, then sm
   local d n now; now=$(date +%s)
   for d in "$ART"/*/; do
     n=$(basename "$d")
+    [ -f "$d/.no_backup" ] && continue   # the job uploads what matters itself (e.g. mslesseg --rerun-test: GBs of his data)
     [ -f "$d/.done" ] && [ ! -f "$d/.backed_up" ] && { bg_backup done "$ART" "$n"; return; }
   done
   if [ -f "$ROOT/state_dirty" ]; then rm -f "$ROOT/state_dirty"; bg_backup state "$ROOT"; return; fi
   for d in "$ART"/*/; do
-    [ -f "$d/.done" ] && continue
+    [ -f "$d/.done" ] || [ -f "$d/.no_backup" ] && continue
     [ $(( now - $(cat "$d/.backup_at" 2>/dev/null || stat -c %Y "$d" 2>/dev/null || echo "$now") )) -ge "$BKEVERY" ] || continue
     date +%s > "$d/.backup_at"; bg_backup partial "$ART" "$(basename "$d")"; return
   done

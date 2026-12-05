@@ -142,18 +142,68 @@ def upload(out: Path, work: Path, logs: Path, repo: str):
     log("uploaded results ->", repo, "mslesseg-results/")
 
 
+RERUN = r"""
+set -eo pipefail
+W={W}
+CODE={CODE}
+CFG=$W/config.json
+# 0. keep a copy of the original results (3 December)
+[ -e $W/results_3dec_original ] || cp -r $W/results $W/results_3dec_original
+# 1. check that everything is in place (runs/pilot is his pilot run: infer/evaluate/stats skip it)
+echo "best.pt:  $(ls $W/runs/*/*/seed*/best.pt | wc -l) ($(ls $W/runs/*/*/seed*/best.pt | grep -vc /pilot/) without runs/pilot)"
+echo "run.json: $(ls $W/runs/*/*/seed*/run.json | wc -l)"
+echo "test npz: $(ls $W/preproc/test_*.npz | wc -l)"
+[ "$(ls $W/runs/*/*/seed*/best.pt | grep -vc /pilot/)" = 25 ] && [ "$(ls $W/runs/*/*/seed*/run.json | wc -l)" = 25 ] \
+  || {{ echo "checkpoints/run.json missing: stopping"; exit 3; }}
+[ "$(ls $W/preproc/test_*.npz | wc -l)" = 22 ] || {{ echo "preproc test files missing: stopping (report back)"; exit 3; }}
+# 2. run the test step
+cd $CODE
+python infer.py    --config $CFG 2>&1 | tee $W/rerun_infer.log
+python evaluate.py --config $CFG 2>&1 | tee $W/rerun_evaluate.log
+python stats.py    --config $CFG 2>&1 | tee $W/rerun_stats.log
+# 3. pack
+cd $W
+find runs \( -name metrics.csv -o -name lesions.csv -o -name attention.json \) | tar czf ~/MSLesSeg_perpatient.tar.gz -T -
+echo "files in MSLesSeg_perpatient.tar.gz: $(tar tzf ~/MSLesSeg_perpatient.tar.gz | wc -l)"
+tar czf ~/MSLesSeg_results_rerun.tar.gz results rerun_*.log
+"""
+
+
+def rerun_test(py: str, code: Path, work: Path, repo: str):
+    """Sir's RERUN_TEST_STEP.md (2026-12-05), command for command: test step only, no training, nothing deleted."""
+    import shlex
+    env = dict(os.environ, PATH=str(Path(py).parent) + os.pathsep + os.environ["PATH"])
+    script = RERUN.format(W=shlex.quote(work.as_posix()), CODE=shlex.quote(code.as_posix()))
+    r = subprocess.run(["bash", "-c", script], env=env)
+    if r.returncode:
+        sys.exit(f"rerun stopped rc={r.returncode}")
+    from huggingface_hub import HfApi
+    api = HfApi(token=os.environ["HF_TOKEN"])
+    for f in ("MSLesSeg_perpatient.tar.gz", "MSLesSeg_results_rerun.tar.gz"):
+        api.upload_file(path_or_fileobj=str(Path.home() / f), path_in_repo=f"mslesseg-results/rerun/{f}", repo_id=repo,
+                        repo_type="dataset", commit_message=f"mslesseg rerun: {f}")
+    log("uploaded both tarballs ->", repo, "mslesseg-results/rerun/ (nothing deleted on this box)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-gpu", type=int, default=2, help="training runs at once on each card")
+    ap.add_argument("--rerun-test", action="store_true",
+                    help="Sir's RERUN_TEST_STEP.md: infer/evaluate/stats only from the saved checkpoints; keeps everything")
     a = ap.parse_args()
     for s in (signal.SIGUSR1, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop_children)
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     repo = os.environ.get("PAA_HF_REPO", "ShreyashPoddar/paa-artifacts")
+    if a.rerun_test:
+        (out / ".no_backup").touch()   # the poller must not copy GBs of his data to HF; the job uploads its 2 tarballs
     code, work = fetch(out, repo)
     py = venv(out)
+    if a.rerun_test:
+        rerun_test(py, code, work, repo)
+        return
     cfg = work / "config.json"
     logs = out / "logs"
     logs.mkdir(exist_ok=True)
