@@ -7,13 +7,16 @@
 # ...\steamapps\common\) the model server is paused so the game gets the GPU, and it comes back when the game closes.
 # The newest launcher wins: starting it again stops an older one. -Once = old behaviour (no restarts, no game pause).
 # -GameCheck only prints whether a game is running.
+# -TestLora <adapter.gguf>: also load a candidate adapter as id 1 at scale 0 (live traffic keeps id 0 at scale 1), so
+# train/eval_real.py --lora-adapters 0:0,1:1 can score it without taking the hub down.
 param(
     [string]$LlamaDir = "$env:USERPROFILE\paa-llm\llama.cpp",
     [string]$Model = "$env:USERPROFILE\paa-llm\models\gemma-4-12b-it-qat-q4_0.gguf",
     [string]$Lora = "",
     [switch]$NoLora,
     [switch]$Once,
-    [switch]$GameCheck
+    [switch]$GameCheck,
+    [string]$TestLora = ""
 )
 function Test-GameRunning {
     # the model server died twice under a Steam game on 2026-12-05 (12 GB GPU shared)
@@ -40,6 +43,7 @@ if (Test-Path $mtp) { $serverArgs += @("--spec-type", "draft-mtp", "-md", $mtp, 
 $env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'
 $mode = "rules"
 if ($Lora) { $serverArgs += @("--lora", $Lora); $mode = "student" }   # fine-tuned: PAA's own prompt, no rules needed
+if ($Lora -and $TestLora) { $serverArgs += @("--lora", $TestLora, "--lora-init-without-apply") }
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.paa-hub" | Out-Null
 Set-Content -Encoding ascii "$env:USERPROFILE\.paa-hub\llm_mode" $mode   # the hub reads this on every request
 $log = "$env:USERPROFILE\paa-llm\server.log"
@@ -54,6 +58,11 @@ function Start-Model {
         Start-Sleep -Seconds 2
         if ($p.HasExited) { Write-Host "model server stopped (exit $($p.ExitCode)); last lines of $log :"; Get-Content $log -Tail 15; return $null }
     } until (Test-ModelHealthy)
+    if ($Lora -and $TestLora) {   # --lora-init-without-apply loaded both at 0: live adapter on, candidate off
+        Invoke-RestMethod -Method Post -ContentType "application/json" -Uri http://127.0.0.1:8081/lora-adapters `
+            -Body '[{"id":0,"scale":1},{"id":1,"scale":0}]' | Out-Null
+        Write-Host "test adapter loaded at scale 0: $(Split-Path -Leaf (Split-Path $TestLora))"
+    }
     Write-Host "$(Get-Date -Format HH:mm) model ready"
     return $p
 }
