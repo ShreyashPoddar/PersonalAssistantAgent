@@ -96,8 +96,9 @@ fun AppShell() {
             NavHost(nav, startDestination = "today",
                 enterTransition = Motion.pageIn, exitTransition = Motion.pageOut,
                 popEnterTransition = Motion.pagePopIn, popExitTransition = Motion.pagePopOut) {
-                composable("today", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { TodayScreen(onTalk = talk, onOpenTask = { openTask = it; nav.navigate("task") }) }
-                composable("chats", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { ChatsScreen(onOpen = { openChat = it; nav.navigate("chat") }, onActivity = { nav.navigate("activity") }) }
+                composable("today", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { TodayScreen(onTalk = { nav.navigate("pa/1") }, onType = { nav.navigate("pa/0") }, onOpenTask = { openTask = it; nav.navigate("task") }) }
+                composable("chats", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { ChatsScreen(onOpen = { if (it.key.startsWith("PAA|")) nav.navigate("pa/0") else { openChat = it; nav.navigate("chat") } }, onActivity = { nav.navigate("activity") }) }
+                composable("pa/{voice}") { e -> PaChatScreen(startVoice = e.arguments?.getString("voice") == "1", onBack = { nav.popBackStack() }) }
                 composable("chat") { openChat?.let { ChatDetailScreen(it, onBack = { nav.popBackStack() }) } }
                 composable("activity") { ActivityPage({ nav.popBackStack() }) }
                 composable("money", enterTransition = Motion.tabIn, exitTransition = Motion.tabOut, popEnterTransition = Motion.tabIn, popExitTransition = Motion.tabOut) { MoneyScreen() }

@@ -17,6 +17,9 @@ if (-not $Lora -and -not $NoLora) {
 # -np 2 + 8-bit KV cache: fastest when several PA replies come at once (hub/bench_server.ps1, 2026-12-03)
 $serverArgs = @("-m", $Model, "--host", "127.0.0.1", "--port", "8081", "-ngl", "99", "-c", "8192", "-np", "2", "-ctk", "q8_0", "-ctv", "q8_0", "--no-webui",
           "--jinja", "--reasoning-budget", "0")
+# Speculative decoding with the 12B's own MTP head (0.47 GB): replies ~20-40% faster (hub/bench_server.ps1, 2026-12-05)
+$mtp = "$env:USERPROFILE\paa-llm\models\mtp-gemma-4-12B-it-Q8_0.gguf"
+if (Test-Path $mtp) { $serverArgs += @("--spec-type", "draft-mtp", "-md", $mtp, "-ngld", "99") }
 # JSON via the environment: Start-Process re-splits arguments with spaces/quotes (the server then exits at once)
 $env:LLAMA_ARG_CHAT_TEMPLATE_KWARGS = '{"enable_thinking":false}'
 $mode = "rules"

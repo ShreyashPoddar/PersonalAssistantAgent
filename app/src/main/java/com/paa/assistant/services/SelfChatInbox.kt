@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /**
  * The owner's WhatsApp "Message yourself" chat is PAA's inbox (read from WhatsApp on the laptop, hub --wa): a command
@@ -24,6 +25,7 @@ class SelfChatInbox @Inject constructor(
     private val repository: TaskRepository,
     private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
     private val processor: ChatMessageProcessor,
+    private val chatHistory: com.paa.assistant.data.db.ChatHistoryDao,
 ) {
     private val recent = HashMap<String, Long>()
     private val spec = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
@@ -55,6 +57,11 @@ class SelfChatInbox @Inject constructor(
         @Suppress("NAME_SHADOWING") val respond: (String) -> Unit = { r ->
             DetectionLog.add("system", "Message yourself", "answered in ${(System.currentTimeMillis() - t0) / 100 / 10.0} s")
             respondIn(r)
+            // the app's PA chat shows "Message yourself" exchanges too (one conversation with PA)
+            spec.launch {
+                com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = true, text = t)
+                com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = false, text = r)
+            }
         }
         // Not a forwarded message: start PA's chat answer now, alongside the command check (the laptop runs both at
         // once), and use it only if this isn't a command — the owner waits for the slower one, not both in a row

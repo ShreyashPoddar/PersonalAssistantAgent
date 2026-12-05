@@ -108,7 +108,7 @@ private fun inMinutes(ms: Long): String {
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayViewModel = hiltViewModel()) {
+fun TodayScreen(onTalk: () -> Unit, onType: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayViewModel = hiltViewModel()) {
     val tasks by vm.tasks.collectAsStateWithLifecycle(initialValue = emptyList())
     val actions by vm.actions.collectAsStateWithLifecycle(initialValue = emptyList())
     val live by PaLive.job.collectAsStateWithLifecycle()
@@ -242,13 +242,24 @@ fun TodayScreen(onTalk: () -> Unit, onOpenTask: (TaskEntity) -> Unit, vm: TodayV
         val fabSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val fabIn = remember { androidx.compose.animation.core.Animatable(0.6f) }
         LaunchedEffect(Unit) { fabIn.animateTo(1f, Motion.snappy()) }
+        // "Message PA…" box + mic: either one opens the PA chat (the mic also starts listening)
+        Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Paa.Bg).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp).graphicsLayer { scaleX = fabIn.value; scaleY = fabIn.value; alpha = ((fabIn.value - 0.6f) / 0.4f).coerceIn(0f, 1f) }
-                .pressSqueeze(fabSrc, 0.92f).size(60.dp).clip(RoundedCornerShape(18.dp))
+            Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(28.dp)).background(Paa.Raised).clickable(onClick = onType)
+                .padding(horizontal = 20.dp).semantics { contentDescription = "Message PA" },
+            contentAlignment = Alignment.CenterStart
+        ) { Text("Message PA…", style = Paa.T15.copy(color = Paa.Text3)) }
+        Box(
+            Modifier.graphicsLayer { scaleX = fabIn.value; scaleY = fabIn.value; alpha = ((fabIn.value - 0.6f) / 0.4f).coerceIn(0f, 1f) }
+                .pressSqueeze(fabSrc, 0.92f).size(56.dp).clip(RoundedCornerShape(18.dp))
                 .background(Paa.Accent).combinedClickable(interactionSource = fabSrc, indication = null, onClick = onTalk, onLongClick = { newTask = TaskEntity(title = "") })
                 .semantics { contentDescription = "Talk to PA. Long-press to add a task" },
             contentAlignment = Alignment.Center
         ) { Icon(Icons.Outlined.Mic, null, tint = Paa.OnAccent, modifier = Modifier.size(26.dp)) }
+        }
     }
     newTask?.let { t -> com.paa.assistant.ui.main.TaskEditDialog(task = t, onDismiss = { newTask = null }, onSave = { vm.save(it); newTask = null }) }
 }

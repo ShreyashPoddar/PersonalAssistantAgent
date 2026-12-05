@@ -40,6 +40,7 @@ class MainViewModel @Inject constructor(
     private val executor: com.paa.assistant.core.agent.Executor,
     private val moneyDao: com.paa.assistant.data.db.MoneyDao,
     private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
+    private val chatHistory: com.paa.assistant.data.db.ChatHistoryDao,
 ) : ViewModel() {
 
     val pendingTasks = repository.observePendingTasks()
@@ -497,9 +498,15 @@ class MainViewModel @Inject constructor(
                         }
                         val combinedContext = "$taskContext\n$calendarContext"
 
-                        // Gemini first (~1–2 s); the slower on-device model is the offline fallback
+                        // Laptop AI first, with the PA chat's recent turns as its context window
+                        val turns = com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)
+                        com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, trimmed, turns)?.let {
+                            _aiResponse.value = it
+                            return@launch
+                        }
+                        // then Gemini (~1–2 s); the slower on-device model is the offline fallback
                         val geminiResponse = kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                            geminiClient.sendTextQuery(userMessage = trimmed, memoryFacts = memoryFacts, taskContext = combinedContext)
+                            geminiClient.sendTextQuery(userMessage = trimmed, memoryFacts = memoryFacts, taskContext = combinedContext, history = turns)
                         }
                         if (geminiResponse == null || geminiResponse.failed) {
                             val local = localExecutor.interpretWithGemma(trimmed)

@@ -25,6 +25,14 @@ interface ChatHistoryDao {
     @Query("SELECT * FROM chat_history WHERE pending = 1 ORDER BY id ASC")
     suspend fun pending(): List<ChatLineEntity>
 
+    /** One chat's lines, newest first (the PA chat thread). */
+    @Query("SELECT * FROM chat_history WHERE chatKey = :chatKey ORDER BY id DESC LIMIT :limit")
+    suspend fun rows(chatKey: String, limit: Int): List<ChatLineEntity>
+
+    /** Same, live: emits again whenever a line is added. */
+    @Query("SELECT * FROM chat_history WHERE chatKey = :chatKey ORDER BY id DESC LIMIT :limit")
+    fun watch(chatKey: String, limit: Int): kotlinx.coroutines.flow.Flow<List<ChatLineEntity>>
+
     /** Keeps only the newest [keep] lines of a chat. */
     @Query("DELETE FROM chat_history WHERE chatKey = :chatKey AND id NOT IN (SELECT id FROM chat_history WHERE chatKey = :chatKey ORDER BY id DESC LIMIT :keep)")
     suspend fun trim(chatKey: String, keep: Int = 300)   // enough to answer "what did X say" questions

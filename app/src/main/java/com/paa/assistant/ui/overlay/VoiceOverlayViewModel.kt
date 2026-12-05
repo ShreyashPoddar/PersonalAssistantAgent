@@ -84,6 +84,7 @@ class VoiceOverlayViewModel @Inject constructor(
     private val appDirectory: com.paa.assistant.core.skills.AppDirectory,
     private val moneyDao: com.paa.assistant.data.db.MoneyDao,
     private val phoneAsk: com.paa.assistant.core.brain.PhoneAskRunner,
+    private val chatHistory: com.paa.assistant.data.db.ChatHistoryDao,
 ) : ViewModel() {
 
     private val tag = "VoiceOverlayVM"
@@ -101,6 +102,12 @@ class VoiceOverlayViewModel @Inject constructor(
     val micLevel: StateFlow<Float> get() = speechManager.level
 
     init {
+        // Context window: the last turns of the owner's conversation with PA (voice, the app's chat, "Message yourself")
+        // from the last 30 min, so a follow-up in a new popup ("make it 7") still has its referent
+        viewModelScope.launch {
+            val earlier = com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)
+            synchronized(turns) { earlier.asReversed().forEach { turns.addFirst(it) }; while (turns.size > 8) turns.removeFirst() }
+        }
         // Each popup gets a fresh chance at Android's recognizer (one earlier error shouldn't stick)
         speechManager.resetEngineChoice()
         // Observe speech events from the mic
@@ -480,6 +487,11 @@ class VoiceOverlayViewModel @Inject constructor(
                     }
                     val combinedContext = "$taskSummary\n$calendarSummary"
 
+                    // Laptop AI first: it answers as PA, knowing the owner and this conversation (context window)
+                    com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, input, synchronized(turns) { turns.toList() })?.let {
+                        deliverResponse(it)
+                        return@launch
+                    }
                     // Heavy, non-private requests (plans, comparisons, write-ups) → Claude, if configured
                     if (claude.isConfigured && com.paa.assistant.core.ai.ClaudeClient.isHeavy(input)) {
                         _uiState.value = _uiState.value.copy(partialText = "Thinking it through…")
@@ -491,7 +503,7 @@ class VoiceOverlayViewModel @Inject constructor(
                     // Gemini first: ~1–2 s. The on-device model takes far longer on this phone and may be
                     // busy with a call recording, so it's only the offline fallback.
                     val geminiResponse = kotlinx.coroutines.withTimeoutOrNull(10_000) {
-                        geminiClient.sendTextQuery(userMessage = input, memoryFacts = memoryFacts, taskContext = combinedContext, history = turns.toList())
+                        geminiClient.sendTextQuery(userMessage = input, memoryFacts = memoryFacts, taskContext = combinedContext, history = synchronized(turns) { turns.toList() })
                     }
                     if (geminiResponse == null || geminiResponse.failed) {
                         val local = localExecutor.interpretWithGemma(input)
@@ -815,9 +827,14 @@ class VoiceOverlayViewModel @Inject constructor(
 
     private fun deliverResponse(text: String) {
         val asked = _uiState.value.finalUserText
-        if (asked.isNotBlank() && !lastInputPrivate) {
+        if (asked.isNotBlank() && !lastInputPrivate) synchronized(turns) {
             turns.addLast(asked to text)
-            while (turns.size > 6) turns.removeFirst()
+            while (turns.size > 8) turns.removeFirst()
+        }
+        // the PA chat thread shows every exchange (private ones too: it stays on the phone)
+        if (asked.isNotBlank()) viewModelScope.launch {
+            com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = true, text = asked)
+            com.paa.assistant.core.brain.PaThread.add(chatHistory, mine = false, text = text)
         }
         _uiState.value = _uiState.value.copy(
             state = AssistantState.IDLE,
