@@ -10,3 +10,14 @@ def test_prompt_has_blueprint_and_screens():
     p = app_do.prompt("Shreyash", "Friday 2026-12-05 19:53",
                       {"screens": "Today, Money", "transactions": [{"id": "t1", "amount": "7500"}]}, "")
     assert "Today, Money" in p and '"id":"t1"' in p and "money, not a time" in p
+
+
+def test_clean_odd_shapes():
+    assert app_do.clean(["x"]) == {"ops": [], "reply": ""}
+    assert app_do.clean("only text") == {"ops": [], "reply": "only text"}
+    assert app_do.clean(None) == {"ops": [], "reply": ""}
+    one = app_do.clean({"ops": {"op": "SET", "kind": "Txn", "id": 7, "field": "amount", "value": 1250.0}, "reply": "ok"})
+    assert one["ops"] == [{"op": "set", "kind": "txn", "id": "7", "field": "amount", "value": "1250"}]
+    sw = app_do.clean({"ops": [{"op": "set", "kind": "setting", "id": "x", "value": True, "note": None},
+                               {"op": "explode", "kind": "txn"}, {"op": "add", "kind": "wallet"}]})
+    assert sw["ops"] == [{"op": "set", "kind": "setting", "id": "x", "value": "on"}]

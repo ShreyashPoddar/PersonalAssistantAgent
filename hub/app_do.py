@@ -75,8 +75,41 @@ def prompt(owner: str, now: str, blueprint: dict, about: str) -> str:
                          about=about[:3000] or "(nothing yet)")
 
 
-def clean(o: dict) -> dict:
-    ops = [x for x in (o.get("ops") or []) if isinstance(x, dict) and x.get("op") and x.get("kind")][:12]
+OPS = set(OP["properties"]["op"]["enum"])
+KINDS = set(OP["properties"]["kind"]["enum"])
+
+
+def _op(x) -> dict | None:
+    """One edit as the phone expects it: known op/kind, every field a short string (the model sometimes gives
+    amounts as numbers or a bare null), unknown keys dropped."""
+    if not isinstance(x, dict):
+        return None
+    out = {}
+    for k in OP["properties"]:
+        v = x.get(k)
+        if v is None or isinstance(v, (dict, list)):
+            continue
+        if isinstance(v, bool):
+            v = "on" if v else "off"
+        elif isinstance(v, float) and v.is_integer():
+            v = int(v)
+        out[k] = str(v).strip()[:500]
+    out["op"], out["kind"] = out.get("op", "").lower(), out.get("kind", "").lower()
+    return out if out["op"] in OPS and out["kind"] in KINDS else None
+
+
+def clean(o) -> dict:
+    """Never trusts the model's shape: a bare list is taken as the ops, a bare string as the reply."""
+    if isinstance(o, list):
+        o = {"ops": o}
+    elif isinstance(o, str):
+        o = {"reply": o}
+    elif not isinstance(o, dict):
+        o = {}
+    raw = o.get("ops")
+    if isinstance(raw, dict):
+        raw = [raw]
+    ops = [y for y in (_op(x) for x in (raw if isinstance(raw, list) else [])) if y][:12]
     return {"ops": ops, "reply": str(o.get("reply") or "").strip()[:1200]}
 
 
