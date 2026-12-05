@@ -21,3 +21,8 @@ def test_clean_odd_shapes():
     sw = app_do.clean({"ops": [{"op": "set", "kind": "setting", "id": "x", "value": True, "note": None},
                                {"op": "explode", "kind": "txn"}, {"op": "add", "kind": "wallet"}]})
     assert sw["ops"] == [{"op": "set", "kind": "setting", "id": "x", "value": "on"}]
+
+
+def test_clean_keeps_shorthand_fields():
+    o = app_do.clean({"ops": [{"op": "set", "kind": "task", "id": "3", "due": "2026-12-06 11:06", "x": "y"}]})
+    assert o["ops"] == [{"op": "set", "kind": "task", "id": "3", "due": "2026-12-06 11:06"}]

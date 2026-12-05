@@ -77,6 +77,8 @@ def prompt(owner: str, now: str, blueprint: dict, about: str) -> str:
 
 OPS = set(OP["properties"]["op"]["enum"])
 KINDS = set(OP["properties"]["kind"]["enum"])
+# also the shorthand the phone expands ({"op":"set","kind":"task","id":..,"due":..} = field due) — AppBlueprint.FIELDS
+KEYS = list(OP["properties"]) + ["category", "who", "title", "due", "person"]
 
 
 def _op(x) -> dict | None:
@@ -85,7 +87,7 @@ def _op(x) -> dict | None:
     if not isinstance(x, dict):
         return None
     out = {}
-    for k in OP["properties"]:
+    for k in KEYS:
         v = x.get(k)
         if v is None or isinstance(v, (dict, list)):
             continue
