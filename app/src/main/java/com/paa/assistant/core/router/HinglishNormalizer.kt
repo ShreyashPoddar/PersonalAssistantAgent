@@ -51,7 +51,8 @@ object HinglishNormalizer {
         Regex("${hi}(?:agle|agla|agli)\\s+(?:hafte|hafta|week)$end") to "next week",
         Regex("(\\d{1,2})\\s*(?:mahine|mahina|mahino|months?)\\s+(?:mein|me|main|baad)$end") to "in $1 months",
         Regex("${hi}(?:ek\\s+)?(?:mahine|mahina)\\s+(?:mein|me|main|baad)$end") to "in 1 months",
-        Regex("${hi}(?:agle|agla|agli)\\s+(?:mahine|mahina|month)$end") to "next month"
+        Regex("${hi}(?:agle|agla|agli)\\s+(?:mahine|mahina|month)$end") to "next month",
+        Regex("${hi}(?:is\\s+)?weekend\\s+(?:pe|par|tak|ko|mein|me)$end|${hi}is\\s+weekend$end") to "this weekend"
     )
     private val nextDay = Regex("${hi}(?:agle|agla|agli)\\s+(?=(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$end)")
 

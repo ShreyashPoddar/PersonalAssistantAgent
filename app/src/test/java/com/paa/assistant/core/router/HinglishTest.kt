@@ -172,4 +172,26 @@ class HinglishTest {
         assertEquals(2, daysFromNow(e.timestamp))
         assertEquals(18, cal(e.timestamp).get(Calendar.HOUR_OF_DAY))
     }
+
+    @Test fun `this weekend and is weekend`() {
+        fun isWeekend(ts: Long?) = cal(ts).get(Calendar.DAY_OF_WEEK).let { it == Calendar.SATURDAY || it == Calendar.SUNDAY }
+        assertEquals("this weekend", HinglishNormalizer.translateTimes("is weekend"))
+        assertEquals("this weekend", HinglishNormalizer.translateTimes("weekend pe"))
+
+        val r = parser.parse("remind me to clean my room this weekend")
+        assertEquals("Clean my room", r.taskTitle)
+        assert(isWeekend(r.timestamp))
+        assert(r.timestamp!! > System.currentTimeMillis())
+        assert(daysFromNow(r.timestamp) in 0..6)
+
+        val h = parser.parse("weekend pe laundry karna yaad dilana")
+        val title = h.taskTitle!!.lowercase()
+        assert("laundry" in title && "weekend" !in title && " pe" !in title) { title }
+        assert(isWeekend(h.timestamp))
+
+        val e = parser.parse("remind me to call dad by the weekend at 6 pm")
+        assertEquals("Call dad", e.taskTitle)
+        assert(isWeekend(e.timestamp))
+        assertEquals(18, cal(e.timestamp).get(Calendar.HOUR_OF_DAY))
+    }
 }

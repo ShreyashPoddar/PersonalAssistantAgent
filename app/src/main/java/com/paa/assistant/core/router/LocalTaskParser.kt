@@ -409,6 +409,24 @@ class LocalTaskParser @Inject constructor() {
             }.timeInMillis
         }
 
+        // 1c. "this weekend" / "by the weekend" (Hinglish "is weekend", "weekend pe"): Saturday, or today on a weekend
+        if (weekendRegex.containsMatchIn(norm)) {
+            val cal = Calendar.getInstance()
+            while (cal.get(Calendar.DAY_OF_WEEK) != Calendar.SATURDAY && cal.get(Calendar.DAY_OF_WEEK) != Calendar.SUNDAY) {
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+            val time = extractTimeOfDay(norm, cal)
+            val ts = time ?: cal.apply {
+                set(Calendar.HOUR_OF_DAY, partOfDayHour(norm))
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            if (ts > System.currentTimeMillis()) return ts
+            // already past that hour: Saturday -> Sunday, Sunday -> next Saturday
+            return ts + (if (cal.get(Calendar.DAY_OF_WEEK) == Calendar.SATURDAY) 1 else 6) * 86_400_000L
+        }
+
         // 2. Named relative days
         if (norm.contains("tomorrow")) {
             // "day after tomorrow" (Hinglish "parso") contains "tomorrow" too
@@ -617,6 +635,9 @@ class LocalTaskParser @Inject constructor() {
         return if (now < sixPm - 2 * 3_600_000L) sixPm else minOf(now + 2 * 3_600_000L, elevenPm).takeIf { it > now }
     }
 
+    private val weekendRegex = Regex("\\b(?:(?:this|the|by the|over the|on the) )?weekend\\b")
+    private val weekendStripRegex = Regex("\\b(?:(?:by|before|till|until) )?(?:(?:this|the|over the|on the) )?weekend\\b")
+
     private val relDaysRegex = Regex("\\b(?:in (?:\\d{1,3}|a|one) (?:days?|weeks?|months?)|next (?:week|month))\\b")
 
     /** Removes time/day expressions from free text (used to clean task titles). */
@@ -626,6 +647,7 @@ class LocalTaskParser @Inject constructor() {
         .replace(Regex("\\b(tomorrow|tonight|today|this morning|this afternoon|this evening|day after tomorrow|eod|end of day)\\b"), " ")
         .replace(Regex("\\bin (\\d+)\\s*(?:minute|minutes|min|mins|hour|hours|hr|hrs)\\b"), " ")
         .replace(relDaysRegex, " ")
+        .replace(weekendStripRegex, " ")
         .replace(shortlyRegex, " ")
         .replace(Regex("\\s+"), " ").trim()
 
@@ -652,6 +674,7 @@ class LocalTaskParser @Inject constructor() {
             .replace(Regex("\\b\\d+(?::\\d+)?\\s*(am|pm)\\b"), "")
             .replace(Regex("\\bin (\\d+)\\s*(?:minute|minutes|min|mins|hour|hours|hr|hrs)\\b"), "")
             .replace(relDaysRegex, "")
+            .replace(weekendStripRegex, "")
             .replace(Regex("\\b(tomorrow|tonight|today|this morning|today morning|this afternoon|this evening|today evening)\\b"), "")
             .replace(Regex("\\b(?:next |on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"), "")
             .replace(Regex("\\s+"), " ")
