@@ -94,6 +94,15 @@ object PaAgent {
         val h = hay.lowercase(); return w.any { h.contains(it) }
     }
 
+    /** Word find over a short list; when no word matches, return the whole list so PA can pick by meaning
+     *  ("my college" → the note about SRM) instead of saying there is nothing. */
+    internal fun <T> byMeaning(ok: JSONObject, key: String, all: List<T>, max: Int, hit: (T) -> Boolean, json: (T) -> JSONObject): JSONObject {
+        val r = all.filter(hit)
+        if (r.isEmpty() && all.isNotEmpty()) ok.put("no_word_match", true)
+            .put("hint", "nothing matched those words; these are all of them: pick by meaning, or ask him")
+        return ok.put(key, JSONArray().apply { (r.ifEmpty { all }).take(max).forEach { put(json(it)) } })
+    }
+
     private fun rupees(p: Long) = if (p % 100 == 0L) p / 100 else p / 100.0
 
     suspend fun snapshot(repo: TaskRepository, money: MoneyDao): JSONObject = JSONObject()
@@ -124,15 +133,12 @@ object PaAgent {
                     .put("total_received", rupees(r.filter { it.direction == "CREDIT" }.sumOf { it.amountPaise }))
                     .put("payments", JSONArray().apply { r.take(12).forEach { put(pay(it)) } })
             }
-            "find_tasks" -> return ok.put("tasks", JSONArray().apply {
-                repo.observePendingTasks().first().filter { matches(it.title, s("text")) }.take(15).forEach { put(task(it)) } })
-            "find_ious" -> return ok.put("ious", JSONArray().apply {
-                money.openIous().filter { matches(it.person, s("person")) }.take(15).forEach { e ->
-                    put(JSONObject().put("id", e.id.toString()).put("person", e.person).put("amount", rupees(e.amountPaise))
-                        .put("direction", e.direction).put("note", e.reason ?: "")) } })
-            "find_notes" -> return ok.put("notes", JSONArray().apply {
-                runCatching { repo.observeAllFacts().first() }.getOrDefault(emptyList()).filter { matches(it.factContent, s("text")) }.take(20)
-                    .forEach { put(JSONObject().put("id", it.id.toString()).put("text", it.factContent.take(200))) } })
+            "find_tasks" -> return byMeaning(ok, "tasks", repo.observePendingTasks().first(), 15, { matches(it.title, s("text")) }) { task(it) }
+            "find_ious" -> return byMeaning(ok, "ious", money.openIous(), 15, { matches(it.person, s("person")) }) { e ->
+                JSONObject().put("id", e.id.toString()).put("person", e.person).put("amount", rupees(e.amountPaise))
+                    .put("direction", e.direction).put("note", e.reason ?: "") }
+            "find_notes" -> return byMeaning(ok, "notes", runCatching { repo.observeAllFacts().first() }.getOrDefault(emptyList()), 20,
+                { matches(it.factContent, s("text")) }) { JSONObject().put("id", it.id.toString()).put("text", it.factContent.take(200)) }
             "get_settings" -> return ok.put("settings", JSONArray().apply {
                 AppBlueprint.SETTINGS.forEach { st -> put(JSONObject().put("key", st.key).put("title", st.title).put("on", runCatching { st.get(ctx) }.getOrDefault(false))) } })
             "undo" -> return AppBlueprint.undoLast()?.let { ok.put("result", it) } ?: JSONObject().put("ok", false).put("error", "nothing to undo")

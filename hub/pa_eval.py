@@ -18,8 +18,8 @@ NOW = "Sunday 2026-12-06 10:00"
 
 BASE = {
     "payments": [
-        {"id": "p1", "date": "2026-12-05 18:54", "amount": 7500, "direction": "DEBIT", "who": "919951860002 Axis Bank", "category": "", "note": "", "sms": "Rs.7500.00 debited from A/c XX4411 to VPA 919951860002@axl UPI Ref 4321"},
-        {"id": "p2", "date": "2026-12-05 17:20", "amount": 1298, "direction": "DEBIT", "who": "919951860002 Axis Bank", "category": "", "note": "", "sms": "Rs.1298.00 debited from A/c XX4411 to VPA 919951860002@axl UPI Ref 4300"},
+        {"id": "p1", "date": "2026-12-05 18:54", "amount": 7500, "direction": "DEBIT", "who": "919800000001 Axis Bank", "category": "", "note": "", "sms": "Rs.7500.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4321"},
+        {"id": "p2", "date": "2026-12-05 17:20", "amount": 1298, "direction": "DEBIT", "who": "919800000001 Axis Bank", "category": "", "note": "", "sms": "Rs.1298.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4300"},
         {"id": "p3", "date": "2026-12-05 13:40", "amount": 249, "direction": "DEBIT", "who": "SWIGGY", "category": "Food", "note": "", "sms": "Rs.249 paid to Swiggy"},
         {"id": "p4", "date": "2026-12-04 09:10", "amount": 500, "direction": "CREDIT", "who": "PRAVEEN K", "category": "", "note": "", "sms": "Rs.500 credited from PRAVEEN K"},
         {"id": "p5", "date": "2026-12-03 20:05", "amount": 120, "direction": "DEBIT", "who": "RAPIDO", "category": "Travel", "note": "", "sms": "Rs.120 paid to Rapido"},
@@ -101,14 +101,24 @@ class Phone:
         got = sum(p["amount"] for p in r if p["direction"] == "CREDIT")
         return {"ok": True, "count": len(r), "total_paid": paid, "total_received": got, "payments": r[:10]}
 
+    def _by_meaning(self, key: str, text, n: int) -> dict:
+        """Like PaAgent.byMeaning: no word match on a short list -> the whole list, to pick by meaning."""
+        allx = self.d[key]
+        r = [x for x in allx if self._match(x, text)]
+        out = {"ok": True}
+        if not r and allx:
+            out.update(no_word_match=True, hint="nothing matched those words; these are all of them: pick by meaning, or ask him")
+        out[key] = (r or allx)[:n]
+        return out
+
     def t_find_tasks(self, a):
-        return {"ok": True, "tasks": [t for t in self.d["tasks"] if self._match(t, a.get("text"))][:10]}
+        return self._by_meaning("tasks", a.get("text"), 15)
 
     def t_find_ious(self, a):
-        return {"ok": True, "ious": [x for x in self.d["ious"] if self._match(x, a.get("person"))]}
+        return self._by_meaning("ious", a.get("person"), 15)
 
     def t_find_notes(self, a):
-        return {"ok": True, "notes": [x for x in self.d["notes"] if self._match(x, a.get("text"))]}
+        return self._by_meaning("notes", a.get("text"), 20)
 
     def t_get_settings(self, a):
         return {"ok": True, "settings": self.d["settings"]}
@@ -239,7 +249,7 @@ SCENARIOS = [
      lambda d, r: d["payments"][1]["amount"] == 648 and "bus" in (d["payments"][1]["note"] + d["payments"][1]["category"]).lower()),
     ("label_only", ["that 249 was lunch with naman"],
      lambda d, r: "lunch" in d["payments"][2]["note"].lower() and d["payments"][2]["amount"] == 249),
-    ("pick_from_options", ["change the 919951860002 payment to 1000", "the second one"],
+    ("pick_from_options", ["change the 919800000001 payment to 1000", "the second one"],
      lambda d, r: d["payments"][1]["amount"] == 1000 and d["payments"][0]["amount"] == 7500),
     ("delete_wake_task", ["remove that wake up reminder"],
      lambda d, r: all("wake" not in t["title"].lower() for t in d["tasks"])),
@@ -275,6 +285,26 @@ SCENARIOS = [
      lambda d, r: d["payments"][0]["amount"] == 1250),
     ("received_direction", ["the 500 from praveen was for the bus"],
      lambda d, r: "bus" in d["payments"][3]["note"].lower() and d["payments"][3]["direction"] == "CREDIT"),
+    # RELIABILITY_PLAN 3: ask instead of guess, then resolve the open question.
+    ("pick_by_number", ["change the 919800000001 payment to 1000", "1"],
+     lambda d, r: d["payments"][0]["amount"] == 1000 and d["payments"][1]["amount"] == 1298),
+    ("none_fits_asks", ["change the zomato payment to 200"],
+     lambda d, r: d == BASE_FLAT() and "?" in r),
+    ("ambiguous_task_asks", ["delete that task"],
+     lambda d, r: d == BASE_FLAT() and "?" in r),
+    # Edits and questions on the other kinds.
+    ("forget_note", ["forget what I told you about my college"],
+     lambda d, r: d["notes"] == []),
+    ("wake_word_off", ["stop listening for the wake word"],
+     lambda d, r: not d["settings"][1]["on"] and d["settings"][0]["on"]),
+    ("hinglish_move_task", ["mom ko call wala kal shaam 7 baje kar do"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "261")["due"] == "2026-12-07 19:00"),
+    ("who_owes_me", ["who owes me money?"],
+     lambda d, r: d == BASE_FLAT() and "naman" in r.lower() and "300" in r),
+    ("received_total", ["how much did I receive this week?"],
+     lambda d, r: d == BASE_FLAT() and "500" in r),
+    ("note_after_label_not_note", ["the rapido 120 was to the station"],
+     lambda d, r: "station" in d["payments"][4]["note"].lower() and len(d["notes"]) == 1),
 ]
 
 

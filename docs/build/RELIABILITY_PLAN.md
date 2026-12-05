@@ -9,7 +9,7 @@
 | "change 7500 to 1250 obviously" | `/command` → `other` → phone regex rules | Read "1250" as 12:50 and moved "To wake up at 1106" to 00:50, 6 Dec. **Still wrong now.** |
 | "no, red it again" | `/app_do` (new) | Correct: ₹7500 → ₹1250 |
 | "only 648 for bus tickets …" | `remember` | Saved as a note (fact 12), no edit |
-| "change bus expense to 648" | `/app_do` | The payment is listed as "919951860002 Axis Bank", with no "bus" in it. The model made no edit but **replied "I've updated…"**, and the phone passed that through. |
+| "change bus expense to 648" | `/app_do` | The payment is listed as "919800000001 Axis Bank", with no "bus" in it. The model made no edit but **replied "I've updated…"**, and the phone passed that through. |
 | "bus transaction was 1298 that I spent" / "change it to 648" | `remember`, then `/app_do` | Another note, then another false "updated". |
 
 The 12B model is not the main problem. When it got the data and the conversation (`/app_do`), it got the 7500 edit right. The failures come from how a message is routed and checked.
@@ -45,7 +45,7 @@ The 12B model is not the main problem. When it got the data and the conversation
 - After every change, the reply says "Say undo to put it back".
 
 ### 3. Ask instead of guess
-- **Ambiguous:** if more than one item fits, or none does, PA asks with numbered choices, for example "1) ₹1298 to 919951860002 on 5 Dec, 17:20  2) …".
+- **Ambiguous:** if more than one item fits, or none does, PA asks with numbered choices, for example "1) ₹1298 to 919800000001 on 5 Dec, 17:20  2) …".
 - **Answers to a question:** PA keeps the open question, so "1", "the first one" or "yes" all resolve it.
 - **Numbers:** a number next to money is money. Times need am/pm, a colon, or a word like "baje".
 
