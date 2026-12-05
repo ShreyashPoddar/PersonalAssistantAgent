@@ -16,6 +16,28 @@ class DebugInjectReceiver : BroadcastReceiver() {
     @Inject lateinit var repository: com.paa.assistant.data.repository.TaskRepository
 
     override fun onReceive(context: Context, intent: Intent) {
+        // --el deltask <id>: delete one task the owner asked to remove (stops its ring, cancels its alarm)
+        // --es sql "<UPDATE/DELETE …>": one owner-approved data fix on the encrypted DB
+        if (intent.hasExtra("deltask") || intent.hasExtra("sql")) {
+            val pending = goAsync()
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    val db = com.paa.assistant.data.db.AppDatabase.getInstance(context)
+                    if (intent.hasExtra("deltask")) {
+                        val id = intent.getLongExtra("deltask", -1L)
+                        PaaCallService.current?.onDisconnect()
+                        com.paa.assistant.core.reminders.ReminderScheduler.cancel(context, id)
+                        db.taskDao().deleteById(id)
+                        context.getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                        android.util.Log.i("PAA_Debug", "deleted task $id")
+                    }
+                    intent.getStringExtra("sql")?.let { db.openHelper.writableDatabase.execSQL(it); android.util.Log.i("PAA_Debug", "sql ok") }
+                } catch (e: Exception) {
+                    android.util.Log.e("PAA_Debug", "fix failed: ${e.javaClass.simpleName}: ${e.message}")
+                } finally { pending.finish() }
+            }
+            return
+        }
         // --ez reset true: clean slate for tools/eval_chats.py (chat tasks, chat memory, ✓/✗ examples, log)
         if (intent.getBooleanExtra("reset", false)) {
             // Wipes every chat task, the chat history and the owner's ✓/✗: emulator only. On 2026-11-19 a test
