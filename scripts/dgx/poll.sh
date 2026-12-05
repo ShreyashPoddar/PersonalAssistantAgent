@@ -181,7 +181,8 @@ hold_pause() {  # control.hold (owner): pause every running PAA job losslessly; 
 }
 
 gpu_wanting() {  # PAA GPU jobs ready to start now: paused ones + queued GPU jobs whose input is done
-  local n id step ref out after gpus resume args
+  # $1 (optional): skip queued jobs asking for more cards than this (they can't start yet)
+  local n id step ref out after gpus resume args cap=${1:-99}
   if [ "$HOLD" = 1 ]; then n=0; else n=$(grep -c . "$PAUSED" 2>/dev/null || true); n=${n:-0}; fi
   while IFS=$'\x1f' read -r id step ref out after gpus resume args; do
     [ -n "$id" ] || continue
@@ -189,6 +190,7 @@ gpu_wanting() {  # PAA GPU jobs ready to start now: paused ones + queued GPU job
     grep -qxF "$id" "$STATE" && continue
     [ "$step" = export ] || [ "$gpus" = 0 ] && continue
     [ -z "$after" ] || [ -f "$ART/$after/.done" ] || continue
+    [ "${gpus:-1}" -gt "$cap" ] && continue
     n=$((n + ${gpus:-1}))
   done < "$ROOT/queue.parsed"
   echo "$n"
@@ -223,8 +225,12 @@ launch_one() {  # $@ = id step ref out after gpus resume args -> launch.sh rc; r
 keep_reserve() {  # owner 2026-11-28: always hold PAA's 2 cards; a reserve job only holds one (train/reserve.py)
   local want=${PAA_KEEP_CARDS:-2} have id
   have=$((PAA_CARDS + LAUNCHED_GPU))
-  if [ "$(gpu_wanting)" -gt 0 ]; then       # real PAA work is ready: every reserve gives its card to it (a 2-card
-    for id in $(running_ids | grep '^reserve-'); do pause_job "$id"; done   # job would wait forever behind one)
+  # real PAA work that can start (fits in the budget + the reserves' own cards): every reserve gives its card to it
+  # (a 2-card job would wait forever behind one). A 2-card job when only 1 more is allowed can't start: keep holding
+  # (2026-12-05: data-v28 --gpus 2 with ALLOW 1 left PAA on 1 card and no reserve).
+  local fit=$((ALLOW + $(running_ids | grep -c '^reserve-')))
+  if [ "$(gpu_wanting "$fit")" -gt 0 ]; then
+    for id in $(running_ids | grep '^reserve-'); do pause_job "$id"; done
     return
   fi
   while [ "$have" -lt "$want" ] && [ "$ALLOW" -gt 0 ]; do
