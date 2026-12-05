@@ -1,0 +1,66 @@
+import json
+
+import pa_turn
+
+
+def test_clean_keeps_known_calls():
+    o = pa_turn.clean({"calls": [{"tool": "find_payments", "args": {"q": "swiggy"}}, {"tool": "Undo"}], "reply": " ok "})
+    assert o == {"calls": [{"tool": "find_payments", "args": {"q": "swiggy"}}, {"tool": "undo", "args": {}}], "reply": "ok"}
+
+
+def test_clean_drops_bad_calls_keeps_unknown_for_phone_error():
+    o = pa_turn.clean({"calls": [{"tool": "wipe_all"}, "x", {"args": {}}, {"tool": 3}, {"tool": " "}], "reply": "hi"})
+    assert o == {"calls": [{"tool": "wipe_all", "args": {}}], "reply": "hi"}
+
+
+def test_clean_odd_shapes():
+    assert pa_turn.clean(["x"]) == {"calls": [], "reply": ""}
+    assert pa_turn.clean("only text") == {"calls": [], "reply": "only text"}
+    assert pa_turn.clean(None) == {"calls": [], "reply": ""}
+    assert pa_turn.clean({"calls": {"tool": "find_tasks", "args": []}, "reply": None}) == \
+        {"calls": [{"tool": "find_tasks", "args": {}}], "reply": ""}
+    assert len(pa_turn.clean({"calls": [{"tool": "undo"}] * 20})["calls"]) == 8
+
+
+def test_writes_are_tools():
+    assert pa_turn.WRITES <= pa_turn.TOOL_NAMES
+
+
+def test_messages_order_and_roles():
+    hist = [{"who": "pa", "text": "Which one?"}, {"who": "me", "text": "x" * 2000}]
+    steps = [{"calls": [{"tool": "find_tasks", "args": {}}], "results": [{"ok": True}]}]
+    m = pa_turn.messages("Owner", "Sun 2026-12-06 03:30", "the first one", {"tasks": []}, "", hist, steps)
+    assert [x["role"] for x in m] == ["system", "assistant", "user", "user", "assistant", "user"]
+    assert len(m[2]["content"]) == 600 and m[3]["content"] == "the first one"
+    assert json.loads(m[4]["content"])["calls"][0]["tool"] == "find_tasks"
+    assert m[5]["content"].startswith("Tool results: ")
+    assert "Sun 2026-12-06 03:30" in m[0]["content"] and "(nothing yet)" in m[0]["content"]
+
+
+def test_step_parses_model_reply(monkeypatch):
+    sent = {}
+
+    class R:
+        def __init__(self, content):
+            self.content = content
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": self.content}}]}).encode()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake(req, timeout=0):
+        sent["url"] = req.full_url
+        sent["body"] = json.loads(req.data)
+        return R(json.dumps({"calls": [{"tool": "find_ious", "args": {}}, {"tool": "rm_rf"}], "reply": ""}))
+
+    monkeypatch.setattr(pa_turn.urllib.request, "urlopen", fake)
+    o = pa_turn.step("http://127.0.0.1:8081/", "Owner", "now", "who owes me?")
+    assert sent["url"] == "http://127.0.0.1:8081/v1/chat/completions"
+    assert sent["body"]["lora"] == [{"id": 0, "scale": 0.0}]
+    assert sent["body"]["response_format"]["json_schema"]["schema"] is not None
+    assert o == {"calls": [{"tool": "find_ious", "args": {}}, {"tool": "rm_rf", "args": {}}], "reply": ""}

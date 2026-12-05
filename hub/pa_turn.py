@@ -101,12 +101,26 @@ def messages(owner: str, now: str, text: str, snapshot: dict | None, about: str,
     return msgs
 
 
-def clean(o: dict) -> dict:
+TOOL_NAMES = set(CALL["properties"]["tool"]["enum"])
+
+
+def clean(o) -> dict:
+    """Model output -> {calls, reply}; odd shapes (bare list/string, one call as a dict, unknown tools) are made safe."""
+    if isinstance(o, str):
+        return {"calls": [], "reply": o.strip()[:1200]}
+    if not isinstance(o, dict):
+        return {"calls": [], "reply": ""}
+    raw = o.get("calls")
+    if isinstance(raw, dict):
+        raw = [raw]
     calls = []
-    for c in (o.get("calls") or [])[:8]:
+    for c in (raw if isinstance(raw, list) else [])[:8]:
         if isinstance(c, dict) and isinstance(c.get("tool"), str):
-            calls.append({"tool": c["tool"], "args": c.get("args") if isinstance(c.get("args"), dict) else {}})
-    return {"calls": calls, "reply": str(o.get("reply") or "").strip()[:1200]}
+            tool = c["tool"].strip().lower()   # unknown tools stay: the phone answers them with an error the model sees
+            if tool:
+                calls.append({"tool": tool, "args": c.get("args") if isinstance(c.get("args"), dict) else {}})
+    reply = o.get("reply")
+    return {"calls": calls, "reply": (reply if isinstance(reply, str) else "").strip()[:1200]}
 
 
 def step(llm_url: str, owner: str, now: str, text: str, snapshot: dict | None = None, about: str = "",
