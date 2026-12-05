@@ -188,7 +188,21 @@ class LocalTaskParser @Inject constructor() {
 
     private fun matchesReschedule(s: String): Boolean =
         rescheduleTime(s) != null && (rescheduleVerb.containsMatchIn(s) || correction.containsMatchIn(s)) &&
-            !Regex("\\b(new task|another|also remind|add)\\b").containsMatchIn(s)
+            !Regex("\\b(new task|another|also remind|add)\\b").containsMatchIn(s) && !looksLikeMoneyEdit(s)
+
+    // "change 7500 to 1250", "bus expense to 648", "the 1298 transaction": money, never a new task time
+    private val moneyWords = Regex("₹|\\b(rs|inr|rupees?|transactions?|payments?|paid|pay|spent|expenses?|salary|amount|bill|upi|txn|refund|cost)\\b")
+    private val bareNumber = Regex("(?<![\\d:.])\\d{3,6}(?![\\d:.])")
+
+    private fun looksLikeMoneyEdit(s: String): Boolean {
+        if (Regex("\\b(am|pm|baje|o'?clock)\\b").containsMatchIn(s)) return false
+        if (moneyWords.containsMatchIn(s)) return true
+        // a 3–6 digit number that can't be a clock time (7500, 12000) marks an amount edit
+        return bareNumber.findAll(s).any { m ->
+            val v = m.value
+            v.length > 4 || v.dropLast(2).toInt() > 23 || v.takeLast(2).toInt() > 59
+        }
+    }
 
     private fun parseReschedule(raw: String, norm: String): LocalParseResult {
         // "change the time of DBMS assignment to 10" → hint "dbms assignment"; "that/it/this" → last task

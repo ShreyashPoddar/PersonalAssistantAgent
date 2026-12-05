@@ -1,6 +1,7 @@
 package com.paa.assistant.core.router
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,6 +41,18 @@ class RescheduleTest {
         assertEquals(LocalIntent.RESCHEDULE_TASK, r.intent)
         assertEquals("check github repo", r.taskTitle)
         assertNotNull(r.timestamp)
+    }
+
+    @Test fun `money edits are not task times`() {
+        for (s in listOf(
+            "change 7500 to 1250 obviously",
+            "change bus expense to 648",
+            "change it to 648, the bus transaction",
+            "no the payment was 1298",
+            "update the salary to 1250",
+        )) assertNotEquals(s, LocalIntent.RESCHEDULE_TASK, parser.parse(s).intent)
+        assertEquals(LocalIntent.RESCHEDULE_TASK, parser.parse("move it from 1030 to 1130").intent)
+        assertEquals(LocalIntent.RESCHEDULE_TASK, parser.parse("change the bill payment reminder to 5 pm").intent)
     }
 
     @Test fun `combined time words from several messages`() {
