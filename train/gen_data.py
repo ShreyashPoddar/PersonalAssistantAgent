@@ -16,6 +16,7 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import sys
 from datetime import datetime, timedelta
@@ -302,6 +303,21 @@ def no_task_category(cat: str) -> bool:
     return bool(re.search(r"[-(] ?not (a|the owner's) task\b", cat)) and not re.search(r"\bOR\b|[-(] ?a task\b", cat)
 
 
+# categories written to ALWAYS hold an owner task (a plain ask, a reminder, the owner's own promise). The teacher
+# labelled 1-7 % of each "no task" (data-v17-r7..v27, ~450 rows a round): those rows teach the student to skip real
+# asks, which is exactly how 12B rounds after v22 miss real-set requests (tasks [] plus a "why no task" reason).
+TASK_PREFIXES = ("someone @mentions the owner in a group asking them to confirm", "a request that uses the owner's own name",
+                 "someone asks the owner for two or three", "a request in pieces", "someone only states what they need",
+                 "the owner promises to do something", "a request that arrives in pieces", "a friend asks the owner for a favour",
+                 "two unrelated tasks in one message", "a classmate or teacher reminds the owner",
+                 "a short, informal Hinglish request", "a request with no name or @mention",
+                 "a request asked as a polite question", "a LONG request in pieces", "the owner promises two different things")
+
+
+def task_category(cat: str) -> bool:
+    return isinstance(cat, str) and cat.startswith(TASK_PREFIXES)
+
+
 def sane(label: dict, prompt: str, n_open: int) -> str:
     """'' if the label is usable, else why not."""
     owner_line = next((l for l in prompt.splitlines() if l.startswith("Owner: ")), "")
@@ -359,7 +375,8 @@ def safe_chat(call, convs, _top=True):
 def main():
     # shared GPU budget: the DGX poller may ask for the card back -> stop now; a re-run continues from the
     # finished chunks in labeled.jsonl (only the chunk in progress is redone)
-    signal.signal(signal.SIGUSR1, lambda *_: (print('PAUSED (shared GPU budget)', flush=True), os._exit(75)))
+    if hasattr(signal, "SIGUSR1"):   # Linux only (tests run on Windows)
+        signal.signal(signal.SIGUSR1, lambda *_: (print('PAUSED (shared GPU budget)', flush=True), os._exit(75)))
     ap = argparse.ArgumentParser()
     ap.add_argument("--n", type=int, default=20000)
     ap.add_argument("--out", required=True)
@@ -371,8 +388,19 @@ def main():
                     help="allow CUDA graphs / torch.compile (faster, but more ways to fail at start-up)")
     ap.add_argument("--shard", type=int, default=0, help=argparse.SUPPRESS)    # set by fan_out for its workers
     ap.add_argument("--shards", type=int, default=0, help=argparse.SUPPRESS)
+    ap.add_argument("--from", dest="src", default="",
+                    help="re-split an older round under the current filters: copy its labeled*.jsonl into --out (a "
+                         "name is looked up beside --out) and only run the split; no teacher, no GPU")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    if a.src:
+        src = Path(a.src) if Path(a.src).is_absolute() else out.parent / a.src
+        files = labeled_files(src)
+        if not files:
+            raise SystemExit(f"no labeled*.jsonl in {src}")
+        for f in files:
+            shutil.copyfile(f, out / f.name)
+        return finish(out)
     devs = [d for d in os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",") if d.strip()]
     if not a.shards and len(devs) >= 2 * a.tp:   # a job given several cards: one teacher per card, half the work each
         return fan_out(a, out, devs)
@@ -424,6 +452,7 @@ def main():
                     why = ("unparsable" if not isinstance(gold, dict) or not all(isinstance(x, dict) for x in alts) else
                            "teacher disagrees" if not all(agree(gold, x) for x in alts) else
                            "category says no task" if no_task_category(p["category"]) and gold.get("tasks") else
+                           "category says task" if task_category(p["category"]) and not gold.get("tasks") else
                            sane(gold, conv[1]["content"], len(r["ctx"]["open_tasks"])))
                     row = {"idx": p["idx"], "keep": not why, "why": why, **r}
                     if not why:
@@ -474,6 +503,9 @@ def fan_out(a, out: Path, devs: list) -> None:
 def finish(out: Path) -> None:
     # split by a hash of the id, so re-runs and resumes always put a record in the same split
     rows = [json.loads(l) for f in labeled_files(out) for l in f.open(encoding="utf-8")]
+    for r in rows:   # rounds labelled before the filter existed get it here (a --from re-split applies it too)
+        if r.get("keep") and task_category(r.get("category")) and not r["target"]["tasks"]:
+            r["keep"], r["why"] = False, "category says task"
     kept = [r for r in rows if r.get("keep")]
     splits = {"train": [], "val": [], "test": []}
     for r in kept:

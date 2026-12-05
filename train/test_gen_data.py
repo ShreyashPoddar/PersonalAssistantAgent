@@ -104,6 +104,23 @@ def test_finish_writes_by_category_stats(tmp_path):
     assert st["by_category"] == {"c1": [1, 2]} and st["kept"] == 1
 
 
+def test_task_category_rows_without_tasks_are_dropped_at_split_and_from_resplits(tmp_path, monkeypatch):
+    import json
+    ask = "a friend asks the owner for a favour (send notes)"
+    assert g.task_category(ask) and not g.task_category("a reply showing one of the owner's OPEN tasks is now finished")
+    assert not g.task_category(None)
+    src = tmp_path / "data-v1"; src.mkdir()
+    rows = [{"idx": 0, "id": "syn-0", "category": ask, "keep": True, "target": {"tasks": [{"title": "Send notes"}]}},
+            {"idx": 1, "id": "syn-1", "category": ask, "keep": True, "target": {"tasks": []}},
+            {"idx": 2, "id": "syn-2", "category": "casual chat, jokes", "keep": True, "target": {"tasks": []}}]
+    (src / "labeled-s0.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["gen_data.py", "--out", str(tmp_path / "data-v1f"), "--from", "data-v1"])
+    g.main()
+    st = json.loads((tmp_path / "data-v1f" / "stats.json").read_text())
+    assert st["kept"] == 2 and st["rejected"] == {"category says task": 1}
+    assert (src / "labeled-s0.jsonl").read_text(encoding="utf-8").count("\n") == 3   # the source round is untouched
+
+
 def test_long_one_to_one_request_in_pieces_is_never_a_group_burst():
     cat = next(c for c in g.CATEGORIES if c[0].startswith("a LONG request in pieces in a 1:1 chat"))
     assert cat[1] == "burst"
