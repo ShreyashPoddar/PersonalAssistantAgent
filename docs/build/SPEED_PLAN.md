@@ -75,3 +75,15 @@ few-shot prompt is evicted from the 2 slots by other prompts — try a smaller p
 2026-12-03 21:50: measured with llama-server `timings`: the /command prompt IS cached (prompt_n 1 even after
 guest replies); the time was decoding ~73 tokens of all-fields JSON (mostly nulls). Now only `intent` is required
 and the examples are compact without nulls: 43 tokens, command set 99/100 both ways, 3.77 -> 2.34 s each.
+
+## Step 5 done (2026-12-05): MTP speculative decoding
+The 12B's own multi-token-prediction head (`ggml-org/gemma-4-12B-it-GGUF` → `mtp-gemma-4-12B-it-Q8_0.gguf`, 0.47 GB,
+`--spec-type draft-mtp -md … -ngld 99`, default draft length 3; 6 was no better). Draft acceptance ~0.3-0.4.
+
+| p50 | without MTP | with MTP |
+|---|---|---|
+| guest | 1.29 s | 1.06 s |
+| owner_chat | 0.78 s | 0.54 s |
+| command | 1.11 s | 0.67 s |
+| owner_pa | 0.77 s | 0.48 s |
+| guest x3 at once | 3.09 s | 2.69 s |
