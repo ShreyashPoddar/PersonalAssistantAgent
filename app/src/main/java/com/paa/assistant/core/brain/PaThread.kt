@@ -32,11 +32,15 @@ object PaThread {
         val rows = rowsNewestFirst.filter { now - it.createdAt <= windowMs }.sortedBy { it.id }
         val out = ArrayList<Pair<String, String>>()
         var asked: String? = null
+        var lastWasPa = false
         for (r in rows) {
             val mine = r.line.startsWith("You: ")
             val text = r.line.substringAfter(": ").trim()
-            if (mine) asked = text
+            if (text.isEmpty()) continue
+            if (mine) asked = if (asked == null) text else "$asked\n$text"   // a question sent in pieces stays whole
             else if (asked != null) { out += asked to text; asked = null }
+            else if (lastWasPa && out.isNotEmpty()) out[out.size - 1] = out.last().let { it.first to "${it.second}\n$text" }   // PA's 2nd line
+            lastWasPa = !mine
         }
         return out.takeLast(max)
     }
