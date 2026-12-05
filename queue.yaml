@@ -130,4 +130,4 @@ jobs:
   - {id: mslesseg-rerun1, step: mslesseg, ref: 7f2c035d6809, out: mslesseg, gpus: 1, args: "--rerun-test"}
   - {id: lora-12b-v30, step: train, ref: b5ed1366de92, out: train-12b-v30, after: data-v27, args: "--lora --base google/gemma-4-12B-it --extra-data data-v24 --epochs 2"}
   - {id: lora-12b-v31, step: train, ref: b5ed1366de92, out: train-12b-v31, after: data-v24, args: "--lora --base google/gemma-4-12B-it --extra-data data-v21 --epochs 2"}
-control: {status: 179, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7, mslesseg-1, data-v24-r1], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12, data-v24-r1, lora-12b-v30], purge: [mslesseg-1]}
+control: {status: 180, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7, mslesseg-1, data-v24-r1], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12, data-v24-r1, lora-12b-v30], purge: [mslesseg-1]}
