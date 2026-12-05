@@ -75,13 +75,15 @@ object HinglishNormalizer {
 
     // ── Days ────────────────────────────────────────────────────────────────
     private val days = listOf(
-        "aaj raat" to "tonight", "aaj shaam" to "this evening", "aaj subah" to "this morning",
-        "aaj dopahar" to "this afternoon", "kal subah" to "tomorrow morning", "kal shaam" to "tomorrow evening",
-        "kal raat" to "tomorrow night", "parso" to "day after tomorrow",
+        "aaj raat" to "tonight", "aaj (?:shaam|sham)" to "this evening", "aaj (?:subah|savere)" to "this morning",
+        "aaj (?:dopahar|dopehar)" to "this afternoon", "kal (?:subah|savere)" to "tomorrow morning",
+        "kal (?:shaam|sham)" to "tomorrow evening", "kal (?:dopahar|dopehar)" to "tomorrow afternoon",
+        "kal raat" to "tomorrow night", "(?:parso|parson|parsoon|parsu)" to "day after tomorrow",
         "kal" to "tomorrow", "aaj" to "today", "abhi" to "now",
-        "somvar" to "monday", "mangalvar" to "tuesday", "budhvar" to "wednesday", "guruvar" to "thursday",
-        "brihaspativar" to "thursday", "shukravar" to "friday", "shanivar" to "saturday",
-        "ravivar" to "sunday", "itvaar" to "sunday", "raviwar" to "sunday"
+        // both v and w spellings are common in typed Hinglish ("somwar", "shukrawar")
+        "som[vw]aa?r" to "monday", "mangal[vw]aa?r" to "tuesday", "budh[vw]aa?r" to "wednesday",
+        "guru[vw]aa?r" to "thursday", "brihaspati[vw]aa?r" to "thursday", "shukr[ae]?[vw]aa?r" to "friday",
+        "shani[vw]aa?r" to "saturday", "ravi[vw]aa?r" to "sunday", "it[vw]aa?r" to "sunday"
     ).map { (h, e) -> Regex("$hi$h$end") to e }
 
     // ── Intents ─────────────────────────────────────────────────────────────

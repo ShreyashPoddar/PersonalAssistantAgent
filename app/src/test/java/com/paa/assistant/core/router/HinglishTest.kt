@@ -84,6 +84,19 @@ class HinglishTest {
         assertEquals("kalpana", t("kalpana"))   // 'kal' inside a word stays
     }
 
+    @Test fun `day spelling variants`() {
+        val t = HinglishNormalizer::translateTimes
+        assertEquals("day after tomorrow", t("parson"))
+        assertEquals("tomorrow evening", t("kal sham"))
+        assertEquals("tomorrow afternoon", t("kal dopehar"))
+        assertEquals("this evening", t("aaj sham"))
+        assertEquals("monday", t("somwar"))
+        assertEquals("friday", t("shukrawar"))
+        assertEquals("wednesday", t("budhwar"))
+        assertEquals("next saturday", t("agle shaniwar"))
+        assertEquals("parsons", t("parsons"))   // inside a word stays
+    }
+
     @Test fun `ho gaya marks done`() {
         val r = parser.parse("assignment ho gaya")
         assertEquals(LocalIntent.COMPLETE_TASK, r.intent)
