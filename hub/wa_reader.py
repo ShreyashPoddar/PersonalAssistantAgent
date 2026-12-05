@@ -34,7 +34,7 @@ PLACEHOLDER = re.compile(r"^(?:[^\w\s]+\s*)?(This message was deleted(?: by (?:a
 SYSTEM = re.compile(r"^(?:[^\w\s]+\s*)?(?:~?\s?.{1,40}\s(?:joined using this group's invite link|added you|removed you|"
                     r"changed (?:the group name|the subject|the group description|this group's (?:icon|settings)|"
                     r"the group icon|their phone number).*|created group\s.*|turned (?:on|off) disappearing messages.*|"
-                    r"pinned a message)|You joined using this group's invite link|You were added|You're now an admin|"
+                    r"pinned a message|reacted\s[^\w\s]{1,12}\sto\b.*)|You joined using this group's invite link|You were added|You're now an admin|"
                     r"Your security code with .{1,40} changed.*|Messages and calls are end-to-end encrypted.*|"
                     r"Disappearing messages were turned (?:on|off).*|This (?:chat|business) is with a business account.*)$",
                     re.I)
