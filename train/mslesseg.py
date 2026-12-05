@@ -185,18 +185,64 @@ def rerun_test(py: str, code: Path, work: Path, repo: str):
     log("uploaded both tarballs ->", repo, "mslesseg-results/rerun/ (nothing deleted on this box)")
 
 
+EXTERNAL = r"""
+cd {OUT}
+echo "== 1. unzip into a new folder (training code src/code and src/work/runs untouched)"
+if [ -e mslesseg_code_external ]; then echo "mslesseg_code_external already exists: not overwritten"
+else unzip -q {ZIP} && echo "created $(pwd)/mslesseg_code_external ($(find mslesseg_code_external -type f | wc -l) files)"; fi
+echo "== 2. FSL"
+echo '$ which flirt'; which flirt || true
+echo '$ echo $FSLDIR'; echo "$FSLDIR"
+echo '(same two in a login shell:)'; bash -lc 'which flirt; echo "FSLDIR=$FSLDIR"' 2>&1 || true
+echo "module command: $(type -t module || echo none); conda: $(command -v conda || echo none)"
+echo "free space in $(pwd): $(df -h . | awk 'NR==2 {{print $4}}')"
+echo "== 3. smoke test (python = {PY})"
+cd mslesseg_code_external
+set -o pipefail
+CUDA_VISIBLE_DEVICES= {PY} tests/smoke_external.py > {OUT}/smoke_external.log 2>&1; echo "exit code $?"
+echo "--- last 20 lines:"; tail -20 {OUT}/smoke_external.log
+echo "== 4. MSLesSeg runs folder: {WORK} ($(ls {WORK}/runs/*/*/seed*/best.pt | grep -vc /pilot/) best.pt without runs/pilot)"
+"""
+
+
+def external_setup(out: Path, py: str, repo: str):
+    """Sir's mail 2026-12-05 (MSSEG-2016 prep): unzip his new code beside the training code, FSL check, CPU smoke test.
+    Nothing is trained, nothing in src/ is changed; the report goes to the log and to HF."""
+    import shlex
+    from huggingface_hub import HfApi, hf_hub_download
+    z = hf_hub_download(repo, "mslesseg-input/external/MSSEG_external_validation_code.zip", repo_type="dataset",
+                        token=os.environ.get("HF_TOKEN"), local_dir=str(out / "dl"))
+    q = lambda p: shlex.quote(Path(p).as_posix())
+    script = EXTERNAL.format(OUT=q(out), ZIP=q(z), PY=q(py), WORK=q(out / "src" / "work"))
+    rep = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    text = rep.stdout + rep.stderr
+    print(text, flush=True)
+    (out / "external_setup.txt").write_text(text)
+    api = HfApi(token=os.environ["HF_TOKEN"])
+    for f in ("external_setup.txt", "smoke_external.log"):
+        if (out / f).exists():
+            api.upload_file(path_or_fileobj=str(out / f), path_in_repo=f"mslesseg-results/external/{f}", repo_id=repo,
+                            repo_type="dataset", commit_message=f"mslesseg external setup: {f}")
+    log("external setup report uploaded")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--per-gpu", type=int, default=2, help="training runs at once on each card")
     ap.add_argument("--rerun-test", action="store_true",
                     help="Sir's RERUN_TEST_STEP.md: infer/evaluate/stats only from the saved checkpoints; keeps everything")
+    ap.add_argument("--external-setup", action="store_true",
+                    help="Sir's MSSEG prep: unzip mslesseg_code_external, FSL check, CPU smoke test; nothing else")
     a = ap.parse_args()
     for s in (signal.SIGUSR1, signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, stop_children)
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     repo = os.environ.get("PAA_HF_REPO", "ShreyashPoddar/paa-artifacts")
+    if a.external_setup:
+        external_setup(out, venv(out), repo)
+        return
     if a.rerun_test:
         (out / ".no_backup").touch()   # the poller must not copy GBs of his data to HF; the job uploads its 2 tarballs
     code, work = fetch(out, repo)
