@@ -40,6 +40,9 @@ BASE = {
 }
 
 
+PICKS = {"edit_payment", "delete_payment", "edit_task", "complete_task", "delete_task", "settle_iou", "forget"}
+
+
 class Phone:
     """The app's tools on fake data (same rules as the Kotlin side)."""
 
@@ -63,6 +66,8 @@ class Phone:
 
     def run(self, call: dict) -> dict:
         t, a = call["tool"], call.get("args") or {}
+        if t in PICKS and str(a.get("fits", "1")).strip() not in ("1", "1.0"):
+            return {"ok": False, "error": f"{a.get('fits')} items fit: ask him which one, with numbered options"}
         try:
             return getattr(self, "t_" + t)(a)
         except Exception as e:  # noqa: BLE001
@@ -249,7 +254,7 @@ SCENARIOS = [
     ("alarms_off", ["turn off alarms for now"],
      lambda d, r: not d["settings"][0]["on"]),
     ("groups_stay_off", ["is PA replying in groups?"],
-     lambda d, r: not d["settings"][2]["on"] and ("no" in r.lower() or "off" in r.lower())),
+     lambda d, r: not d["settings"][2]["on"] and "off" in r.lower()),
     ("iou_add", ["praveen owes me 648 for the bus"],
      lambda d, r: any(x["person"].lower().startswith("praveen") and x["amount"] == 648 and x["direction"] == "OWED_TO_ME" for x in d["ious"])),
     ("iou_settle", ["naman paid me back"],

@@ -85,6 +85,8 @@ object PaAgent {
     private val WRITES = setOf("edit_payment", "delete_payment", "add_task", "edit_task", "complete_task", "delete_task",
         "add_iou", "settle_iou", "remember", "forget", "set_setting", "undo")
 
+    private val PICKS = setOf("edit_payment", "delete_payment", "edit_task", "complete_task", "delete_task", "settle_iou", "forget")
+
     private fun words(t: String?) = Regex("[\\p{L}\\p{N}]{3,}").findAll(t?.lowercase() ?: "").map { it.value }.toList()
 
     private fun matches(hay: String, text: String?): Boolean {
@@ -135,6 +137,9 @@ object PaAgent {
                 AppBlueprint.SETTINGS.forEach { st -> put(JSONObject().put("key", st.key).put("title", st.title).put("on", runCatching { st.get(ctx) }.getOrDefault(false))) } })
             "undo" -> return AppBlueprint.undoLast()?.let { ok.put("result", it) } ?: JSONObject().put("ok", false).put("error", "nothing to undo")
         }
+        // a change to an existing item needs exactly one item to fit what he said; otherwise PA must ask which
+        if (tool in PICKS && (s("fits") ?: "1").toDoubleOrNull() != 1.0)
+            return JSONObject().put("ok", false).put("error", "${s("fits")} items fit: ask him which one, with numbered options")
         // writes → AppBlueprint edits (checked there against ids and allowed fields)
         val ops: List<JSONObject> = when (tool) {
             "edit_payment" -> listOf("amount", "note", "category", "who", "direction").mapNotNull { f -> s(f)?.let { op("set", "txn", s("id")).put("field", f).put("value", it) } }
