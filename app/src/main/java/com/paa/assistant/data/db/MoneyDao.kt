@@ -45,4 +45,23 @@ interface MoneyDao {
 
     @Query("UPDATE ledger SET settledAt = :at WHERE id = :id")
     suspend fun settle(id: Long, at: Long)
+
+    // ── PA edits (AppBlueprint): the owner's corrections by chat ──
+    @Query("SELECT * FROM transactions WHERE id = :id")
+    suspend fun txn(id: String): TransactionEntity?
+
+    @androidx.room.Update
+    suspend fun updateTxn(t: TransactionEntity)
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteTxn(id: String)
+
+    @Query("SELECT * FROM ledger WHERE id = :id")
+    suspend fun iou(id: Long): LedgerEntryEntity?
+
+    @androidx.room.Update
+    suspend fun updateIou(e: LedgerEntryEntity)
+
+    @Query("DELETE FROM ledger WHERE id = :id")
+    suspend fun deleteIou(id: Long)
 }

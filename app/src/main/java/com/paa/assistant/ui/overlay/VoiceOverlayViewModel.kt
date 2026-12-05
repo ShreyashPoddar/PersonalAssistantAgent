@@ -308,8 +308,17 @@ class VoiceOverlayViewModel @Inject constructor(
         if (!localOnly && !skipBrain && !com.paa.assistant.core.shop.Shopper.hasPending() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(input)) {
             _uiState.value = _uiState.value.copy(finalUserText = input, partialText = "", errorMessage = "")
             viewModelScope.launch {
-                val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, input)
-                val handled = act != null && runBrain(act, input)
+                // only the owner (typed, or voice-verified) may change the app by asking
+                val owner = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified ||
+                    !com.paa.assistant.core.audio.VoicePrint.isOn(repository.context)
+                val B = com.paa.assistant.core.brain.AppBlueprint
+                val edit = owner && B.looksLikeEdit(input)
+                val act = if (edit) null else com.paa.assistant.core.router.CommandBrain.ask(repository.context, input)
+                var handled = act != null && runBrain(act, input)
+                if (!handled && owner && (edit || act != null)) {
+                    B.handle(repository.context, repository, moneyDao, input, synchronized(turns) { turns.toList() })
+                        ?.let { deliverResponse(it); handled = true }
+                }
                 if (!handled) processCommand(input, localOnly, spoken, skipBrain = true)
             }
             return
@@ -488,7 +497,10 @@ class VoiceOverlayViewModel @Inject constructor(
                     val combinedContext = "$taskSummary\n$calendarSummary"
 
                     // Laptop AI first: it answers as PA, knowing the owner and this conversation (context window)
-                    com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, input, synchronized(turns) { turns.toList() })?.let {
+                    val ownerAsks = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified ||
+                    !com.paa.assistant.core.audio.VoicePrint.isOn(repository.context)
+                    (if (ownerAsks) com.paa.assistant.core.brain.AppBlueprint.handle(repository.context, repository, moneyDao, input, synchronized(turns) { turns.toList() })
+                     else com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, input, synchronized(turns) { turns.toList() }))?.let {
                         deliverResponse(it)
                         return@launch
                     }

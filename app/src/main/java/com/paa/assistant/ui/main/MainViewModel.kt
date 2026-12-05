@@ -413,12 +413,20 @@ class MainViewModel @Inject constructor(
             viewModelScope.launch { repository.memoryCommand(trimmed)?.let { _aiResponse.value = it } }
             return
         }
-        // The command brain (laptop model) reads it first; what it can't run goes through the rules below
+        // The command brain (laptop model) reads it first. Edits ("change 7500 to 1250", "turn off alarms", "undo") and
+        // whatever the brain can't run go to PA with the app's blueprint and this chat; the phone's rules only when the
+        // laptop is away (owner 2026-12-05: rules misread "change 7500 to 1250" as a task time)
         if (!skipBrain && com.paa.assistant.core.shop.Shopper.hasPending().not() && !com.paa.assistant.core.money.SavedOrders.isUsualCommand(trimmed)) {
             viewModelScope.launch {
                 _isProcessing.value = true
-                val act = com.paa.assistant.core.router.CommandBrain.ask(repository.context, trimmed)
-                val handled = act != null && runBrain(act, trimmed)
+                val B = com.paa.assistant.core.brain.AppBlueprint
+                val edit = B.looksLikeEdit(trimmed)
+                val act = if (edit) null else com.paa.assistant.core.router.CommandBrain.ask(repository.context, trimmed)
+                var handled = act != null && runBrain(act, trimmed)
+                if (!handled && (edit || act != null)) {
+                    B.handle(repository.context, repository, moneyDao, trimmed,
+                        com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory))?.let { _aiResponse.value = it; handled = true }
+                }
                 _isProcessing.value = false
                 if (!handled) processCommand(trimmed, skipBrain = true)
             }
@@ -500,7 +508,7 @@ class MainViewModel @Inject constructor(
 
                         // Laptop AI first, with the PA chat's recent turns as its context window
                         val turns = com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)
-                        com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, trimmed, turns)?.let {
+                        com.paa.assistant.core.brain.AppBlueprint.handle(repository.context, repository, moneyDao, trimmed, turns)?.let {
                             _aiResponse.value = it
                             return@launch
                         }

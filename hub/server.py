@@ -152,7 +152,7 @@ def ask_llm(url: str, mode: str, prompt: str, timeout: float = 60) -> str:
 
 
 # Priority gate: requests PA is replying with vs. work that can wait a few seconds
-FOREGROUND = {"/guest", "/owner_pa", "/owner_chat", "/command", "/self_reply", "/call/assist", "/call/agent/start",
+FOREGROUND = {"/guest", "/owner_pa", "/owner_chat", "/app_do", "/command", "/self_reply", "/call/assist", "/call/agent/start",
               "/call/agent/hear", "/call/plan", "/screen_task", "/ask/answer", "/ask/plan"}
 BACKGROUND = {"/extract", "/compact", "/task_same", "/me/infer", "/srm/parse", "/srm/sp"}
 _GATE = threading.Condition()
@@ -277,6 +277,21 @@ def make_handler(token: str, started: float, llm: str | None = None, llm_mode: s
                         return self._send(200, ask_phone.plan(llm, q, now))
                     snips = [s for s in (b.get("snippets") or [])[:80] if isinstance(s, dict)]
                     return self._send(200, {"text": ask_phone.answer(llm, q, now, snips)})
+                except Exception as e:
+                    return self._send(502, {"error": f"model: {type(e).__name__}"})
+            if self.path == "/app_do":   # {owner, text, now, blueprint, about, history} → {reply, ops}: PA edits the app
+                if not llm:
+                    return self._send(503, {"error": "no model on this hub"})
+                import app_do
+                n = int(self.headers.get("Content-Length") or 0)
+                try:
+                    b = json.loads(self.rfile.read(n)) if 0 < n <= MAX_BODY else {}
+                    hist = [h for h in (b.get("history") or []) if isinstance(h, dict)]
+                    bp = b.get("blueprint") if isinstance(b.get("blueprint"), dict) else {}
+                    return self._send(200, app_do.run(llm, str(b.get("owner") or ""), str(b.get("text") or ""),
+                                                      str(b.get("now") or ""), bp, str(b.get("about") or ""), hist))
+                except ValueError:
+                    return self._send(400, {"error": "bad json"})
                 except Exception as e:
                     return self._send(502, {"error": f"model: {type(e).__name__}"})
             if self.path == "/owner_chat":   # {owner, text, about, history} → {reply}: PA chatting with its owner
