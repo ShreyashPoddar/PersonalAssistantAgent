@@ -133,4 +133,5 @@ jobs:
   - {id: mslesseg-ext1, step: mslesseg, ref: e1448003a4ea, out: mslesseg, gpus: 0, args: "--external-setup"}
   - {id: data-v29, step: gen_data, ref: e1448003a4ea, out: data-v29, gpus: 1, args: "--n 25000 --seed 29"}
   - {id: data-v17-r7f, step: gen_data, ref: d5c50c2276a3, out: data-v17-r7f, gpus: 0, args: "--from data-v17-r7"}
+  - {id: data-v21f, step: gen_data, ref: d5c50c2276a3, out: data-v21f, gpus: 0, args: "--from data-v21"}
 control: {status: 185, logs: [data-v1b, chain-1b-v1b, chain-270m-v1b, chain-1b-v2, chain-1b-v3, data-v7, lora-12b-v10, lora-12b-v11b, data-v17-r7, mslesseg-1, data-v24-r1], stop: [chain-270m-v4, chain-270m-v5, chain-1b-v7, export-1b-v7, lora-12b-v11, data-v12, data-v24-r1, lora-12b-v30], purge: [mslesseg-1]}
