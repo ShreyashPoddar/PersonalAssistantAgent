@@ -214,7 +214,9 @@ class Phone:
         return {"ok": True, "handed_over": True}
 
 
-CLAIM = re.compile(r"^\W*(?:done|ok,? done)\b|\bI(?:'ve| have)? (?:now |also )?(?:updated|changed|saved|remembered|deleted|removed|moved|turned|set|added|noted|marked|settled|undone|cancelled)\b", re.I)
+_CHANGED = "updated|changed|saved|remembered|deleted|removed|moved|turned|set|added|noted|marked|settled|undone|cancelled"
+CLAIM = re.compile(rf"^\W*(?:done|ok,? done)\b|\bI(?:'ve| have)? (?:now |also )?(?:{_CHANGED})\b|"
+                   rf"(?:^|[.!]\s+)(?:{_CHANGED}) (?:it|that|this|the|your|them)\b|\b(?:has|have|'s) been (?:{_CHANGED})\b", re.I)  # = PaAgent.CLAIM
 
 
 def turn(llm: str, phone: Phone, text: str, history: list[dict], max_steps: int = 4) -> tuple[str, int]:

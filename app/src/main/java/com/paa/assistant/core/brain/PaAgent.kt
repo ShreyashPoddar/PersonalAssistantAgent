@@ -25,9 +25,11 @@ object PaAgent {
     const val MAX_STEPS = 4
     private val ymdHm = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH)
 
-    /** First-person claims of a change ("Done", "I've updated …"). */
-    private val CLAIM = Regex("^\\W*(?:done|ok,? done)\\b|\\bI(?:'ve| have)? (?:now |also )?(?:updated|changed|saved|remembered|deleted|removed|" +
-        "moved|turned|set|added|noted|marked|settled|undone|cancelled)\\b", RegexOption.IGNORE_CASE)
+    private const val CHANGED = "updated|changed|saved|remembered|deleted|removed|moved|turned|set|added|noted|marked|settled|undone|cancelled"
+
+    /** Claims of a change: "Done", "I've updated …", a bare "Deleted it." / "Moved it to 5", "… has been deleted". */
+    private val CLAIM = Regex("^\\W*(?:done|ok,? done)\\b|\\bI(?:'ve| have)? (?:now |also )?(?:$CHANGED)\\b|" +
+        "(?:^|[.!]\\s+)(?:$CHANGED) (?:it|that|this|the|your|them)\\b|\\b(?:has|have|'s) been (?:$CHANGED)\\b", RegexOption.IGNORE_CASE)
 
     fun claimsChange(reply: String) = CLAIM.containsMatchIn(reply)
 
@@ -50,14 +52,7 @@ object PaAgent {
                 val o = hub.paTurn(owner, now, text, snapshot, about, history, steps).getOrNull() ?: return null
                 val calls = o.optJSONArray("calls") ?: JSONArray()
                 if (calls.length() == 0) {
-                    var reply = o.optString("reply").trim()
-                    if (!wrote && claimsChange(reply)) {
-                        reply = if (failed.isNotEmpty()) "I couldn't make that change: ${failed.joinToString("; ")}."
-                            else "I haven't changed anything yet. Tell me which one (amount, name or date) and I'll do it."
-                    }
-                    if (reply.isEmpty()) reply = if (wrote) "Done." else "Sorry, I didn't get that. Can you say it another way?"
-                    if (wrote && !reply.contains("undo", true)) reply += " Say \"undo\" to put it back."
-                    return Out.Reply(reply)
+                    return Out.Reply(finish(o.optString("reply"), wrote, batch.isNotEmpty(), failed))
                 }
                 val results = JSONArray()
                 for (i in 0 until calls.length()) {
@@ -80,7 +75,20 @@ object PaAgent {
         } finally {
             AppBlueprint.saveUndo(batch)
         }
-        return Out.Reply(if (wrote) "Done. Say \"undo\" to put it back." else "Sorry, I couldn't work that out. Can you say it more simply?")
+        return Out.Reply(if (wrote) finish("", true, batch.isNotEmpty(), failed) else "Sorry, I couldn't work that out. Can you say it more simply?")
+    }
+
+    /** The checked final reply: no claimed change without a write; the undo hint only when something undoable
+     *  really changed (not for 'X was already off' or after an undo itself). */
+    internal fun finish(raw: String, wrote: Boolean, changed: Boolean, failed: List<String>): String {
+        var reply = raw.trim()
+        if (!wrote && claimsChange(reply)) {
+            reply = if (failed.isNotEmpty()) "I couldn't make that change: ${failed.joinToString("; ")}."
+                else "I haven't changed anything yet. Tell me which one (amount, name or date) and I'll do it."
+        }
+        if (reply.isEmpty()) reply = if (wrote) "Done." else "Sorry, I didn't get that. Can you say it another way?"
+        if (changed && !reply.contains("undo", true)) reply += " Say \"undo\" to put it back."
+        return reply
     }
 
     private val WRITES = setOf("edit_payment", "delete_payment", "add_task", "edit_task", "complete_task", "delete_task",
