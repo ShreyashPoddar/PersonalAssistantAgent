@@ -150,7 +150,8 @@ class ReaderTest(unittest.TestCase):
                    "Messages to this group are now secured with end-to-end encryption. Tap for more info.",
                    "🔒 Messages you send to this chat and calls are now secured with end-to-end encryption.",
                    "~ Kabir requested to join", "You're no longer an admin",
-                   "Dev changed the group settings to allow only admins to send messages"]
+                   "Dev changed the group settings to allow only admins to send messages",
+                   "You added Kabir", "You removed ~ Kabir", "You added Kabir and Dev", "You left"]
         snaps = [["Team 1:00 pm ~Ana : hi"]] + [[f"Team 1:{i + 1:02d} pm {n}"] for i, n in enumerate(notices)]
         counts, texts = self.run_snaps(snaps + [["Team 2:00 pm ~Ana : lab kal hai"]])
         self.assertEqual([0] * (len(notices) + 1) + [1], counts)
@@ -160,8 +161,9 @@ class ReaderTest(unittest.TestCase):
         # a person's own words that share a verb with a notice are still messages
         counts, texts = self.run_snaps([["Ana 1:00 pm hi"], ["Ana 1:01 pm She added me"], ["Ana 1:02 pm He left already"],
                                         ["Ana 1:03 pm I changed the plan"], ["Ana 1:04 pm I reacted badly to that"],
-                                        ["Ana 1:05 pm I requested to join the club"]])
-        self.assertEqual([0, 1, 1, 1, 1, 1], counts)
+                                        ["Ana 1:05 pm I requested to join the club"],
+                                        ["Ana 1:06 pm You left?"], ["Ana 1:07 pm You left your charger here"]])
+        self.assertEqual([0, 1, 1, 1, 1, 1, 1, 1], counts)
 
     def test_label_words_inside_the_message_stay(self):
         self.assertEqual("send the Draft by 5", parse_row("Riya 9:41 pm send the Draft by 5")["text"])
