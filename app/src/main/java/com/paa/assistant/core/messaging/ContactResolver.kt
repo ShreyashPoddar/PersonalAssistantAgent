@@ -39,6 +39,24 @@ object ContactResolver {
         return rank(all.distinctBy { it.phoneE164 }, spoken)
     }
 
+    /** Every saved number (last 10 digits) → contact name, for naming UPI payees like "919800000001@axl". */
+    fun byNumber(context: Context): Map<String, String> {
+        if (!hasPermission(context)) return emptyMap()
+        val out = HashMap<String, String>()
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(0)?.takeIf { it.isNotBlank() } ?: continue
+                val d = c.getString(1)?.filter { it.isDigit() }?.takeIf { it.length >= 10 } ?: continue
+                out.putIfAbsent(d.takeLast(10), name)
+            }
+        }
+        return out
+    }
+
     /** Best matches first; only the top tier is returned. */
     fun rank(contacts: List<Contact>, spoken: String): List<Contact> {
         val q = spoken.lowercase().trim()

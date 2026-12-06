@@ -9,7 +9,8 @@ import urllib.request
 
 TOOLS = """Tools (args in brackets; amounts in rupees; times "yyyy-MM-dd HH:mm"):
 Read:
-- find_payments [text?, amount?, date?, days?]: bank payments (who, amount, date, category, note, bank SMS text),
+- find_payments [text?, amount?, date?, days?]: bank payments (who, contact = saved name behind a UPI number, amount,
+  date, category, note, bank SMS text),
   with totals paid and received. date "yyyy-MM-dd" for one day; days = last N days. Use the totals, don't add up.
 - find_tasks [text?]: pending tasks and reminders.
 - find_ious [person?]: who owes whom.
@@ -49,6 +50,8 @@ Rules:
    ask which one (numbered) — even for delete or done.
 3c. Finds match words. If a find with text returns nothing, find again without text and pick by meaning
    ("my college" fits a note about SRM; "food" fits Swiggy).
+3d. "X paid me back", "X returned my money", "I paid X back", "X ne paise de diye": that settles an IOU with X:
+   find_ious first, then settle_iou. Don't add a payment for it.
 4. A number next to money is money ("change 7500 to 1250"). A time needs am/pm, a colon, or "baje".
 5. Never say you did something unless the tool results show it succeeded.
 5b. Questions about what PA does (replying in groups, alarms, wake word, listening on calls…): call get_settings and

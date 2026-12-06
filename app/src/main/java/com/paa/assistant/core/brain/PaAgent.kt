@@ -38,7 +38,8 @@ object PaAgent {
         val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
         val about = runCatching { OwnerContext.build(ctx, repo) }.getOrDefault("")
         val now = SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date())
-        val snapshot = runCatching { snapshot(repo, money) }.getOrDefault(JSONObject())
+        val names = runCatching { com.paa.assistant.core.messaging.ContactResolver.byNumber(ctx) }.getOrDefault(emptyMap())
+        val snapshot = runCatching { snapshot(repo, money, names) }.getOrDefault(JSONObject())
         val history = PaThread.json(turns)
         val steps = JSONArray()
         val batch = ArrayList<suspend () -> Unit>()
@@ -68,7 +69,7 @@ object PaAgent {
                         val cmd = args.optString("command").trim()
                         return if (cmd.isNotEmpty()) Out.Handoff(cmd) else Out.Reply("Sorry, I didn't get what to do.")
                     }
-                    val r = runCatching { run(ctx, repo, money, tool, args, batch) }
+                    val r = runCatching { run(ctx, repo, money, tool, args, batch, names) }
                         .getOrElse { JSONObject().put("ok", false).put("error", it.javaClass.simpleName) }
                     if (r.optBoolean("ok") && tool in WRITES) wrote = true
                     if (!r.optBoolean("ok") && tool in WRITES) failed += r.optString("error")
@@ -105,33 +106,42 @@ object PaAgent {
 
     private fun rupees(p: Long) = if (p % 100 == 0L) p / 100 else p / 100.0
 
-    suspend fun snapshot(repo: TaskRepository, money: MoneyDao): JSONObject = JSONObject()
-        .put("recent_payments", JSONArray().apply { money.since(System.currentTimeMillis() - 30L * 86_400_000L).take(15).forEach { put(pay(it)) } })
+    suspend fun snapshot(repo: TaskRepository, money: MoneyDao, names: Map<String, String> = emptyMap()): JSONObject = JSONObject()
+        .put("recent_payments", JSONArray().apply { money.since(System.currentTimeMillis() - 30L * 86_400_000L).take(15).forEach { put(pay(it, names)) } })
         .put("tasks", JSONArray().apply { repo.observePendingTasks().first().sortedBy { it.dueTimestamp ?: Long.MAX_VALUE }.take(15).forEach { put(task(it)) } })
 
-    private fun pay(t: com.paa.assistant.data.models.TransactionEntity) = JSONObject().put("id", t.id).put("date", ymdHm.format(Date(t.at)))
+    private fun pay(t: com.paa.assistant.data.models.TransactionEntity, names: Map<String, String> = emptyMap()) = JSONObject()
+        .put("id", t.id).put("date", ymdHm.format(Date(t.at)))
         .put("amount", rupees(t.amountPaise)).put("direction", t.direction).put("who", t.counterparty ?: "").put("category", t.category ?: "")
         .put("note", t.note ?: "").put("bank", t.bank)
+        .apply { contactFor(t.counterparty, names)?.let { put("contact", it) } }
+
+    /** A 10-digit Indian mobile inside a payee ("919800000001 Axis Bank", "98000 00001@ybl", "+91-9800000001"). */
+    internal fun upiDigits(who: String?): String? =
+        Regex("(?<!\\d)(?:\\+?91[\\s-]?)?([6-9]\\d{4}[\\s-]?\\d{5})(?!\\d)").find(who ?: "")?.groupValues?.get(1)?.filter { it.isDigit() }
+
+    /** The saved contact behind a payee's phone number, so "the payment to Praveen" finds it. */
+    internal fun contactFor(who: String?, names: Map<String, String>): String? = upiDigits(who)?.let { names[it] }
 
     private fun task(t: com.paa.assistant.data.models.TaskEntity) = JSONObject().put("id", t.id.toString()).put("title", t.title.take(120))
         .put("due", t.dueTimestamp?.let { ymdHm.format(Date(it)) } ?: "")
 
     /** One tool call → its result (as the model sees it). */
     private suspend fun run(ctx: Context, repo: TaskRepository, money: MoneyDao, tool: String, a: JSONObject,
-                            batch: MutableList<suspend () -> Unit>): JSONObject {
+                            batch: MutableList<suspend () -> Unit>, names: Map<String, String> = emptyMap()): JSONObject {
         fun s(k: String) = a.optString(k).takeIf { it.isNotBlank() && it != "null" }
         val ok = JSONObject().put("ok", true)
         when (tool) {
             "find_payments" -> {
                 val days = s("days")?.toDoubleOrNull()?.toLong()?.coerceIn(1, 400) ?: 120
                 var r = money.since(System.currentTimeMillis() - days * 86_400_000L)
-                    .filter { matches("${it.counterparty} ${it.category} ${it.note} ${it.bank} ${it.channel}", s("text")) }
+                    .filter { matches("${it.counterparty} ${contactFor(it.counterparty, names) ?: ""} ${it.category} ${it.note} ${it.bank} ${it.channel}", s("text")) }
                 AppBlueprint.paise(s("amount"))?.let { p -> r = r.filter { kotlin.math.abs(it.amountPaise - p) < 100 } }
                 s("date")?.let { d -> r = r.filter { ymdHm.format(Date(it.at)).startsWith(d) } }
                 return ok.put("count", r.size)
                     .put("total_paid", rupees(r.filter { it.direction == "DEBIT" }.sumOf { it.amountPaise }))
                     .put("total_received", rupees(r.filter { it.direction == "CREDIT" }.sumOf { it.amountPaise }))
-                    .put("payments", JSONArray().apply { r.take(12).forEach { put(pay(it)) } })
+                    .put("payments", JSONArray().apply { r.take(12).forEach { put(pay(it, names)) } })
             }
             "find_tasks" -> return byMeaning(ok, "tasks", repo.observePendingTasks().first(), 15, { matches(it.title, s("text")) }) { task(it) }
             "find_ious" -> return byMeaning(ok, "ious", money.openIous(), 15, { matches(it.person, s("person")) }) { e ->

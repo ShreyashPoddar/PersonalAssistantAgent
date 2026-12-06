@@ -18,8 +18,8 @@ NOW = "Sunday 2026-12-06 10:00"
 
 BASE = {
     "payments": [
-        {"id": "p1", "date": "2026-12-05 18:54", "amount": 7500, "direction": "DEBIT", "who": "919800000001 Axis Bank", "category": "", "note": "", "sms": "Rs.7500.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4321"},
-        {"id": "p2", "date": "2026-12-05 17:20", "amount": 1298, "direction": "DEBIT", "who": "919800000001 Axis Bank", "category": "", "note": "", "sms": "Rs.1298.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4300"},
+        {"id": "p1", "date": "2026-12-05 18:54", "amount": 7500, "direction": "DEBIT", "who": "919800000001 Axis Bank", "contact": "Ramesh Cook", "category": "", "note": "", "sms": "Rs.7500.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4321"},
+        {"id": "p2", "date": "2026-12-05 17:20", "amount": 1298, "direction": "DEBIT", "who": "919800000001 Axis Bank", "contact": "Ramesh Cook", "category": "", "note": "", "sms": "Rs.1298.00 debited from A/c XX4411 to VPA 919800000001@axl UPI Ref 4300"},
         {"id": "p3", "date": "2026-12-05 13:40", "amount": 249, "direction": "DEBIT", "who": "SWIGGY", "category": "Food", "note": "", "sms": "Rs.249 paid to Swiggy"},
         {"id": "p4", "date": "2026-12-04 09:10", "amount": 500, "direction": "CREDIT", "who": "PRAVEEN K", "category": "", "note": "", "sms": "Rs.500 credited from PRAVEEN K"},
         {"id": "p5", "date": "2026-12-03 20:05", "amount": 120, "direction": "DEBIT", "who": "RAPIDO", "category": "Travel", "note": "", "sms": "Rs.120 paid to Rapido"},
@@ -53,7 +53,7 @@ class Phone:
         self.handoff: str | None = None
 
     def snapshot(self) -> dict:
-        return {"recent_payments": [{k: p[k] for k in ("id", "date", "amount", "direction", "who", "category", "note")}
+        return {"recent_payments": [{k: p[k] for k in ("id", "date", "amount", "direction", "who", "contact", "category", "note") if k in p}
                                     for p in self.d["payments"][:15]],
                 "tasks": self.d["tasks"][:15]}
 
@@ -303,6 +303,9 @@ SCENARIOS = [
      lambda d, r: d == BASE_FLAT() and "naman" in r.lower() and "300" in r),
     ("received_total", ["how much did I receive this week?"],
      lambda d, r: d == BASE_FLAT() and "500" in r),
+    # RELIABILITY_PLAN 4: UPI numbers carry the saved contact's name.
+    ("paid_contact_total", ["how much did I pay ramesh?"],
+     lambda d, r: d == BASE_FLAT() and "8798" in r.replace(",", "")),
     ("note_after_label_not_note", ["the rapido 120 was to the station"],
      lambda d, r: "station" in d["payments"][4]["note"].lower() and len(d["notes"]) == 1),
 ]
