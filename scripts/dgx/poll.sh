@@ -190,6 +190,7 @@ gpu_wanting() {  # PAA GPU jobs ready to start now: paused ones + queued GPU job
     grep -qxF "$id" "$STATE" && continue
     [ "$step" = export ] || [ "$gpus" = 0 ] && continue
     [ -z "$after" ] || [ -f "$ART/$after/.done" ] || continue
+    [ "$step" = gen_data ] && [ "${gpus:-1}" -gt "$cap" ] && [ "$cap" -ge 1 ] && gpus=$cap   # starts on fewer cards
     [ "${gpus:-1}" -gt "$cap" ] && continue
     n=$((n + ${gpus:-1}))
   done < "$ROOT/queue.parsed"
@@ -350,6 +351,9 @@ while true; do
       want=$gpus; [ -z "$want" ] && { [ "$step" = export ] && want=0 || want=1; }
       if [ "$want" -gt 0 ]; then
         [ "$gpu_jobs" -ge "$MAXGPU" ] && continue          # PAA's own cap
+        # gen_data splits into chunks: start it on the cards allowed now instead of waiting for 2
+        # (2026-12-05/06: data-v28 and data-v30 --gpus 2 sat queued for hours with 1 card allowed)
+        if [ "$step" = gen_data ] && [ "$want" -gt "$ALLOW" ] && [ "$ALLOW" -ge 1 ]; then want=$ALLOW; gpus=$ALLOW; fi
         [ "$want" -gt "$ALLOW" ] && continue               # the shared budget says wait
       fi
       launch_one "$id" "$step" "$ref" "$out" "$after" "$gpus" "$resume" "$args"; rc=$?
