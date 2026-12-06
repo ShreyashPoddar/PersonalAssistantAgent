@@ -502,11 +502,9 @@ class VoiceOverlayViewModel @Inject constructor(
                     }
                     val combinedContext = "$taskSummary\n$calendarSummary"
 
-                    // Laptop AI first: it answers as PA, knowing the owner and this conversation (context window)
-                    val ownerAsks = commandSource == com.paa.assistant.core.agent.CommandSource.OWNER_UI || commandVoiceVerified ||
-                    !com.paa.assistant.core.audio.VoicePrint.isOn(repository.context)
-                    (if (ownerAsks) com.paa.assistant.core.brain.AppBlueprint.handle(repository.context, repository, moneyDao, input, synchronized(turns) { turns.toList() })
-                     else com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, input, synchronized(turns) { turns.toList() }))?.let {
+                    // Laptop AI first: it answers as PA, knowing the owner and this conversation (context window).
+                    // Chat only: edits go through PaAgent (/pa/turn) alone, never a second path here.
+                    com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, input, synchronized(turns) { turns.toList() })?.let {
                         deliverResponse(it)
                         return@launch
                     }

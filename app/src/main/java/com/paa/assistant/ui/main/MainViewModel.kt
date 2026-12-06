@@ -509,9 +509,10 @@ class MainViewModel @Inject constructor(
                         }
                         val combinedContext = "$taskContext\n$calendarContext"
 
-                        // Laptop AI first, with the PA chat's recent turns as its context window
+                        // Laptop AI first, with the PA chat's recent turns as its context window. Chat only: edits go
+                        // through PaAgent (/pa/turn) alone, so a failed brain turn can't edit by a second path.
                         val turns = com.paa.assistant.core.brain.PaThread.recentTurns(chatHistory)
-                        com.paa.assistant.core.brain.AppBlueprint.handle(repository.context, repository, moneyDao, trimmed, turns)?.let {
+                        com.paa.assistant.core.brain.PaThread.answer(repository.context, repository, trimmed, turns)?.let {
                             _aiResponse.value = it
                             return@launch
                         }

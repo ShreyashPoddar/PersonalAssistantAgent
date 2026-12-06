@@ -269,27 +269,6 @@ object AppBlueprint {
         }
         return null
     }
-
-    /**
-     * The owner's message → laptop AI with the blueprint and the chat so far → edits run here → reply.
-     * The reply lists what actually changed (from the phone, not the model's claim). Null = laptop unreachable.
-     */
-    suspend fun handle(ctx: Context, repo: TaskRepository, money: MoneyDao, text: String, turns: List<Pair<String, String>>): String? {
-        if (isUndo(text)) undoLast()?.let { return it }
-        val s = com.paa.assistant.core.hub.HubSettings(ctx)
-        val hub = s.pairing?.takeIf { s.enabled }?.let { com.paa.assistant.core.hub.HubClient(it) } ?: return null
-        val owner = com.paa.assistant.core.profile.UserProfile.names.firstOrNull()?.replaceFirstChar { it.uppercase() } ?: "the owner"
-        val about = runCatching { OwnerContext.build(ctx, repo) }.getOrDefault("")
-        val now = SimpleDateFormat("EEEE yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date())
-        val bp = runCatching { build(ctx, repo, money) }.getOrElse { JSONObject().put("screens", SCREENS) }
-        val r = hub.appDo(owner, text, now, bp, about, PaThread.json(turns)).getOrNull() ?: return null
-        val ops = r.optJSONArray("ops") ?: JSONArray()
-        val reply = r.optString("reply").trim()
-        if (ops.length() == 0) return honest(reply).ifEmpty { null }
-        val (bad, good) = apply(ctx, repo, money, ops).partition { l -> REFUSED.any { l.startsWith(it) } }
-        if (good.isEmpty()) return if (bad.isEmpty()) honest(reply).ifEmpty { "I couldn't make that change." }
-            else "I couldn't do that: " + bad.joinToString("; ") + "."
-        return "Done: " + good.joinToString("; ") + "." + (if (bad.isNotEmpty()) " But I " + bad.joinToString("; ") + "." else "") +
-            " Say \"undo\" to put it back."
-    }
+    // The old owner path (/app_do: blueprint → ops) is gone from the phone (RELIABILITY_PLAN 1): PaAgent (/pa/turn) is
+    // the only place the laptop AI edits the owner's data. The hub keeps /app_do for phones still on older builds.
 }

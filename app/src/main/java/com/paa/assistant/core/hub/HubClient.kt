@@ -169,12 +169,6 @@ class HubClient(private val pairing: HubPairing) {
             .put("about", about).put("history", history).put("steps", steps), readTimeoutMs = 60_000)
     }
 
-    /** PA edits the owner's app: blueprint + chat so far → {reply, ops} (laptop AI only). */
-    suspend fun appDo(owner: String, text: String, now: String, blueprint: JSONObject, about: String, history: org.json.JSONArray): Result<JSONObject> = runCatching {
-        call("/app_do", JSONObject().put("owner", owner).put("text", text).put("now", now).put("blueprint", blueprint)
-            .put("about", about).put("history", history), readTimeoutMs = 60_000)
-    }
-
     /** One person's finished chat (or older notes) shrunk into a short note for their context window (laptop AI). */
     suspend fun compact(kind: String, name: String, notes: List<String>, turns: org.json.JSONArray): Result<String> = runCatching {
         call("/compact", JSONObject().put("kind", kind).put("name", name).put("notes", org.json.JSONArray(notes)).put("turns", turns),
