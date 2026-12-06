@@ -64,3 +64,9 @@ def test_step_parses_model_reply(monkeypatch):
     assert sent["body"]["lora"] == [{"id": 0, "scale": 0.0}]
     assert sent["body"]["response_format"]["json_schema"]["schema"] is not None
     assert o == {"calls": [{"tool": "find_ious", "args": {}}, {"tool": "rm_rf", "args": {}}], "reply": ""}
+
+def test_week_lists_next_seven_days():
+    w = pa_turn.week("Sunday 2026-12-06 10:00")
+    assert "Wednesday 2026-12-09" in w and "Sunday 2026-12-13" in w and "2026-12-06" not in w
+    assert pa_turn.week("now") == "" and pa_turn.week("2026-13-40") == ""
+    assert "Coming days" in pa_turn.system("O", "Sunday 2026-12-06 10:00", {}, "")

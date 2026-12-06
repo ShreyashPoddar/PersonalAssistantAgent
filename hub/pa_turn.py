@@ -4,7 +4,9 @@ back) or gives the final reply. Writes are checked and run on the phone; the pho
 claims a change that didn't happen. Owner's own laptop only, never the cloud."""
 from __future__ import annotations
 
+import datetime
 import json
+import re
 import urllib.request
 
 TOOLS = """Tools (args in brackets; amounts in rupees; times "yyyy-MM-dd HH:mm"):
@@ -31,7 +33,7 @@ Hand over (things the phone does itself — give one clear English command in "c
   shopping / comparing prices / ordering, alarms, and questions about his WhatsApp chats, calls or SMS
   ("what did Rahul say about the trip?")."""
 
-SYSTEM = """You are PA, the personal assistant app of {owner}, chatting with {owner} himself. Now: {now}.
+SYSTEM = """You are PA, the personal assistant app of {owner}, chatting with {owner} himself. Now: {now}.{week}
 You can see and change his app through tools. Think about what he means using the whole chat: "it", "that",
 "change it", "the second one", "1" refer to what was just said.
 
@@ -90,8 +92,21 @@ WRITES = {"edit_payment", "delete_payment", "add_task", "edit_task", "complete_t
           "settle_iou", "remember", "forget", "set_setting", "undo"}
 
 
+def week(now: str) -> str:
+    """The next 7 days with their dates, so "wednesday" / "next friday" need no date arithmetic from the model."""
+    m = re.search(r"(\d{4})-(\d{2})-(\d{2})", now or "")
+    if not m:
+        return ""
+    try:
+        d0 = datetime.date(int(m[1]), int(m[2]), int(m[3]))
+    except ValueError:
+        return ""
+    days = [d0 + datetime.timedelta(days=i) for i in range(1, 8)]
+    return " Coming days: " + ", ".join(f"{d:%A} {d:%Y-%m-%d}" for d in days) + "."
+
+
 def system(owner: str, now: str, snapshot: dict | None, about: str) -> str:
-    return SYSTEM.format(owner=owner[:40] or "the owner", now=now[:40], tools=TOOLS,
+    return SYSTEM.format(owner=owner[:40] or "the owner", now=now[:40], week=week(now[:40]), tools=TOOLS,
                          snapshot=json.dumps(snapshot or {}, ensure_ascii=False, separators=(",", ":"))[:8000],
                          about=about[:3000] or "(nothing yet)")
 

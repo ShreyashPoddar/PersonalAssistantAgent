@@ -308,6 +308,24 @@ SCENARIOS = [
      lambda d, r: d == BASE_FLAT() and "8798" in r.replace(",", "")),
     ("note_after_label_not_note", ["the rapido 120 was to the station"],
      lambda d, r: "station" in d["payments"][4]["note"].lower() and len(d["notes"]) == 1),
+    # More everyday turns (2026-12-06).
+    ("food_spend_question", ["how much did I spend on food this week?"],
+     lambda d, r: d == BASE_FLAT() and "249" in r),
+    ("delete_payment", ["delete the swiggy payment, it was a duplicate"],
+     lambda d, r: all(p["id"] != "p3" for p in d["payments"]) and len(d["payments"]) == 4),
+    ("i_owe_iou", ["I owe naman 200 for snacks"],
+     lambda d, r: any(x["person"].lower().startswith("naman") and x["amount"] == 200 and x["direction"] == "I_OWE" for x in d["ious"])
+     and any(x["id"] == "5" for x in d["ious"])),
+    ("move_task_day_keep_time", ["push the DSP record to wednesday"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "260")["due"] == "2026-12-09 09:00"),
+    ("today_list_question", ["what do I have today?"],
+     lambda d, r: d == BASE_FLAT() and "mom" in r.lower()),
+    ("relative_reminder", ["remind me in 2 hours to drink water"],
+     lambda d, r: any("water" in t["title"].lower() and t["due"] == "2026-12-06 12:00" for t in d["tasks"])),
+    ("cancel_new_task", ["remind me to buy milk at 6pm", "no wait, cancel that"],
+     lambda d, r: all("milk" not in t["title"].lower() for t in d["tasks"]) and len(d["tasks"]) == 3),
+    ("mark_done_short", ["called mom, mark it done"],
+     lambda d, r: all(t["id"] != "261" for t in d["tasks"]) and len(d["tasks"]) == 2),
 ]
 
 
