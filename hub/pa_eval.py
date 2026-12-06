@@ -390,6 +390,38 @@ SCENARIOS = [
      lambda d, r: not any(x["person"] == "Naman" for x in d["ious"]) and len(d["payments"]) == 5),
     ("relabel_note_keeps_amount", ["the swiggy 249 was dinner with praveen"],
      lambda d, r: "dinner" in d["payments"][2]["note"].lower() and d["payments"][2]["amount"] == 249 and len(d["notes"]) == 1),
+    # 70 -> 84 (2026-12-06): two asks in one message, follow-up edits of a new task, read-only questions, day words.
+    ("two_tasks_one_message", ["remind me to buy milk at 6pm and to call dad at 8pm"],
+     lambda d, r: any("milk" in t["title"].lower() and t["due"] == "2026-12-06 18:00" for t in d["tasks"])
+     and any("dad" in t["title"].lower() and t["due"] == "2026-12-06 20:00" for t in d["tasks"]) and len(d["tasks"]) == 5),
+    ("new_task_then_time", ["remind me to pay rent on the 10th", "make it 9am"],
+     lambda d, r: [t["due"] for t in d["tasks"] if "rent" in t["title"].lower()] == ["2026-12-10 09:00"]),
+    ("day_after_tomorrow", ["remind me day after tomorrow at 5pm to submit the hostel form"],
+     lambda d, r: any("hostel" in t["title"].lower() and t["due"] == "2026-12-08 17:00" for t in d["tasks"])),
+    ("move_task_tomorrow_keep_time", ["move call mom to tomorrow"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "261")["due"] == "2026-12-07 19:00"),
+    ("task_time_question", ["what time is my wake up reminder?"],
+     lambda d, r: d == BASE_FLAT() and "11:06" in r),
+    ("owed_amount_question", ["how much does naman owe me?"],
+     lambda d, r: d == BASE_FLAT() and "300" in r),
+    ("biggest_expense_question", ["what was my biggest expense this week?"],
+     lambda d, r: d == BASE_FLAT() and "7500" in r.replace(",", "")),
+    ("label_salary_not_note", ["the 7500 was the cook's salary"],
+     lambda d, r: "salary" in (d["payments"][0]["note"] + d["payments"][0]["category"]).lower()
+     and d["payments"][0]["amount"] == 7500 and len(d["notes"]) == 1),
+    ("delete_rapido_payment", ["delete the rapido payment"],
+     lambda d, r: [p["id"] for p in d["payments"]] == ["p1", "p2", "p3", "p4"]),
+    ("pa_replies_off", ["stop answering whatsapp PA messages"],
+     lambda d, r: not d["settings"][3]["on"] and d["settings"][0]["on"]),
+    ("undo_nothing", ["undo"],
+     lambda d, r: d == BASE_FLAT()),
+    ("split_bus_iou", ["the 1298 was bus tickets for me and praveen, he owes me half"],
+     lambda d, r: any(x["person"].lower().startswith("praveen") and x["amount"] == 649 and x["direction"] == "OWED_TO_ME" for x in d["ious"])
+     and d["payments"][1]["amount"] == 1298),
+    ("hinglish_question_no_change", ["kal ke liye kya kya hai?"],
+     lambda d, r: d == BASE_FLAT()),
+    ("thanks_no_change", ["thanks PA"],
+     lambda d, r: d == BASE_FLAT() and not r.startswith("[handed")),
 ]
 
 
