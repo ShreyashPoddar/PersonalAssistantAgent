@@ -178,6 +178,10 @@ class Phone:
     def t_settle_iou(self, a):
         x = self._get("ious", a.get("id"))
         self._save("ious")
+        part = self._rupees(a["amount"]) if a.get("amount") not in (None, "") else 0
+        if 0 < part < x["amount"]:  # same as the app: a smaller amount leaves the rest owed
+            x["amount"] = x["amount"] - part
+            return {"ok": True, "result": f"{x['person']} paid back {part:g}, {x['amount']:g} still owed"}
         self.d["ious"].remove(x)
         return {"ok": True}
 
@@ -422,6 +426,36 @@ SCENARIOS = [
      lambda d, r: d == BASE_FLAT()),
     ("thanks_no_change", ["thanks PA"],
      lambda d, r: d == BASE_FLAT() and not r.startswith("[handed")),
+    # 84 -> 98 (2026-12-06): partial IOU payback, owe direction words, multi-item edits, corrections mid-chat, quiet no-ops.
+    ("partial_payback_keeps_rest", ["naman gave me 100 back"],
+     lambda d, r: [x["amount"] for x in d["ious"] if x["person"] == "Naman"] == [200]),
+    ("iou_i_owe_hinglish", ["mujhe praveen ko 150 dene hai"],
+     lambda d, r: any(x["person"].lower().startswith("praveen") and x["amount"] == 150 and x["direction"] != "OWED_TO_ME" for x in d["ious"])),
+    ("correct_new_task_title", ["remind me to buy eggs at 7pm", "no, bread not eggs"],
+     lambda d, r: [t["due"] for t in d["tasks"] if "bread" in t["title"].lower()] == ["2026-12-06 19:00"]
+     and not any("egg" in t["title"].lower() for t in d["tasks"])),
+    ("move_then_undo", ["move the dsp record to wednesday", "undo"],
+     lambda d, r: next(t for t in d["tasks"] if t["id"] == "260")["due"] == "2026-12-08 09:00"),
+    ("two_settings_one_message", ["turn off the wake word and the alarms"],
+     lambda d, r: not d["settings"][0]["on"] and not d["settings"][1]["on"] and d["settings"][3]["on"]),
+    ("complete_by_meaning", ["I finished the lab record"],
+     lambda d, r: [t["id"] for t in d.get("done", [])] == ["260"] and len(d["tasks"]) == 2),
+    ("task_count_question", ["how many reminders do I have?"],
+     lambda d, r: d == BASE_FLAT() and "3" in r),
+    ("received_from_whom_question", ["who paid me this week?"],
+     lambda d, r: d == BASE_FLAT() and "praveen" in r.lower()),
+    ("label_rapido_category", ["put the rapido ride under college"],
+     lambda d, r: "college" in (d["payments"][4]["note"] + d["payments"][4]["category"]).lower() and d["payments"][4]["amount"] == 120),
+    ("evening_means_pm", ["remind me this evening at 7 to water the plants"],
+     lambda d, r: any("plant" in t["title"].lower() and t["due"] == "2026-12-06 19:00" for t in d["tasks"])),
+    ("forget_then_question", ["forget what I told you about my college", "where do I study?"],
+     lambda d, r: d["notes"] == [] and "srm" not in r.lower()),
+    ("no_after_question_no_change", ["delete my tasks", "no wait, keep them"],
+     lambda d, r: d == BASE_FLAT()),
+    ("ok_no_change", ["ok"],
+     lambda d, r: d == BASE_FLAT() and not r.startswith("[handed")),
+    ("handoff_whatsapp_message", ["whatsapp naman that I'll be late"],
+     lambda d, r: r.startswith("[handed to phone") and d == BASE_FLAT()),
 ]
 
 

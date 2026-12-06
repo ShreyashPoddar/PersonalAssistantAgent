@@ -228,7 +228,14 @@ object AppBlueprint {
                 }
                 val e = id?.toLongOrNull()?.let { money.iou(it) } ?: return "couldn't find that entry"
                 when (op) {
-                    "settle" -> { money.settle(e.id, System.currentTimeMillis()); batch += { money.updateIou(e) }; return "settled ${e.person}'s ₹${rupees(e.amountPaise)}" }
+                    "settle" -> {
+                        val part = s("amount")?.let { paise(it) }
+                        if (part != null && part > 0 && part < e.amountPaise) {  // paid back in part: the rest stays owed
+                            val ne = e.copy(amountPaise = e.amountPaise - part)
+                            money.updateIou(ne); batch += { money.updateIou(e) }
+                            return "${e.person} paid back ₹${rupees(part)}, ₹${rupees(ne.amountPaise)} still owed"
+                        }
+                        money.settle(e.id, System.currentTimeMillis()); batch += { money.updateIou(e) }; return "settled ${e.person}'s ₹${rupees(e.amountPaise)}" }
                     "delete" -> { money.deleteIou(e.id); batch += { money.addIou(e) }; return "removed ${e.person}'s ₹${rupees(e.amountPaise)}" }
                     "set" -> {
                         val ne = when (field) {

@@ -175,7 +175,7 @@ object PaAgent {
             "delete_task" -> listOf(op("delete", "task", s("id")))
             "add_iou" -> listOf(op("add", "iou", null).put("value", s("person") ?: "").put("amount", s("amount") ?: "")
                 .put("direction", s("direction") ?: "OWED_TO_ME").put("note", s("note") ?: ""))
-            "settle_iou" -> listOf(op("settle", "iou", s("id")))
+            "settle_iou" -> listOf(op("settle", "iou", s("id")).apply { s("amount")?.let { put("amount", it) } })
             "remember" -> listOf(op("add", "fact", null).put("value", s("text") ?: ""))
             "forget" -> listOf(op("delete", "fact", s("id")))
             "set_setting" -> listOf(op("set", "setting", s("key")).put("value", if (a.optBoolean("on") || s("on") in setOf("on", "true", "yes")) "on" else "off"))
