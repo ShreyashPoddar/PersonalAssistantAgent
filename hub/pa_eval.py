@@ -488,6 +488,26 @@ SCENARIOS = [
      lambda d, r: r.startswith("[handed to phone") and d == BASE_FLAT()),
     ("handoff_search_sms", ["find the OTP SMS from my bank"],
      lambda d, r: r.startswith("[handed to phone") and d == BASE_FLAT()),
+    # 113 -> 121 (2026-12-06): baje, bare hour asks, next reminder, nothing owed, two completes, bulk move, credit label.
+    ("hinglish_baje_tomorrow", ["kal subah 8 baje gym jaana yaad dilana"],
+     lambda d, r: any("gym" in t["title"].lower() and t["due"] == "2026-12-07 08:00" for t in d["tasks"])),
+    ("bare_hour_asks", ["remind me at 5 to buy milk"],
+     # asking am/pm is the design; 17:00 today (5 am has passed) is an acceptable guess
+     lambda d, r: (d == BASE_FLAT() and "?" in r)
+     or [t["due"] for t in d["tasks"] if "milk" in t["title"].lower()] == ["2026-12-06 17:00"]),
+    ("next_reminder_question", ["what's my next reminder?"],
+     lambda d, r: d == BASE_FLAT() and "wake" in r.lower()),
+    ("owe_nobody_question", ["how much do I owe people?"],
+     lambda d, r: d == BASE_FLAT() and any(w in r.lower() for w in ("nothing", "don't owe", "do not owe", "no one", "nobody", "₹0", "0 "))),
+    ("complete_two_tasks", ["mark call mom and the lab record done"],
+     lambda d, r: sorted(t["id"] for t in d.get("done", [])) == ["260", "261"] and [t["id"] for t in d["tasks"]] == ["252"]),
+    ("move_today_to_tomorrow", ["move all of today's reminders to tomorrow"],
+     lambda d, r: {t["id"]: t["due"] for t in d["tasks"]} == {"252": "2026-12-07 11:06", "260": "2026-12-08 09:00", "261": "2026-12-07 19:00"}),
+    ("credit_label_not_iou", ["the 500 from praveen was for the hackathon"],
+     lambda d, r: "hackathon" in (d["payments"][3]["note"] + d["payments"][3]["category"]).lower()
+     and d["ious"] == BASE["ious"] and d["notes"] == BASE["notes"]),
+    ("monday_nine_am", ["add a reminder for monday 9am: pay hostel fees"],
+     lambda d, r: any("hostel" in t["title"].lower() and t["due"] == "2026-12-07 09:00" for t in d["tasks"])),
 ]
 
 
