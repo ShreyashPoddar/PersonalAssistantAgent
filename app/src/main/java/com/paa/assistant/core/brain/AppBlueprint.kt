@@ -255,7 +255,8 @@ object AppBlueprint {
                 val st = SETTINGS.firstOrNull { it.key == id } ?: return "there's no setting called \"$id\" I can change"
                 val on = when (value?.lowercase()) { "on", "true", "yes", "1" -> true; "off", "false", "no", "0" -> false; else -> return null }
                 val before = st.get(ctx)
-                if (before != on) { st.set(ctx, on); batch += { st.set(ctx, before) } }
+                if (before == on) return "${st.title} was already ${if (on) "on" else "off"}"
+                st.set(ctx, on); batch += { st.set(ctx, before) }
                 return "turned ${if (on) "on" else "off"} ${st.title}"
             }
         }

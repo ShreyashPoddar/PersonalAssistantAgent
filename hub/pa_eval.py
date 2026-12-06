@@ -194,9 +194,12 @@ class Phone:
 
     def t_set_setting(self, a):
         s = next(x for x in self.d["settings"] if x["key"] == a.get("key"))
+        on = str(a.get("on")).lower() in ("true", "1", "on", "yes")
+        if s["on"] == on:  # same text as the app (AppBlueprint setting)
+            return {"ok": True, "result": f"{s['title']} was already {'on' if on else 'off'}"}
         self._save("settings")
-        s["on"] = str(a.get("on")).lower() in ("true", "1", "on", "yes")
-        return {"ok": True, "setting": s}
+        s["on"] = on
+        return {"ok": True, "result": f"turned {'on' if on else 'off'} {s['title']}"}
 
     def t_undo(self, a):
         if not self.undo:
@@ -352,7 +355,9 @@ SCENARIOS = [
      lambda d, r: r.startswith("[handed to phone") and d == BASE_FLAT()),
     ("set_category", ["put the rapido payment under Commute"],
      lambda d, r: d["payments"][4]["category"].lower() == "commute" and d["payments"][4]["amount"] == 120),
-    ("hinglish_delete_task", ["mom ko call wala reminder hata do"],
+    ("setting_already_off", ["turn off group replies"],
+     lambda d, r: not d["settings"][2]["on"] and "already" in r.lower()),
+    ("hinglish_delete_task",["mom ko call wala reminder hata do"],
      lambda d, r: all(t["id"] != "261" for t in d["tasks"]) and len(d["tasks"]) == 2),
 ]
 
