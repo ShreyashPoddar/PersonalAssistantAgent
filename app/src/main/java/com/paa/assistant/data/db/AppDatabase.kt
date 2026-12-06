@@ -22,7 +22,7 @@ import com.paa.assistant.data.models.TaskFeedbackEntity
         com.paa.assistant.data.models.ContactRuleEntity::class, com.paa.assistant.data.models.AuditEntryEntity::class,
         com.paa.assistant.data.models.TransactionEntity::class, com.paa.assistant.data.models.MerchantRuleEntity::class,
         com.paa.assistant.data.models.LedgerEntryEntity::class, com.paa.assistant.data.models.SavedOrderEntity::class],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -120,6 +120,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v9: payments keep the bank SMS / notification text (searchable by PA). Keeps everything else. */
+        val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `transactions` ADD COLUMN `smsText` TEXT")
+            }
+        }
+
         @Volatile
         private var INSTANCE: AppDatabase? = null
 
@@ -139,7 +146,7 @@ abstract class AppDatabase : RoomDatabase() {
                     DATABASE_NAME
                 )
                     .openHelperFactory(SupportOpenHelperFactory(passphrase.toByteArray()))
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

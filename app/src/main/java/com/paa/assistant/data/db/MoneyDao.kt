@@ -22,6 +22,10 @@ interface MoneyDao {
     @Query("SELECT * FROM transactions WHERE at >= :from ORDER BY at DESC")
     suspend fun since(from: Long): List<TransactionEntity>
 
+    /** Older rows (before DB v9) get their SMS text when the SMS is read again (backfill). */
+    @Query("UPDATE transactions SET smsText = :text WHERE id = :id AND smsText IS NULL")
+    suspend fun fillSmsText(id: String, text: String): Int
+
     @Query("UPDATE transactions SET category = :category WHERE id = :id")
     suspend fun setCategory(id: String, category: String)
 

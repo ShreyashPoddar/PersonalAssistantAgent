@@ -106,4 +106,12 @@ class MoneyLogicTest {
         assertFalse(MoneyQuery.isMoneyQuestion("remind me to call mom"))
         assertFalse(MoneyQuery.isMoneyQuestion("kal paise bhejne hai yaad dilana"))
     }
+    @Test fun paymentsKeepTheirSmsText() {
+        val t = Txn("x", 0L, 64800, "DEBIT", "UPI", "9198XXXXXX01", null, null, "AXIS", "SMS")
+        val e = com.paa.assistant.data.models.TransactionEntity.of(t, null, "  Rs 648 debited\n to  VPA bus@upi  ")
+        assertEquals("Rs 648 debited to VPA bus@upi", e.smsText)
+        assertNull(com.paa.assistant.data.models.TransactionEntity.of(t, null, "   ").smsText)
+        assertNull(com.paa.assistant.data.models.TransactionEntity.of(t, null).smsText)
+        assertEquals(400, com.paa.assistant.data.models.TransactionEntity.clip("a".repeat(900))!!.length)
+    }
 }

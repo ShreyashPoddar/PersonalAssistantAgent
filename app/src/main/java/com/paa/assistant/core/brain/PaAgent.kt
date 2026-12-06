@@ -135,7 +135,7 @@ object PaAgent {
             "find_payments" -> {
                 val days = s("days")?.toDoubleOrNull()?.toLong()?.coerceIn(1, 400) ?: 120
                 var r = money.since(System.currentTimeMillis() - days * 86_400_000L)
-                    .filter { matches("${it.counterparty} ${contactFor(it.counterparty, names) ?: ""} ${it.category} ${it.note} ${it.bank} ${it.channel}", s("text")) }
+                    .filter { matches("${it.counterparty} ${contactFor(it.counterparty, names) ?: ""} ${it.category} ${it.note} ${it.bank} ${it.channel} ${it.smsText ?: ""}", s("text")) }
                 AppBlueprint.paise(s("amount"))?.let { p -> r = r.filter { kotlin.math.abs(it.amountPaise - p) < 100 } }
                 s("date")?.let { d -> r = r.filter { ymdHm.format(Date(it.at)).startsWith(d) } }
                 return ok.put("count", r.size)

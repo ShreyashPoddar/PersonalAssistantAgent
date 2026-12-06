@@ -27,8 +27,11 @@ class MoneyIntake @Inject constructor(
     suspend fun add(text: String, sender: String, at: Long, source: String): Boolean {
         val txn = BankSmsParser.parse(text, sender, at, source) ?: return false
         val rules = dao.rules().associate { it.counterpartyKey to it.category }
-        val stored = dao.insert(TransactionEntity.of(txn, Categorizer.categorize(txn, rules))) != -1L
-        if (!stored) return false
+        val stored = dao.insert(TransactionEntity.of(txn, Categorizer.categorize(txn, rules), text)) != -1L
+        if (!stored) {
+            TransactionEntity.clip(text)?.let { runCatching { dao.fillSmsText(txn.id, it) } }
+            return false
+        }
         DetectionLog.add("money", source.lowercase(), "💰 1 transaction saved")
         if (alertsOn()) alertTxn(txn)
         Ledger.match(txn, dao.openIous().map { it.toIou() })?.let { suggestSettle(it.person, it.direction) }
