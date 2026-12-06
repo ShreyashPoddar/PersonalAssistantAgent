@@ -66,6 +66,7 @@ class SelfChatInbox @Inject constructor(
         }
         // PA's one brain first (same as the app's PA chat: tools on the phone's data, this conversation as context).
         // Messages / calls / shopping come back as a plain command and go through the checks below.
+        var brainFailed = false
         if (!looksForwarded(t)) {
             val out = runCatching { com.paa.assistant.core.brain.PaAgent.turn(ctx, repository,
                 com.paa.assistant.data.db.AppDatabase.getInstance(ctx).moneyDao(), t,
@@ -73,7 +74,7 @@ class SelfChatInbox @Inject constructor(
             when (out) {
                 is com.paa.assistant.core.brain.PaAgent.Out.Reply -> { respond(out.text); return }
                 is com.paa.assistant.core.brain.PaAgent.Out.Handoff -> t = out.command
-                null -> {}
+                null -> brainFailed = true
             }
         }
         // Not a forwarded message: start PA's chat answer now, alongside the command check (the laptop runs both at
@@ -92,6 +93,11 @@ class SelfChatInbox @Inject constructor(
         if (a != null && a.intent !in setOf("other", "web_question")) chatAnswer?.cancel()
         if (a == null) com.paa.assistant.core.skills.RingMe.parse(t)?.let { rest ->   // laptop unreachable: phone rule
             chatAnswer?.cancel(); respond(com.paa.assistant.core.skills.RingMe.schedule(ctx, repository, rest)); return
+        }
+        // PaAgent is the only owner edit path (RELIABILITY_PLAN 1): after a failed brain turn, /command may still add or
+        // answer, but never forget a note or change the AI-call allow list by this second path
+        if (brainFailed && a != null && a.intent in EDIT_INTENTS) {
+            chatAnswer?.cancel(); respond(EDIT_REFUSAL); return
         }
         if (a != null && a.intent in setOf("ring_me", "remember", "forget", "recall", "ai_calls_allow")) {
             com.paa.assistant.core.router.BrainExtras.handle(ctx, a, repository) {
@@ -131,6 +137,12 @@ class SelfChatInbox @Inject constructor(
 
     /** Forwarded text reads like someone else's message, not an order to PAA. */
     private fun looksForwarded(t: String) = t.length > 120 || t.lines().size > 2
+
+    companion object {
+        /** /command intents that change existing data: only PaAgent may run these. */
+        val EDIT_INTENTS = setOf("forget", "ai_calls_allow")
+        const val EDIT_REFUSAL = "I only change things through your laptop's AI, and it didn't take this one. Ask me again in a bit."
+    }
 
     fun notifyOwner(text: String) = notify(text)
 
