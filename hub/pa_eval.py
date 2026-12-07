@@ -231,7 +231,10 @@ def turn(llm: str, phone: Phone, text: str, history: list[dict], max_steps: int 
     n = 0
     for _ in range(max_steps):
         n += 1
-        o = pa_turn.step(llm, "Shreyash", NOW, text, phone.snapshot(), "", history, steps)
+        try:
+            o = pa_turn.step(llm, "Shreyash", NOW, text, phone.snapshot(), "", history, steps)
+        except TimeoutError:  # the live hub shares llama-server; one slow turn shouldn't end the run
+            o = pa_turn.step(llm, "Shreyash", NOW, text, phone.snapshot(), "", history, steps, timeout=240)
         if not o["calls"]:
             reply = o["reply"]
             if not phone.wrote and CLAIM.search(reply) and not phone.handoff:

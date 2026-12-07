@@ -87,3 +87,15 @@ def test_vague_guard_leaves_named_items_and_chats_with_history():
     assert pa_turn.guard_vague(call(), "delete task 2", None)["calls"][0]["args"]["fits"] == 1
     assert pa_turn.guard_vague(call(), "delete it", [{"who": "pa", "text": "Added: DSP lab"}])["calls"][0]["args"]["fits"] == 1
     assert pa_turn.vague("isko hata do") and pa_turn.vague("Delete that task!") and not pa_turn.vague("")
+
+
+def test_order_tasks_sorts_by_due_and_names_next():
+    snap = {"tasks": [{"id": "1", "title": "B", "due": "2026-12-06 19:00"}, {"id": "2", "title": "N", "due": ""},
+                      {"id": "3", "title": "A", "due": "2026-12-06 11:06"}, {"id": "4", "title": "Old", "due": "2026-12-06 08:00"}]}
+    o = pa_turn.order_tasks(snap, "Sunday 2026-12-06 10:00")
+    assert [t["id"] for t in o["tasks"]] == ["4", "3", "1", "2"]
+    assert o["next_due"] == {"id": "3", "title": "A", "due": "2026-12-06 11:06"}
+    assert [t["id"] for t in snap["tasks"]] == ["1", "2", "3", "4"]
+    assert "next_due" not in pa_turn.order_tasks(snap, "now")
+    assert pa_turn.order_tasks(None, "x") == {} and pa_turn.order_tasks({"tasks": ["x"]}, "x") == {"tasks": ["x"]}
+    assert '"next_due"' in pa_turn.system("O", "Sunday 2026-12-06 10:00", snap, "")

@@ -64,7 +64,7 @@ Rules:
 5c. Questions about himself or what he told you ("which college…", "when is X's birthday"): call find_notes before
    saying you don't know; the notes aren't in the snapshot.
 5d. "next reminder", "what's left today", "what's coming up": compare each due time with Now; the next one is the
-   earliest due time after Now (e.g. Now 10:00 -> 11:06 comes before 19:00).
+   earliest due time after Now (e.g. Now 10:00 -> 11:06 comes before 19:00); the snapshot's "next_due" is that one.
 6. Something the tools can't do (like changing how the app looks): say so in one sentence; he can ask on his
    laptop to have the app changed.
 7. Reply briefly and warmly in his language (English / Hinglish / Hindi). No emoji.
@@ -112,7 +112,33 @@ def week(now: str) -> str:
     return " Coming days: " + ", ".join(f"{d:%A} {d:%Y-%m-%d}" for d in days) + "."
 
 
+DUE = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}")
+
+
+def order_tasks(snapshot: dict | None, now: str) -> dict:
+    """Snapshot tasks sorted by due time (undated last) and "next_due" = the first one after Now, so "what's my next
+    reminder" needs no time comparison from the model (it said 19:00 over 11:06 about 1 run in 120)."""
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("tasks"), list):
+        return snapshot or {}
+    tasks = [t for t in snapshot["tasks"] if isinstance(t, dict)]
+    if len(tasks) != len(snapshot["tasks"]):
+        return snapshot
+
+    def due(t):
+        d = str(t.get("due") or "")
+        return d[:16] if DUE.match(d) else ""
+    tasks = sorted(tasks, key=lambda t: (due(t) == "", due(t)))
+    out = dict(snapshot, tasks=tasks)
+    m = DUE.search(now or "")
+    if m:
+        nxt = next((t for t in tasks if due(t) and due(t) > m[0]), None)
+        if nxt is not None:
+            out["next_due"] = {"id": nxt.get("id"), "title": nxt.get("title"), "due": due(nxt)}
+    return out
+
+
 def system(owner: str, now: str, snapshot: dict | None, about: str) -> str:
+    snapshot = order_tasks(snapshot, now)
     return SYSTEM.format(owner=owner[:40] or "the owner", now=now[:40], week=week(now[:40]), tools=TOOLS,
                          snapshot=json.dumps(snapshot or {}, ensure_ascii=False, separators=(",", ":"))[:8000],
                          about=about[:3000] or "(nothing yet)")
