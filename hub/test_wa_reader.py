@@ -154,7 +154,11 @@ class ReaderTest(unittest.TestCase):
                    "You added Kabir", "You removed ~ Kabir", "You added Kabir and Dev", "You left",
                    "You were removed", "~ Kabir left", "~ Dev added ~ Kabir", "Dev created this group",
                    "Ana started a call", "Dev started a video call", "Kabir joined from the community",
-                   "Ana changed to +91 98000 00000", "Silenced unknown caller", "📞 Silenced voice call"]
+                   "Ana changed to +91 98000 00000", "Silenced unknown caller", "📞 Silenced voice call",
+                   "Dev changed the settings so only admins can edit the group settings",
+                   "Ana changed the settings so all members can send messages to this group",
+                   "Ana turned on admin approval to join this group", "You turned off admin approval to join this group",
+                   "Dev deleted this group's icon", "~ Kabir joined using a group link"]
         snaps = [["Team 1:00 pm ~Ana : hi"]] + [[f"Team 1:{i + 1:02d} pm {n}"] for i, n in enumerate(notices)]
         counts, texts = self.run_snaps(snaps + [["Team 2:00 pm ~Ana : lab kal hai"]])
         self.assertEqual([0] * (len(notices) + 1) + [1], counts)
@@ -167,8 +171,10 @@ class ReaderTest(unittest.TestCase):
                                         ["Ana 1:05 pm I requested to join the club"],
                                         ["Ana 1:06 pm You left?"], ["Ana 1:07 pm You left your charger here"],
                                         ["Ana 1:08 pm I started a call"], ["Ana 1:09 pm I created this group"],
-                                        ["Ana 1:10 pm Kabir left"], ["Ana 1:11 pm Dev added Kabir"]])
-        self.assertEqual([0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], counts)
+                                        ["Ana 1:10 pm Kabir left"], ["Ana 1:11 pm Dev added Kabir"],
+                                        ["Ana 1:12 pm We changed the settings so it works now"],
+                                        ["Ana 1:13 pm I deleted this group's icon lol"]])
+        self.assertEqual([0] + [1] * 13, counts)
 
     def test_label_words_inside_the_message_stay(self):
         self.assertEqual("send the Draft by 5", parse_row("Riya 9:41 pm send the Draft by 5")["text"])

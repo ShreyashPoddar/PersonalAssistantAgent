@@ -31,8 +31,10 @@ PLACEHOLDER = re.compile(r"^(?:[^\w\s]+\s*)?(This message was deleted(?: by (?:a
                          r"(?:voice|video) call|Silenced (?:unknown caller|(?:voice |video )?call))$", re.I)
 # WhatsApp's own notices shown as the preview (joins, group changes, encryption/security lines): not anyone's message.
 # Only phrasings no person would type as a whole message; "She added me" / "He left" stay messages.
-SYSTEM = re.compile(r"^(?:[^\w\s]+\s*)?(?:~?\s?(?!I\s).{1,40}\s(?:joined using this group's invite link|joined from the community|"
-                    r"added you|removed you|requested to join|"
+SYSTEM = re.compile(r"^(?:[^\w\s]+\s*)?(?:~?\s?(?!I\s).{1,40}\s(?:joined using (?:this group's invite link|a group link)|"
+                    r"joined from the community|added you|removed you|requested to join|"
+                    r"changed the settings so (?:only admins|all (?:members|participants)) can\s.*|"
+                    r"turned (?:on|off) admin approval to join this group.*|(?:deleted|removed) this group's icon|"
                     r"changed (?:the group name|the group settings|the subject|the group description|this group's (?:icon|settings)|"
                     r"the group icon|their phone number).*|changed to \+?\d[\d ()\-]{6,}|created (?:group\s.*|this group)|"
                     r"turned (?:on|off) disappearing messages.*|started a (?:voice |video )?call|"
