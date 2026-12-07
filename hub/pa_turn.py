@@ -152,6 +152,31 @@ def clean(o) -> dict:
     return {"calls": calls, "reply": (reply if isinstance(reply, str) else "").strip()[:1200]}
 
 
+PICKS = {"edit_payment", "delete_payment", "edit_task", "complete_task", "delete_task", "settle_iou", "forget"}
+# A message made only of these words names no item ("delete that task", "isko hata do"); with no earlier chat for
+# "that"/"it" to point to, every item of the kind fits, so an edit must not go through as "fits": 1 (the model said 1
+# about 1 run in 30 for "delete that task" and deleted the first task).
+VAGUE = set("""delete remove cancel complete finish mark as done edit change update forget settle clear drop
+that it this those these one ones the a my task tasks reminder reminders note notes payment payments iou
+please pls plz just now ok okay bhai yaar
+wo woh vo ye yeh yah isko usko is us wala wali waala hata hatao do de kar karo kardo mita mitao""".split())
+
+
+def vague(text: str) -> bool:
+    words = re.findall(r"[^\W\d_]+", text.lower())
+    return bool(words) and all(w in VAGUE for w in words) and not re.search(r"\d", text)
+
+
+def guard_vague(out: dict, text: str, history: list[dict] | None) -> dict:
+    """No earlier chat + a message that names nothing: write calls get "fits": "all" so the phone refuses and PA asks."""
+    if history or not vague(text):
+        return out
+    for c in out["calls"]:
+        if c["tool"] in PICKS:
+            c["args"] = dict(c["args"], fits="all")
+    return out
+
+
 def step(llm_url: str, owner: str, now: str, text: str, snapshot: dict | None = None, about: str = "",
          history: list[dict] | None = None, steps: list[dict] | None = None, timeout: float = 60) -> dict:
     body = json.dumps({
@@ -164,4 +189,4 @@ def step(llm_url: str, owner: str, now: str, text: str, snapshot: dict | None = 
     req = urllib.request.Request(llm_url.rstrip("/") + "/v1/chat/completions", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         content = json.loads(r.read())["choices"][0]["message"]["content"]
-    return clean(json.loads(content))
+    return guard_vague(clean(json.loads(content)), text, history)

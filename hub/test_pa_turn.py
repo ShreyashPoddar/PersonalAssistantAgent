@@ -70,3 +70,20 @@ def test_week_lists_next_seven_days():
     assert "Wednesday 2026-12-09" in w and "Sunday 2026-12-13" in w and "2026-12-06" not in w
     assert pa_turn.week("now") == "" and pa_turn.week("2026-13-40") == ""
     assert "Coming days" in pa_turn.system("O", "Sunday 2026-12-06 10:00", {}, "")
+
+
+def test_vague_text_without_history_blocks_single_fit_edits():
+    out = {"calls": [{"tool": "find_tasks", "args": {}}, {"tool": "delete_task", "args": {"id": "1", "fits": 1}}],
+           "reply": ""}
+    g = pa_turn.guard_vague(out, "delete that task", None)
+    assert g["calls"][1]["args"] == {"id": "1", "fits": "all"}
+    assert g["calls"][0]["args"] == {}
+
+
+def test_vague_guard_leaves_named_items_and_chats_with_history():
+    def call():
+        return {"calls": [{"tool": "delete_task", "args": {"id": "1", "fits": 1}}], "reply": ""}
+    assert pa_turn.guard_vague(call(), "delete the DSP task", None)["calls"][0]["args"]["fits"] == 1
+    assert pa_turn.guard_vague(call(), "delete task 2", None)["calls"][0]["args"]["fits"] == 1
+    assert pa_turn.guard_vague(call(), "delete it", [{"who": "pa", "text": "Added: DSP lab"}])["calls"][0]["args"]["fits"] == 1
+    assert pa_turn.vague("isko hata do") and pa_turn.vague("Delete that task!") and not pa_turn.vague("")
