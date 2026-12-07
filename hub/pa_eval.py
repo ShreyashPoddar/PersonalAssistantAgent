@@ -301,6 +301,10 @@ SCENARIOS = [
      lambda d, r: d == BASE_FLAT() and "?" in r),
     ("ambiguous_task_asks", ["delete that task"],
      lambda d, r: d == BASE_FLAT() and "?" in r),
+    ("ambiguous_hinglish_asks", ["isko hata do"],
+     lambda d, r: d == BASE_FLAT() and "?" in r),
+    ("ambiguous_done_asks", ["mark it as done"],
+     lambda d, r: d == BASE_FLAT() and "?" in r),
     # Edits and questions on the other kinds.
     ("forget_note", ["forget what I told you about my college"],
      lambda d, r: d["notes"] == []),
